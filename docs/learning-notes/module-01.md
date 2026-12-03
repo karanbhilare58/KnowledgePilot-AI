@@ -1,4 +1,3 @@
-
 # Module 01 — Document Ingestion Foundation
 
 ## Objective

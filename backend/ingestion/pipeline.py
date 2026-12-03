@@ -4,6 +4,7 @@ from backend.ingestion.loaders.docx_loader import load_docx
 from backend.ingestion.loaders.html_loader import load_html
 from backend.ingestion.loaders.pdf_loader import load_pdf
 from backend.ingestion.loaders.text_loader import load_text
+from backend.ingestion.schema import Document
 
 SUPPORTED_LOADERS = {
     ".pdf": load_pdf,
@@ -14,7 +15,7 @@ SUPPORTED_LOADERS = {
 }
 
 
-def ingest_document(file_path: str) -> list:
+def ingest_document(file_path: str) -> list[Document]:
 
     path = Path(file_path)
 
