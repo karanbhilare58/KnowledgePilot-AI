@@ -1,0 +1,7 @@
+pymupdf
+python-docx
+beautifulsoup4
+lxml
+pydantic
+pytest
+ruff
