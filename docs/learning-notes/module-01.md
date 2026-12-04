@@ -119,3 +119,19 @@ Current verification: **18 tests passed** across loaders, normalization, and chu
 2. Replace the regex tokenizer with the selected embedding model's tokenizer and measure the actual token-count distribution.
 3. Evaluate retrieval recall and citation accuracy, not just chunk sizes. Smaller chunks can improve precision but may remove needed context; larger chunks can preserve context but dilute retrieval relevance.
 4. Test code-heavy, table-heavy, scanned, and multi-column PDFs separately. Text extraction quality is upstream of chunking quality.
+
+### Experiment 01 — repository-corpus lexical baseline
+
+Run with `python -m experiments.chunking.run_benchmark`. The script reads five implementation files plus the fixed long technical-guide fixture under `experiments/chunking/corpus/`, along with manually labeled evidence spans in `experiments/chunking/benchmark_config.json`. It chunks them with the current regex tokenizer and ranks chunks using a small BM25 implementation. The corpus deliberately excludes the README and this learning note to avoid making the benchmark self-referential.
+
+The questions are phrased as natural-language requests. A retrieved chunk counts as a hit only when it fully contains the gold evidence string from the expected source file. This strict rule is reproducible but not a substitute for human relevance judgments; lexical BM25 also does not measure semantic retrieval.
+
+| Size / overlap | Chunks | Mean units | Duplicate units overhead | Hit@5 | MRR@5 |
+|---:|---:|---:|---:|---:|---:|
+| 200 / 30 | 21 | 175.9 | 13.9% | 0.556 | 0.272 |
+| 400 / 60 | 12 | 300.2 | 11.1% | 0.444 | 0.259 |
+| 700 / 100 | 8 | 430.4 | 6.2% | 0.778 | 0.313 |
+
+On this small corpus, 700/100 has the highest Hit@5 and MRR@5 as well as the lowest duplication overhead; it is **not** a production winner. The benchmark has only six source documents and nine manually written questions. BM25 still misses multiple questions, especially those requiring a conceptual match to code identifiers. This demonstrates the limitation of lexical overlap for code-oriented retrieval. The results are useful for validating the experiment harness, not for claiming a universally best chunk size.
+
+Raw machine-readable results are in `experiments/chunking/results.json`; the formatted report is `experiments/chunking/results.md`. Re-run the script after changing corpus files, evidence labels, or chunk parameters so reports do not become stale.

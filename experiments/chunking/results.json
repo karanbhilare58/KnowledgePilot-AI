@@ -1,0 +1,1202 @@
+[
+  {
+    "chunk_size": 200,
+    "chunk_overlap": 30,
+    "source_document_count": 6,
+    "source_token_units": 3243,
+    "chunk_count": 21,
+    "average_chunk_units": 175.85714285714286,
+    "median_chunk_units": 200,
+    "min_chunk_units": 38,
+    "max_chunk_units": 200,
+    "duplicated_token_units": 450,
+    "duplication_overhead_pct": 13.876040703052727,
+    "retrieval": {
+      "query_count": 9,
+      "hit_at_1": 0.1111111111111111,
+      "hit_at_3": 0.3333333333333333,
+      "hit_at_5": 0.5555555555555556,
+      "mrr_at_5": 0.27222222222222225,
+      "queries": [
+        {
+          "query": "Which limits are used by default for each text chunk?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": 4,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 6,
+              "score": 7.0142,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 9,
+              "score": 6.3493,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 5.6118,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 5.0819,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 10,
+              "score": 4.8878,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "Can these word-like tokens be treated as the model tokenizer output?",
+          "gold_source": "backend/ingestion/chunking/tokenizer.py",
+          "relevant_rank": 2,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 8,
+              "score": 11.1781,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 10.9757,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 6,
+              "score": 9.2208,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 5,
+              "score": 7.6757,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 7.3111,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What transformations preserve source code formatting during cleanup?",
+          "gold_source": "backend/ingestion/normalization/text_normalizer.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 4.7631,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 5,
+              "score": 3.784,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 10,
+              "score": 3.0604,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 2.8003,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 2.065,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does extraction tie text to a specific PDF page?",
+          "gold_source": "backend/ingestion/loaders/pdf_loader.py",
+          "relevant_rank": 2,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 7.0527,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/loaders/pdf_loader.py",
+              "chunk_index": 0,
+              "score": 6.8601,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 6,
+              "score": 5.8854,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 5.0954,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 5.0882,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does the sliding window begin after its overlap?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 7,
+              "score": 7.9713,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 9,
+              "score": 6.8351,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 8,
+              "score": 3.6329,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 5,
+              "score": 3.5025,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 3.1368,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What parent attributes travel with each generated segment?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 5.9345,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 9,
+              "score": 3.9449,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 3.0688,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 2.0791,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 1.8381,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does segmentation keep original punctuation and spaces?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 6,
+              "score": 5.2549,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.5185,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 4.2568,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 9,
+              "score": 4.1066,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 3.7782,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What boundary coordinates are exposed by a segment?",
+          "gold_source": "backend/ingestion/chunking/schema.py",
+          "relevant_rank": 5,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 4.7523,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 3.4982,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 6,
+              "score": 2.9755,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 2.6986,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 2.6919,
+              "contains_gold_evidence": true
+            }
+          ]
+        },
+        {
+          "query": "Why should an index retain where each extracted passage originated?",
+          "gold_source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "relevant_rank": 1,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 6.7152,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 7,
+              "score": 6.2368,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 9,
+              "score": 6.1074,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.3928,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.3928,
+              "contains_gold_evidence": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "chunk_size": 400,
+    "chunk_overlap": 60,
+    "source_document_count": 6,
+    "source_token_units": 3243,
+    "chunk_count": 12,
+    "average_chunk_units": 300.25,
+    "median_chunk_units": 389.0,
+    "min_chunk_units": 104,
+    "max_chunk_units": 400,
+    "duplicated_token_units": 360,
+    "duplication_overhead_pct": 11.100832562442182,
+    "retrieval": {
+      "query_count": 9,
+      "hit_at_1": 0.1111111111111111,
+      "hit_at_3": 0.4444444444444444,
+      "hit_at_5": 0.4444444444444444,
+      "mrr_at_5": 0.2592592592592593,
+      "queries": [
+        {
+          "query": "Which limits are used by default for each text chunk?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 7.2493,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 6.4882,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.6491,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.4166,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 3.5066,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "Can these word-like tokens be treated as the model tokenizer output?",
+          "gold_source": "backend/ingestion/chunking/tokenizer.py",
+          "relevant_rank": 2,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 9.1927,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 9.071,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 9.0076,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 7.1675,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 6.0952,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What transformations preserve source code formatting during cleanup?",
+          "gold_source": "backend/ingestion/normalization/text_normalizer.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 5.0954,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 2.8398,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 2.7749,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 5,
+              "score": 2.2224,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 1.4933,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does extraction tie text to a specific PDF page?",
+          "gold_source": "backend/ingestion/loaders/pdf_loader.py",
+          "relevant_rank": 2,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 5.616,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/loaders/pdf_loader.py",
+              "chunk_index": 0,
+              "score": 5.1466,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 5.0039,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.8923,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 3.8083,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does the sliding window begin after its overlap?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 6.972,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 6.6958,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 4.5945,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 2.5486,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 2.0339,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What parent attributes travel with each generated segment?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.1962,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 2.8035,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 2.6135,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 1.9033,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 1.4056,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does segmentation keep original punctuation and spaces?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 4.7799,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.1203,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 3.8488,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 3.0175,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 2.73,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What boundary coordinates are exposed by a segment?",
+          "gold_source": "backend/ingestion/chunking/schema.py",
+          "relevant_rank": 3,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.1391,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 2.8514,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 2.3591,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 2.2656,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 2.0775,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "Why should an index retain where each extracted passage originated?",
+          "gold_source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "relevant_rank": 1,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 6.4938,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
+              "score": 5.8323,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 5.3859,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.6468,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 5,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 4.3651,
+              "contains_gold_evidence": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "chunk_size": 700,
+    "chunk_overlap": 100,
+    "source_document_count": 6,
+    "source_token_units": 3243,
+    "chunk_count": 8,
+    "average_chunk_units": 430.375,
+    "median_chunk_units": 411.0,
+    "min_chunk_units": 134,
+    "max_chunk_units": 700,
+    "duplicated_token_units": 200,
+    "duplication_overhead_pct": 6.167129201356769,
+    "retrieval": {
+      "query_count": 9,
+      "hit_at_1": 0.1111111111111111,
+      "hit_at_3": 0.4444444444444444,
+      "hit_at_5": 0.7777777777777778,
+      "mrr_at_5": 0.31296296296296294,
+      "queries": [
+        {
+          "query": "Which limits are used by default for each text chunk?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": 5,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 7.9467,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 5.7469,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.0813,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 2.9968,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 2.7438,
+              "contains_gold_evidence": true
+            }
+          ]
+        },
+        {
+          "query": "Can these word-like tokens be treated as the model tokenizer output?",
+          "gold_source": "backend/ingestion/chunking/tokenizer.py",
+          "relevant_rank": 2,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 9.2444,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 8.908,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 8.5063,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 7.0563,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 6.2332,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What transformations preserve source code formatting during cleanup?",
+          "gold_source": "backend/ingestion/normalization/text_normalizer.py",
+          "relevant_rank": 3,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 5.1253,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 2.5707,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 1.6262,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 1.4697,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 0.3345,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does extraction tie text to a specific PDF page?",
+          "gold_source": "backend/ingestion/loaders/pdf_loader.py",
+          "relevant_rank": 3,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 5.6327,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 4.8672,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/loaders/pdf_loader.py",
+              "chunk_index": 0,
+              "score": 4.6896,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 3.4226,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 3.2593,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does the sliding window begin after its overlap?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 7.7992,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 5.3512,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 3.1465,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 1.9619,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 1.698,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "What parent attributes travel with each generated segment?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": null,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.1606,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 3.2036,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 2.1203,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 0.2938,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/loaders/pdf_loader.py",
+              "chunk_index": 0,
+              "score": 0.2505,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "How does segmentation keep original punctuation and spaces?",
+          "gold_source": "backend/ingestion/chunking/chunker.py",
+          "relevant_rank": 5,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 5.0528,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 4.6907,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 3.0884,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/normalization/text_normalizer.py",
+              "chunk_index": 0,
+              "score": 2.7824,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 2.0694,
+              "contains_gold_evidence": true
+            }
+          ]
+        },
+        {
+          "query": "What boundary coordinates are exposed by a segment?",
+          "gold_source": "backend/ingestion/chunking/schema.py",
+          "relevant_rank": 4,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 3.228,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 2.1648,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 2.1238,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 1.939,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
+              "score": 1.5759,
+              "contains_gold_evidence": false
+            }
+          ]
+        },
+        {
+          "query": "Why should an index retain where each extracted passage originated?",
+          "gold_source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "relevant_rank": 1,
+          "top_results": [
+            {
+              "rank": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
+              "score": 8.3444,
+              "contains_gold_evidence": true
+            },
+            {
+              "rank": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 2,
+              "score": 7.9959,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
+              "score": 5.522,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 4,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 0.0,
+              "contains_gold_evidence": false
+            },
+            {
+              "rank": 5,
+              "source": "backend/ingestion/chunking/schema.py",
+              "chunk_index": 0,
+              "score": 0.0,
+              "contains_gold_evidence": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

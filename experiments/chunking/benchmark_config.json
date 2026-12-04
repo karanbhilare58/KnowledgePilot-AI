@@ -1,0 +1,57 @@
+{
+  "documents": [
+    "backend/ingestion/chunking/chunker.py",
+    "backend/ingestion/chunking/schema.py",
+    "backend/ingestion/chunking/tokenizer.py",
+    "backend/ingestion/normalization/text_normalizer.py",
+    "backend/ingestion/loaders/pdf_loader.py",
+    "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+  ],
+  "queries": [
+    {
+      "query": "Which limits are used by default for each text chunk?",
+      "source": "backend/ingestion/chunking/chunker.py",
+      "evidence": "chunk_size: int = 400,\n    chunk_overlap: int = 60,"
+    },
+    {
+      "query": "Can these word-like tokens be treated as the model tokenizer output?",
+      "source": "backend/ingestion/chunking/tokenizer.py",
+      "evidence": "NOT equivalent to Qwen, BGE, or other\nmodel-specific subword tokens."
+    },
+    {
+      "query": "What transformations preserve source code formatting during cleanup?",
+      "source": "backend/ingestion/normalization/text_normalizer.py",
+      "evidence": "This function does not lowercase text, remove punctuation, or collapse\n    indentation/horizontal whitespace inside non-empty lines."
+    },
+    {
+      "query": "How does extraction tie text to a specific PDF page?",
+      "source": "backend/ingestion/loaders/pdf_loader.py",
+      "evidence": "page_number=page_index + 1,"
+    },
+    {
+      "query": "How does the sliding window begin after its overlap?",
+      "source": "backend/ingestion/chunking/chunker.py",
+      "evidence": "start_token = end_token - chunk_overlap"
+    },
+    {
+      "query": "What parent attributes travel with each generated segment?",
+      "source": "backend/ingestion/chunking/chunker.py",
+      "evidence": "metadata=document.metadata.copy(),"
+    },
+    {
+      "query": "How does segmentation keep original punctuation and spaces?",
+      "source": "backend/ingestion/chunking/chunker.py",
+      "evidence": "content = document.content[start_char:end_char]"
+    },
+    {
+      "query": "What boundary coordinates are exposed by a segment?",
+      "source": "backend/ingestion/chunking/schema.py",
+      "evidence": "start_char: int = Field(ge=0)\n    end_char: int = Field(gt=0)"
+    },
+    {
+      "query": "Why should an index retain where each extracted passage originated?",
+      "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+      "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text."
+    }
+  ]
+}

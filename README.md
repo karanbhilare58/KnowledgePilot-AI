@@ -69,6 +69,16 @@ chunks = [
 
 The default chunker uses 400 regex-tokenizer units with 60 units of overlap. These are development defaults, not model-token limits; use the exact tokenizer for the selected embedding model before production indexing.
 
+## Chunking experiment
+
+Run the reproducible size/overlap experiment from the repository root:
+
+```bash
+python -m experiments.chunking.run_benchmark
+```
+
+The script writes a Markdown report and raw JSON results under `experiments/chunking/`. Its fixed corpus combines implementation files with a longer technical-guide fixture. The benchmark is a small BM25 lexical sanity-check, not a semantic retrieval evaluation.
+
 ## Quality checks
 
 ```bash
