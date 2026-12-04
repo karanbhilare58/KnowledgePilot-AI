@@ -15,9 +15,9 @@ KnowledgePilot AI is a technical knowledge assistant built around a retrieval-au
 
 **Module 1 — document ingestion foundation**
 
-Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. PDF page numbers are retained; HTML title metadata is captured; unsupported formats and missing paths are rejected.
+Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and an overlapping chunker emits provenance-aware `Chunk` records.
 
-Scanned-PDF OCR, table extraction, advanced normalization, chunking, embeddings, vector indexing, retrieval, and generation are not yet implemented.
+Scanned-PDF OCR, table extraction, model-specific tokenization, embeddings, vector indexing, retrieval, and generation are not yet implemented. The current regex tokenizer is a deterministic lexical baseline, not a substitute for the eventual embedding-model tokenizer.
 
 ## Repository structure
 
@@ -25,8 +25,8 @@ Scanned-PDF OCR, table extraction, advanced normalization, chunking, embeddings,
 backend/
   ingestion/
     loaders/        # Format-specific document loaders
-    chunking/       # Reserved for chunking implementation
-    normalization/  # Reserved for text normalization
+    chunking/       # Token spans, chunk schema, and overlap-aware splitting
+    normalization/  # Conservative text normalization
     schema.py       # Shared Document model
     pipeline.py     # File-type router
 data/
@@ -51,6 +51,23 @@ python -m pip install -r requirements.txt
 ```
 
 Select `.venv/bin/python` as the interpreter in VS Code.
+
+## Ingestion, normalization, and chunking example
+
+```python
+from backend.ingestion.pipeline import ingest_document
+from backend.ingestion.normalization import normalize_document
+from backend.ingestion.chunking import chunk_document
+
+documents = ingest_document("data/raw/technical-guide.pdf")
+chunks = [
+    chunk
+    for document in documents
+    for chunk in chunk_document(normalize_document(document))
+]
+```
+
+The default chunker uses 400 regex-tokenizer units with 60 units of overlap. These are development defaults, not model-token limits; use the exact tokenizer for the selected embedding model before production indexing.
 
 ## Quality checks
 

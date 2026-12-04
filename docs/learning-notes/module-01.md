@@ -79,3 +79,43 @@ No chunking, embeddings, vector database, LLM calls, LangChain, or LangGraph are
 ## Key engineering principle
 
 Preserve provenance at ingestion time. Once text has been split, embedded, or merged, reconstructing its original filename and page location is difficult and error-prone. Source identity and location should travel with every downstream chunk.
+
+## Task 02 — Text normalization and chunking
+
+### Text normalization
+
+`backend/ingestion/normalization/text_normalizer.py` provides `normalize_text` and `normalize_document`.
+
+The normalizer applies Unicode NFC normalization, converts CRLF/CR line endings to LF, removes NUL characters, trims trailing whitespace on non-empty lines, collapses repeated blank lines, and removes blank lines at the text boundaries. It deliberately preserves letter case, punctuation, and indentation because these can be significant in code, commands, paths, identifiers, and configuration files. `normalize_document` returns a Pydantic model copy and leaves the input object unchanged.
+
+### Tokenization contract
+
+`backend/ingestion/chunking/tokenizer.py` defines a `Tokenizer` protocol and `TokenSpan` with half-open character offsets. `RegexTokenizer` is the initial deterministic implementation. It treats Unicode word-like runs and individual punctuation marks as units.
+
+**Important:** these regex units are not model subword tokens. The tokenizer name is stored on every `Chunk` so downstream evaluation can identify how `token_count` was calculated. When the embedding model is selected, add an adapter for its exact tokenizer and compare the chunk distributions again. Do not use the current counts as proof that a chunk fits a model's context window.
+
+### Chunking contract
+
+`backend/ingestion/chunking/chunker.py` implements `chunk_document` with these defaults:
+
+- `chunk_size=400` tokenizer units.
+- `chunk_overlap=60` tokenizer units.
+- Each chunk records its index, tokenizer name, token-unit count, and half-open character offsets into the source document.
+- Each chunk preserves `document_id`, filename, file type, page number, and a copy of source metadata.
+- Chunk IDs are deterministic for the same source document ID, chunk settings, and resulting content.
+- Empty or whitespace-only content produces no chunks. Invalid chunk sizes or overlap settings raise `ValueError`.
+
+The chunker's boundary logic slices the original document text using token offsets. It therefore retains punctuation and whitespace between token spans rather than reconstructing text from token strings. The current chunker works on each `Document` record independently; because the PDF loader emits one record per page, page-level citations are preserved and chunks do not cross PDF page boundaries.
+
+### Validation added
+
+The new unit tests cover Unicode and line-ending normalization, preservation of code-like formatting, non-mutating document normalization, overlap behavior, character offsets, source provenance, deterministic IDs, empty documents, invalid settings, and tokenizer identification.
+
+Current verification: **18 tests passed** across loaders, normalization, and chunking; `pip check`, Ruff, and `compileall` also pass when run with the project `.venv` interpreter.
+
+### Experiments to run before adopting production settings
+
+1. Compare 200/30, 400/60, and 700/100 chunk configurations on a representative technical-document corpus.
+2. Replace the regex tokenizer with the selected embedding model's tokenizer and measure the actual token-count distribution.
+3. Evaluate retrieval recall and citation accuracy, not just chunk sizes. Smaller chunks can improve precision but may remove needed context; larger chunks can preserve context but dilute retrieval relevance.
+4. Test code-heavy, table-heavy, scanned, and multi-column PDFs separately. Text extraction quality is upstream of chunking quality.
