@@ -1,0 +1,103 @@
+import pytest
+from qdrant_client import QdrantClient, models
+
+from backend.ingestion.chunking.schema import Chunk
+from backend.vectorstore import QdrantVectorStore
+
+
+def make_chunk(chunk_id: str = "a" * 64) -> Chunk:
+    return Chunk(
+        chunk_id=chunk_id,
+        document_id="document-123",
+        chunk_index=0,
+        filename="manual.pdf",
+        file_type="pdf",
+        content="Qdrant stores dense vectors.",
+        page_number=4,
+        start_char=0,
+        end_char=29,
+        token_count=5,
+        tokenizer="test-tokenizer",
+        metadata={"source_path": "manual.pdf"},
+    )
+
+
+def test_qdrant_store_creates_upserts_and_searches_points():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=3)
+
+    store.upsert([make_chunk()], [[1.0, 0.0, 0.0]])
+    results = store.search([1.0, 0.0, 0.0], limit=1)
+
+    assert len(results) == 1
+    assert results[0].payload["text"] == "Qdrant stores dense vectors."
+    assert results[0].payload["page_number"] == 4
+    assert results[0].payload["metadata"]["source_path"] == "manual.pdf"
+    assert results[0].score == pytest.approx(1.0)
+    client.close()
+
+
+def test_qdrant_upsert_is_idempotent_for_same_chunk_id():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=2)
+    chunk = make_chunk()
+
+    store.upsert([chunk], [[1.0, 0.0]])
+    store.upsert([chunk], [[0.0, 1.0]])
+
+    assert client.count("test_chunks").count == 1
+    client.close()
+
+
+def test_qdrant_store_rejects_wrong_vector_dimensions():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=3)
+
+    with pytest.raises(ValueError, match="expected 3"):
+        store.upsert([make_chunk()], [[1.0, 0.0]])
+    client.close()
+
+
+def test_qdrant_store_rejects_collection_dimension_mismatch():
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        collection_name="wrong_dimension",
+        vectors_config=models.VectorParams(
+            size=4,
+            distance=models.Distance.COSINE,
+        ),
+    )
+    store = QdrantVectorStore(client, "wrong_dimension", vector_size=3)
+
+    with pytest.raises(ValueError, match="vector size is 4"):
+        store.ensure_collection()
+    client.close()
+
+
+def test_qdrant_search_rejects_wrong_query_vector_dimension():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=3)
+
+    with pytest.raises(ValueError, match="expected 3"):
+        store.search([1.0, 0.0], limit=1)
+    client.close()
+
+
+def test_qdrant_store_can_delete_all_chunks_for_one_document():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=2)
+    first_chunk = make_chunk("a" * 64)
+    second_chunk = make_chunk("b" * 64).model_copy(
+        update={"document_id": "another-document"}
+    )
+
+    store.upsert(
+        [first_chunk, second_chunk],
+        [[1.0, 0.0], [0.0, 1.0]],
+    )
+    store.delete_by_document_id("document-123")
+
+    assert client.count("test_chunks").count == 1
+    remaining = store.search([0.0, 1.0], limit=1)
+    assert remaining[0].payload["document_id"] == "another-document"
+    client.close()

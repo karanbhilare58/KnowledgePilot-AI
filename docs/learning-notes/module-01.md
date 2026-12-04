@@ -135,3 +135,75 @@ The questions are phrased as natural-language requests. A retrieved chunk counts
 On this small corpus, 700/100 has the highest Hit@5 and MRR@5 as well as the lowest duplication overhead; it is **not** a production winner. The benchmark has only six source documents and nine manually written questions. BM25 still misses multiple questions, especially those requiring a conceptual match to code identifiers. This demonstrates the limitation of lexical overlap for code-oriented retrieval. The results are useful for validating the experiment harness, not for claiming a universally best chunk size.
 
 Raw machine-readable results are in `experiments/chunking/results.json`; the formatted report is `experiments/chunking/results.md`. Re-run the script after changing corpus files, evidence labels, or chunk parameters so reports do not become stale.
+
+## Task 03 — Model-specific tokenization, embeddings, and vector indexing
+
+### Embedding model baseline
+
+The first local baseline is `BAAI/bge-small-en-v1.5`, loaded through Sentence Transformers on CPU. It is an English embedding model with a 384-dimensional output and a 512-token sequence limit. The model card recommends adding the retrieval instruction `Represent this sentence for searching relevant passages: ` to short search queries, but not to document passages. The adapter follows that convention and normalizes output vectors for cosine similarity.
+
+This is a practical, replaceable baseline for English technical documents—not a final architecture decision. If the corpus becomes multilingual or requires longer context, evaluate a model designed for those requirements and re-run the tokenizer, chunking, latency, and retrieval experiments.
+
+### Model-specific tokenizer
+
+`HuggingFaceTokenizer` wraps a Hugging Face **fast tokenizer** and uses `offset_mapping` to return true model-token spans with character offsets. The chunker can now use the selected embedding model's tokenizer rather than the regex approximation. The experiment uses 400 BGE token spans with 60-token overlap.
+
+The model adds its own special tokens during encoding. `SentenceTransformerEncoder` counts the final model input, including special tokens, and rejects any text that exceeds the model's sequence limit instead of relying on silent truncation. `Chunk.token_count` stores content tokens from the selected tokenizer; the separate encoder check includes special tokens.
+
+### Embedding adapter
+
+`backend/ingestion/embedding/encoder.py` provides `SentenceTransformerEncoder` with:
+
+- `embed_documents`: embeds passages without a query instruction.
+- `embed_queries`: optionally prefixes short search queries with the BGE retrieval instruction.
+- Model name, vector dimension, maximum sequence length, and tokenizer access.
+- Batched inference and L2-normalized `float32` vectors.
+- Explicit input-length validation before model inference.
+
+The model is loaded only when the encoder is instantiated, so unit tests do not download weights. Model weights are cached outside the repository and must not be committed.
+
+### Qdrant adapter
+
+`backend/vectorstore/qdrant_store.py` implements the first dense vector-store adapter. It creates or validates a single-vector cosine collection using the embedding dimension, upserts chunk vectors with JSON payloads, retrieves nearest neighbors, and deletes all points belonging to a document before re-indexing it.
+
+The Qdrant point ID is a deterministic UUID derived from the chunk's SHA-256 ID because Qdrant point IDs use integer or UUID identifiers. The full chunk ID remains in the payload. Each payload carries chunk text, document ID, filename, file type, page number, chunk index, character offsets, token count, tokenizer identity, and metadata.
+
+`QdrantClient(':memory:')` is used by default for a disposable local experiment and unit tests. `compose.yaml` defines a pinned local Qdrant service on loopback ports 6333/6334 with storage in the ignored `data/qdrant/` directory. Set `QDRANT_URL=http://localhost:6333` to use that server. The local Docker service has no authentication configured and must not be exposed outside the development machine.
+
+### Embedding-to-index pipeline
+
+`embed_and_upsert_chunks` batches chunk text, asks the encoder for vectors, validates the number of vectors returned, and upserts chunks and vectors together. This keeps embedding inference independent from the Qdrant adapter and avoids one network write per chunk.
+
+### Reproducible dense retrieval experiment
+
+Run `python -m experiments.embedding.run_dense_retrieval`. The script loads the same fixed corpus and labeled queries as the earlier chunking experiment, chunks with the actual BGE tokenizer, verifies the model token limit, embeds passages, indexes them in Qdrant, and searches each query. It reports Hit@1/3/5 and MRR@5 using strict evidence-span containment.
+
+This experiment is a pipeline smoke test on a small corpus, not a production retrieval benchmark. Do not compare its metrics directly to the earlier BM25 report as if they were a controlled head-to-head model comparison: the retriever and query preprocessing differ. A representative held-out technical-document dataset is still needed before tuning production settings.
+
+### Operational boundaries
+
+- Qdrant server mode requires authentication, network policy, backups, retention, and tenant-aware authorization before production use.
+- Re-indexing should delete or replace all chunks for a document; otherwise stale chunks may remain after a source file changes.
+- The demo uses stable IDs for its fixed source paths and deletes each document's old points before upserting the current chunks.
+- The local embedding model is CPU-only in this development setup. GPU acceleration is a separate environment choice and should not be installed unless the machine actually has a supported GPU.
+
+### Experiment 01 — BGE dense retrieval on the local Qdrant server
+
+The model weights were downloaded once and cached outside the repository. The experiment was then run against the Docker Qdrant server at `127.0.0.1:6333`.
+
+| Measurement | Result |
+|---|---:|
+| Source documents | 6 |
+| Chunks indexed | 15 |
+| Embedding dimensions | 384 |
+| Mean actual model tokens per chunk (including special tokens) | 321.5 |
+| Maximum actual model tokens per chunk | 402 |
+| Queries | 9 |
+| Hit@1 | 0.111 |
+| Hit@3 | 0.222 |
+| Hit@5 | 0.556 |
+| MRR@5 | 0.233 |
+
+The Qdrant collection is healthy and stores 15 points with 384-dimensional cosine vectors. The full report is `experiments/embedding/results.md`; raw per-query scores are in `experiments/embedding/results.json`.
+
+The result is a **successful end-to-end integration test**, not strong retrieval performance. Only five of nine labeled evidence spans appeared in the top five results. The small code-heavy corpus and strict full-evidence containment criterion are major limitations. Next retrieval work should build a better representative query set, test a larger technical-document corpus, add lexical/hybrid retrieval, and evaluate reranking rather than tuning the embedding model from these nine questions alone.

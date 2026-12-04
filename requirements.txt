@@ -5,3 +5,11 @@ lxml
 pydantic
 pytest
 ruff
+
+# CPU-only PyTorch for the local Ubuntu development environment.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+
+# Dense embeddings and vector search.
+sentence-transformers==6.3.0
+qdrant-client==1.20.0

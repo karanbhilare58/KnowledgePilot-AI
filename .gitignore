@@ -30,6 +30,7 @@ htmlcov/
 # Data
 data/raw/*
 data/processed/*
+data/qdrant/*
 
 # Keep directory placeholders
 !data/raw/.gitkeep

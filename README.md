@@ -15,9 +15,9 @@ KnowledgePilot AI is a technical knowledge assistant built around a retrieval-au
 
 **Module 1 — document ingestion foundation**
 
-Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and an overlapping chunker emits provenance-aware `Chunk` records.
+Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and the tokenizer-aware chunker emits provenance-aware `Chunk` records. A BGE embedding adapter and Qdrant vector-store adapter now provide the first dense indexing and search path.
 
-Scanned-PDF OCR, table extraction, model-specific tokenization, embeddings, vector indexing, retrieval, and generation are not yet implemented. The current regex tokenizer is a deterministic lexical baseline, not a substitute for the eventual embedding-model tokenizer.
+The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, and Qdrant indexing are implemented; scanned-PDF OCR, robust table extraction, hybrid retrieval, reranking, answer generation, and production authorization are not yet implemented.
 
 ## Repository structure
 
@@ -26,12 +26,18 @@ backend/
   ingestion/
     loaders/        # Format-specific document loaders
     chunking/       # Token spans, chunk schema, and overlap-aware splitting
+    embedding/      # Sentence Transformers encoder and embedding pipeline
     normalization/  # Conservative text normalization
     schema.py       # Shared Document model
     pipeline.py     # File-type router
+  vectorstore/      # Qdrant collection, upsert, and search adapter
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)
+  qdrant/           # Local Qdrant storage (git-ignored)
+experiments/
+  chunking/         # Chunk-size experiments
+  embedding/        # Dense retrieval experiments
 docs/
   learning-notes/   # Engineering notes and experiments
 tests/
@@ -67,7 +73,7 @@ chunks = [
 ]
 ```
 
-The default chunker uses 400 regex-tokenizer units with 60 units of overlap. These are development defaults, not model-token limits; use the exact tokenizer for the selected embedding model before production indexing.
+The generic chunker defaults to 400 units with 60 units of overlap. For embedding, use `encoder.tokenizer` so those units are actual BGE subword tokens rather than regex approximations.
 
 ## Chunking experiment
 
@@ -79,13 +85,43 @@ python -m experiments.chunking.run_benchmark
 
 The script writes a Markdown report and raw JSON results under `experiments/chunking/`. Its fixed corpus combines implementation files with a longer technical-guide fixture. The benchmark is a small BM25 lexical sanity-check, not a semantic retrieval evaluation.
 
+## Embeddings and Qdrant
+
+The current baseline uses `BAAI/bge-small-en-v1.5` through Sentence Transformers. Document passages are embedded without a prefix; short search queries use BGE's retrieval instruction. Embeddings are L2-normalized, and the encoder rejects text that exceeds the model's maximum sequence length rather than silently truncating it.
+
+Install the dependencies with `pip install -r requirements.txt`. The requirements file selects the official CPU-only PyTorch wheel for this Ubuntu development environment.
+
+Run the dense retrieval experiment with Qdrant's in-memory mode:
+
+```bash
+python -m experiments.embedding.run_dense_retrieval
+```
+
+To use a local Qdrant server instead:
+
+```bash
+cp .env.example .env
+mkdir -p data/qdrant
+docker run -d --name knowledgepilot-qdrant --restart unless-stopped \
+  -p 127.0.0.1:6333:6333 -p 127.0.0.1:6334:6334 \
+  -v "$PWD/data/qdrant:/qdrant/storage" qdrant/qdrant:v1.20.3
+set -a && source .env && set +a
+python -m experiments.embedding.run_dense_retrieval
+```
+
+The service binds to localhost only and persists data under the ignored `data/qdrant/` directory. Stop it with `docker stop knowledgepilot-qdrant` and resume it with `docker start knowledgepilot-qdrant`. The dense experiment writes its report and raw metrics under `experiments/embedding/`.
+
+The initial six-document, nine-query smoke run indexed 15 chunks and achieved Hit@5 of 0.556 (MRR@5 0.233). This validates the integration path, not production relevance; the corpus and evaluation set are intentionally small.
+
 ## Quality checks
 
 ```bash
 python -m pip check
 python -m pytest -v
-ruff check backend tests
-python -m compileall backend tests
+ruff check backend tests experiments
+python -m compileall backend tests experiments
+python -m experiments.chunking.run_benchmark
+python -m experiments.embedding.run_dense_retrieval
 ```
 
 ## Design boundaries
