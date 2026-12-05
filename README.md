@@ -17,7 +17,7 @@ KnowledgePilot AI is a technical knowledge assistant built around a retrieval-au
 
 Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and the tokenizer-aware chunker emits provenance-aware `Chunk` records. A BGE embedding adapter and Qdrant vector-store adapter now provide the first dense indexing and search path.
 
-The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, and Qdrant indexing are implemented; scanned-PDF OCR, robust table extraction, hybrid retrieval, reranking, answer generation, and production authorization are not yet implemented.
+The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, Qdrant indexing, citation-ready dense retrieval, an in-process BM25 lexical index, and Reciprocal Rank Fusion (RRF) hybrid retrieval are implemented. Cross-encoder reranking, answer generation, persistent lexical indexing, and production authorization are not yet implemented.
 
 ## Repository structure
 
@@ -31,6 +31,7 @@ backend/
     schema.py       # Shared Document model
     pipeline.py     # File-type router
   vectorstore/      # Qdrant collection, upsert, and search adapter
+  retrieval/        # Dense, BM25, RRF, and hybrid retrieval components
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)
@@ -38,10 +39,12 @@ data/
 experiments/
   chunking/         # Chunk-size experiments
   embedding/        # Dense retrieval experiments
+  retrieval/        # Dense vs. BM25 vs. hybrid RRF evaluation
 docs/
   learning-notes/   # Engineering notes and experiments
 tests/
-  unit/ingestion/   # Ingestion unit tests
+  unit/ingestion/   # Ingestion and indexing unit tests
+  unit/retrieval/   # Retrieval service unit tests
 requirements.txt
 ```
 
@@ -95,6 +98,7 @@ Run the dense retrieval experiment with Qdrant's in-memory mode:
 
 ```bash
 python -m experiments.embedding.run_dense_retrieval
+python -m experiments.retrieval.run_hybrid_benchmark
 ```
 
 To use a local Qdrant server instead:
@@ -112,6 +116,63 @@ python -m experiments.embedding.run_dense_retrieval
 The service binds to localhost only and persists data under the ignored `data/qdrant/` directory. Stop it with `docker stop knowledgepilot-qdrant` and resume it with `docker start knowledgepilot-qdrant`. The dense experiment writes its report and raw metrics under `experiments/embedding/`.
 
 The initial six-document, nine-query smoke run indexed 15 chunks and achieved Hit@5 of 0.556 (MRR@5 0.233). This validates the integration path, not production relevance; the corpus and evaluation set are intentionally small.
+
+## Hybrid retrieval: BM25 + dense + RRF
+
+The retrieval package has three independent parts:
+
+- `DenseRetriever` uses BGE query embeddings and Qdrant cosine similarity.
+- `BM25Retriever` uses an in-process Okapi BM25 index over the same provenance-aware `Chunk` records. It case-folds lexical terms while retaining technical identifiers, applies document/file-type filters, and omits zero-overlap results.
+- `HybridRetriever` requests candidate lists from both branches and combines the ranked lists with Reciprocal Rank Fusion (RRF). RRF uses rank positions, not raw cosine and BM25 scores. The resulting `RetrievalHit.score_type` is `rrf`; dense and lexical scores are labeled `cosine` and `bm25` respectively.
+
+The current BM25 implementation is a learning and evaluation baseline: its inverted statistics live in process memory and are built from a supplied chunk collection. It is not a persistent, horizontally shared lexical index. For a larger deployment, move lexical retrieval to a persistent search backend or Qdrant sparse vectors and keep the lexical index synchronized with document indexing and deletion. Do not rebuild the full in-memory BM25 index per request.
+
+Run the controlled comparison:
+
+```bash
+python -m experiments.retrieval.run_hybrid_benchmark
+```
+
+This experiment uses the same six source documents, 15 BGE-tokenized chunks, and nine labeled questions for Dense-only, BM25-only, and Hybrid-RRF. The latest local run is recorded in `experiments/retrieval/hybrid_results.md` and `hybrid_results.json`. It produced Hit@5 of 0.556 for all three methods; MRR@5 was 0.233 for dense, 0.417 for BM25, and 0.343 for hybrid. On this tiny corpus, hybrid improves ranking over dense but does not beat BM25. Treat the figures as an integration comparison, not a production benchmark.
+
+## Dense retrieval service
+
+`backend/retrieval/` provides a dense retrieval service that connects the query encoder to Qdrant and converts raw vector results into validated, citation-ready `RetrievalHit` records. It returns evidence only; LLM answer generation is deliberately a separate stage.
+
+```python
+from backend.ingestion.embedding import (
+    DEFAULT_QUERY_INSTRUCTION,
+    SentenceTransformerEncoder,
+)
+from backend.retrieval import DenseRetriever, RetrievalRequest
+
+encoder = SentenceTransformerEncoder(
+    query_instruction=DEFAULT_QUERY_INSTRUCTION,
+)
+retriever = DenseRetriever(encoder, vector_store)  # configured QdrantVectorStore
+
+# The API/service layer must obtain this allow-list from authorization logic.
+request = RetrievalRequest(
+    query="How does the service refresh an expired access token?",
+    top_k=5,
+    document_ids=authorized_document_ids,
+)
+response = retriever.retrieve(request)
+for hit in response.results:
+    print(hit.rank, hit.citation, hit.score, hit.text)
+```
+
+The service supports document-ID and file-type filters, top-k limits, and an optional Qdrant score cutoff. An explicit empty filter list returns no results (fail closed). `document_ids=None` means unrestricted at the retrieval layer; production API code must pass a server-derived per-user/per-tenant allow-list and must never trust document IDs supplied directly by the client as proof of access. Qdrant similarity scores are ranking signals, not calibrated relevance probabilities; tune cutoffs on labeled evaluation queries.
+
+## Retrieval roadmap
+
+The next retrieval improvements are intentionally separate experiments:
+
+1. **Cross-encoder reranking:** re-score a bounded hybrid candidate set with FlashRank or a BGE reranker.
+2. **Expanded evaluation:** compare dense, BM25, hybrid, and hybrid-plus-reranker on a larger held-out set using Recall/Hit@K, MRR, nDCG, and latency.
+3. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
+
+Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.
 
 ## Quality checks
 

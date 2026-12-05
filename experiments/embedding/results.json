@@ -8,7 +8,7 @@
   "chunk_count": 15,
   "mean_chunk_tokens": 321.46666666666664,
   "max_chunk_tokens": 402,
-  "qdrant_mode": "server (http://127.0.0.1:6333)",
+  "qdrant_mode": "in-memory (ephemeral)",
   "retrieval": {
     "query_count": 9,
     "hit_at_1": 0.1111111111111111,

@@ -207,3 +207,130 @@ The model weights were downloaded once and cached outside the repository. The ex
 The Qdrant collection is healthy and stores 15 points with 384-dimensional cosine vectors. The full report is `experiments/embedding/results.md`; raw per-query scores are in `experiments/embedding/results.json`.
 
 The result is a **successful end-to-end integration test**, not strong retrieval performance. Only five of nine labeled evidence spans appeared in the top five results. The small code-heavy corpus and strict full-evidence containment criterion are major limitations. Next retrieval work should build a better representative query set, test a larger technical-document corpus, add lexical/hybrid retrieval, and evaluate reranking rather than tuning the embedding model from these nine questions alone.
+
+## Task 04 — Dense retrieval service and evidence contracts
+
+### Objective
+
+Turn the low-level Qdrant nearest-neighbor operation into a reusable retrieval service. The service accepts a validated query, asks the existing BGE encoder for one query vector, applies metadata filters in Qdrant, and returns ranked passages with their source information. It does not generate an answer; generation remains a separate concern.
+
+### Request contract
+
+`backend/retrieval/schema.py` defines `RetrievalRequest`:
+
+| Field | Purpose |
+|---|---|
+| `query` | Required non-empty query, trimmed and limited to 2,000 characters |
+| `top_k` | Number of matches requested; defaults to 5 and is limited to 1–50 |
+| `document_ids` | Optional document allow-list, intended to be created by server-side authorization |
+| `file_types` | Optional source-format filter, normalized to lowercase without a leading dot |
+| `score_threshold` | Optional Qdrant similarity cutoff in the cosine-score range `[-1, 1]` |
+
+`None` means no filter was supplied. An explicitly empty document-ID or file-type list returns zero results before embedding or searching. This fail-closed behavior prevents an empty authorization allow-list from accidentally becoming an unrestricted search. The retrieval layer does not implement user authentication: a future API must derive document IDs from the authenticated user's permissions, not trust a browser-supplied list.
+
+### Retrieval flow
+
+```text
+Question + server-authorized filters
+             |
+             v
+      Validate request
+             |
+             v
+   Apply BGE query instruction
+             |
+             v
+       Query embedding
+             |
+             v
+     Qdrant dense search
+       + metadata filters
+       + optional score cutoff
+             |
+             v
+   Map payloads to RetrievalHit
+             |
+             v
+   Ranked evidence + citations
+```
+
+### Response and citation contract
+
+`RetrievalHit` includes rank, chunk/document IDs, filename, file type, text, page number when available, chunk index, raw retrieval score, character offsets, metadata, and a display citation. PDF citations use `filename, p. N`; non-PDF citations use the filename without inventing a page number. `RetrievalResponse` carries the normalized query, result count, and ordered hits.
+
+The Qdrant adapter now accepts an optional `score_threshold` and metadata filter. Similarity values are not probabilities and should not be interpreted as confidence without calibration. A threshold is an operating parameter that needs to be tuned using representative relevant and irrelevant examples.
+
+### Design boundaries
+
+- Dense retrieval uses BGE vectors and Qdrant cosine search only in this task.
+- BM25 is a separate lexical candidate retriever; its current implementation is in-process and built from a supplied collection of chunks.
+- Reciprocal Rank Fusion (RRF) combines dense and lexical rankings without comparing their raw scores directly.
+- A cross-encoder reranker can re-score a bounded candidate list after fusion; it should not run over the full corpus.
+- The generation layer will consume evidence records and decide whether the evidence is sufficient to answer. Retrieval itself does not claim that a relevant answer exists.
+
+### Validation
+
+The retrieval tests use Qdrant's in-memory mode and a deterministic fake encoder. They cover result ordering, PDF and non-PDF citations, document and file-type filters, empty-filter fail-closed behavior, score thresholds, invalid query/top-k values, and an empty index. The existing dense benchmark now calls `DenseRetriever`, so the same small BGE/Qdrant experiment also exercises the service integration.
+
+The benchmark remains a six-document, nine-query smoke test. It is too small to establish production retrieval quality. The next evaluation set should include paraphrases, exact technical identifiers, multi-document questions, and unanswerable questions, with the same labels used to compare dense, BM25, hybrid, and reranked retrieval.
+
+## Task 05 — BM25 lexical retrieval and hybrid RRF
+
+### Objective
+
+Add a lexical retrieval signal that complements BGE's semantic search, then combine the two ranked candidate lists without comparing incompatible raw scores.
+
+### BM25 lexical retrieval
+
+`backend/retrieval/bm25.py` provides `BM25Index` and `BM25Retriever`.
+
+- The index is built from the same `Chunk` objects used by the dense index.
+- Text is tokenized with the project's deterministic regex tokenizer and case-folded. Alphanumeric terms and technical identifiers (including underscore-containing identifiers) are retained; standalone punctuation is ignored.
+- The implementation uses Okapi BM25 with `k1=1.5` and `b=0.75` by default. Term frequency, document frequency, and average document length are calculated when the in-memory index is constructed.
+- Document ID and file-type filters are applied before ranking. A passage with no lexical overlap receives no result rather than being returned as a zero-score filler.
+- Results use the same `RetrievalHit` schema as dense retrieval, with `score_type="bm25"` and the same filename/page citation logic.
+
+**Operational limitation:** the BM25 term statistics currently live in process memory. The index must be built from a supplied collection of chunks, and every application worker would otherwise hold its own copy. This is suitable for a local baseline and a small experiment, not a persistent or horizontally shared production index. The production path should use a persistent lexical engine or Qdrant sparse vectors, with explicit index lifecycle and deletion synchronization.
+
+### Reciprocal Rank Fusion
+
+`backend/retrieval/fusion.py` implements RRF:
+
+\[
+RRF(d)=\sum_{r\in rankings}\frac{1}{k+rank_r(d)}
+\]
+
+The default rank constant is `k=60`. Each retrieval branch contributes based on the position of a chunk in its list. Raw cosine similarity and BM25 scores are deliberately not combined because they have different scales. Duplicate chunk IDs are counted once per input ranking; final ordering is deterministic. Fused hits are labeled `score_type="rrf"`.
+
+### Hybrid orchestration
+
+`backend/retrieval/hybrid.py` implements `HybridRetriever`:
+
+1. Send the same query and document/file-type filters to dense and BM25 retrievers.
+2. Request up to `candidate_k=20` candidates from each branch.
+3. Fuse both ranked lists with RRF.
+4. Return the final requested `top_k` results with the shared provenance and citation contract.
+
+The request's optional `score_threshold` remains dense-specific and is only applied by the dense branch. It is not compared with BM25 or RRF scores. An explicit empty authorization/filter allow-list returns no results before either branch is called.
+
+### Controlled comparison
+
+Run `python -m experiments.retrieval.run_hybrid_benchmark`. All methods use the same normalized six-document corpus, the same 15 BGE-tokenized chunks, the same nine queries, and the same strict gold-evidence-span containment metric.
+
+| Method | Hit@1 | Hit@3 | Hit@5 | MRR@5 | Mean latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| Dense | 0.111 | 0.222 | 0.556 | 0.233 | 23.72 |
+| BM25 | 0.333 | 0.444 | 0.556 | 0.417 | 0.17 |
+| Hybrid RRF | 0.222 | 0.444 | 0.556 | 0.343 | 23.70 |
+
+On this small sample, BM25 has the best Hit@1, Hit@3, MRR@5, and latency. Hybrid improves MRR@5 over dense (0.343 vs. 0.233) but does not beat BM25 (0.417); all three achieve the same Hit@5. This shows why each retrieval change must be measured rather than assumed to improve quality. The latency is a single local CPU/in-memory run; nine queries are not enough for reliable p95 or capacity claims.
+
+Raw per-query metrics are stored in `experiments/retrieval/hybrid_results.json`; the human-readable report is `experiments/retrieval/hybrid_results.md`.
+
+### Validation
+
+Unit tests cover BM25 term ranking, case-insensitive technical identifiers, no-overlap behavior, document/file-type filters, citation fields, RRF score accumulation and deduplication, hybrid candidate-pool sizing, shared filtering, and empty-allow-list fail-closed behavior. The benchmark evaluates dense, BM25, and hybrid using the same source data and labels.
+
+### Next retrieval experiment
+
+Add a cross-encoder reranker after RRF and compare pre-rerank vs. post-rerank MRR/nDCG and latency. Keep the candidate pool bounded. Before choosing production defaults, expand the labeled corpus well beyond six documents and nine questions and add unanswerable, multi-hop, and exact-identifier cases.

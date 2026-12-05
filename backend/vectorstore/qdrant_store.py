@@ -130,8 +130,13 @@ class QdrantVectorStore:
         query_vector: Sequence[float],
         limit: int = 5,
         query_filter: models.Filter | None = None,
+        score_threshold: float | None = None,
     ) -> list[models.ScoredPoint]:
-        """Return nearest chunks ranked by cosine similarity."""
+        """Return nearest chunks ranked by cosine similarity.
+
+        ``score_threshold`` is a vector-store cutoff, not a calibrated
+        probability that a result is relevant. Tune it against labeled queries.
+        """
 
         if len(query_vector) != self.vector_size:
             raise ValueError(
@@ -140,6 +145,8 @@ class QdrantVectorStore:
             )
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
+        if score_threshold is not None and not -1.0 <= score_threshold <= 1.0:
+            raise ValueError("score_threshold must be between -1 and 1")
 
         self.ensure_collection()
         response = self.client.query_points(
@@ -147,6 +154,7 @@ class QdrantVectorStore:
             query=list(query_vector),
             query_filter=query_filter,
             limit=limit,
+            score_threshold=score_threshold,
             with_payload=True,
         )
         return response.points

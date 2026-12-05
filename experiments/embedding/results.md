@@ -7,7 +7,7 @@
 - Model maximum sequence length: 512 tokens
 - Query instruction: `Represent this sentence for searching relevant passages: `
 - Chunk size / overlap: 400 / 60 model-token spans
-- Qdrant mode: server (http://127.0.0.1:6333)
+- Qdrant mode: in-memory (ephemeral)
 - Indexed chunks: 15
 - Actual model-token count per chunk: mean 321.5, max 402
 

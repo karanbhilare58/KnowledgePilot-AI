@@ -27,6 +27,7 @@ from backend.ingestion.embedding import (
     embed_and_upsert_chunks,
 )
 from backend.ingestion.normalization import normalize_document
+from backend.retrieval import DenseRetriever, RetrievalRequest
 from backend.vectorstore import QdrantVectorStore
 from experiments.chunking.run_benchmark import load_benchmark_config, load_documents
 
@@ -41,8 +42,7 @@ BATCH_SIZE = 16
 
 
 def evaluate_dense_retrieval(
-    encoder: SentenceTransformerEncoder,
-    vector_store: QdrantVectorStore,
+    retriever: DenseRetriever,
     documents: dict[str, Any],
     queries: list[dict[str, str]],
 ) -> dict[str, Any]:
@@ -60,30 +60,30 @@ def evaluate_dense_retrieval(
             )
         evidence_end = evidence_start + len(item["evidence"])
 
-        query_vector = encoder.embed_queries([item["query"]])[0]
-        points = vector_store.search(query_vector, limit=TOP_K)
+        response = retriever.retrieve(
+            RetrievalRequest(query=item["query"], top_k=TOP_K)
+        )
         relevant_rank: int | None = None
         top_results: list[dict[str, Any]] = []
 
-        for rank, point in enumerate(points, start=1):
-            payload = point.payload or {}
-            metadata = payload.get("metadata") or {}
+        for hit in response.results:
+            metadata = hit.metadata
             contains_evidence = (
                 metadata.get("source_path") == source
-                and payload.get("start_char", -1) <= evidence_start
-                and payload.get("end_char", -1) >= evidence_end
+                and hit.start_char <= evidence_start
+                and hit.end_char >= evidence_end
             )
             top_results.append(
                 {
-                    "rank": rank,
+                    "rank": hit.rank,
                     "source": metadata.get("source_path"),
-                    "chunk_index": payload.get("chunk_index"),
-                    "score": round(float(point.score), 5),
+                    "chunk_index": hit.chunk_index,
+                    "score": round(hit.score, 5),
                     "contains_gold_evidence": contains_evidence,
                 }
             )
             if contains_evidence and relevant_rank is None:
-                relevant_rank = rank
+                relevant_rank = hit.rank
 
         reciprocal_ranks.append(
             1 / relevant_rank if relevant_rank is not None else 0.0
@@ -233,9 +233,9 @@ def main() -> None:
         vector_store,
         batch_size=BATCH_SIZE,
     )
+    retriever = DenseRetriever(encoder, vector_store)
     retrieval = evaluate_dense_retrieval(
-        encoder,
-        vector_store,
+        retriever,
         documents,
         config["queries"],
     )
