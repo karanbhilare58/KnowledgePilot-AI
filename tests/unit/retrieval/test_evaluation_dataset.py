@@ -1,9 +1,13 @@
+import csv
 from pathlib import Path
+
+import pytest
 
 from backend.ingestion.chunking.schema import Chunk
 from experiments.chunking.run_benchmark import load_documents
 from experiments.retrieval.evaluation_metrics import GoldEvidenceSpan
 from experiments.retrieval.run_retrieval_evaluation import (
+    build_source_split_document_paths,
     load_evaluation_dataset,
     resolve_evidence_labels,
     validate_chunk_label_separation,
@@ -117,6 +121,48 @@ def test_external_dataset_v3_has_disjoint_calibration_and_test_query_splits():
     assert dataset["external_corpus"]["provisional_qrel_status"] == (
         "model_authored_requires_human_review"
     )
+    assert dataset["external_corpus"]["split_unit"] == "source_document"
+    folds = dataset["external_corpus"]["folds"]
+    assert [fold["fold_id"] for fold in folds] == ["fold_a", "fold_b"]
+    for fold in folds:
+        calibration_fold_sources = set(fold["calibration_source_documents"])
+        test_fold_sources = set(fold["test_source_documents"])
+        assert calibration_fold_sources.isdisjoint(test_fold_sources)
+        assert calibration_fold_sources | test_fold_sources == set(
+            dataset["document_metadata"]
+        )
+        for source_group in (calibration_fold_sources, test_fold_sources):
+            scoped_queries = [
+                item
+                for item in dataset["queries"]
+                if item.get("scope_source") in source_group
+            ]
+            assert sum(item["answerable"] for item in scoped_queries) == 8
+            assert sum(not item["answerable"] for item in scoped_queries) == 8
+    for query in (item for item in dataset["queries"] if item.get("scope_source")):
+        held_out_folds = sum(
+            query["scope_source"] in set(fold["test_source_documents"])
+            for fold in folds
+        )
+        assert held_out_folds == 1
+
+    calibration_sources = set(
+        dataset["external_corpus"]["calibration_source_documents"]
+    )
+    test_sources = set(dataset["external_corpus"]["test_source_documents"])
+    assert calibration_sources.isdisjoint(test_sources)
+    assert calibration_sources | test_sources == set(dataset["document_metadata"])
+    for split, expected_sources in (
+        ("calibration", calibration_sources),
+        ("test", test_sources),
+    ):
+        observed_sources = {item["scope_source"] for item in by_split[split]}
+        assert observed_sources == expected_sources
+        for item in by_split[split]:
+            if item["answerable"]:
+                assert {label["source"] for label in item["relevant_evidence"]} == {
+                    item["scope_source"]
+                }
 
 
 def test_external_dataset_v3_evidence_spans_resolve_exactly():
@@ -142,6 +188,85 @@ def test_external_source_metadata_records_pinned_revisions_and_licenses():
         assert len(metadata["commit"]) == 40
         assert metadata["url"].startswith("https://github.com/")
         assert metadata["license"] in {"MIT", "Apache-2.0", "CC BY 4.0"}
+
+
+def test_external_human_review_worksheet_tracks_scope_and_pending_status():
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    worksheet_path = ROOT / "experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv"
+    with worksheet_path.open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
+
+    assert len(rows) == 32
+    query_by_id = {item["id"]: item for item in dataset["queries"]}
+    for row in rows:
+        query = query_by_id[row["query_id"]]
+        assert row["split"] == query["split"]
+        assert row["fold_b_split"] == (
+            "test" if row["split"] == "calibration" else "calibration"
+        )
+        assert row["source_document"] == query["scope_source"]
+        assert row["review_status"] == "pending"
+        assert not row["reviewer_answerability"]
+        assert not row["reviewer_evidence_or_reason"]
+
+
+def test_external_dataset_v3_rejects_source_document_leakage(tmp_path):
+    import json
+
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    dataset["external_corpus"]["test_source_documents"].append(
+        dataset["external_corpus"]["calibration_source_documents"][0]
+    )
+    invalid_path = tmp_path / "invalid_dataset.json"
+    invalid_path.write_text(json.dumps(dataset), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must be disjoint"):
+        load_evaluation_dataset(invalid_path)
+
+
+def test_source_holdout_indexes_exclude_the_opposite_fold_documents():
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    fold = dataset["external_corpus"]["folds"][0]
+
+    common, calibration, test = build_source_split_document_paths(
+        dataset["documents"], fold
+    )
+
+    assert set(common).isdisjoint(set(fold["calibration_source_documents"]))
+    assert set(common).isdisjoint(set(fold["test_source_documents"]))
+    assert set(calibration) == set(common) | set(fold["calibration_source_documents"])
+    assert set(test) == set(common) | set(fold["test_source_documents"])
+    assert set(calibration).isdisjoint(set(fold["test_source_documents"]))
+    assert set(test).isdisjoint(set(fold["calibration_source_documents"]))
+
+
+def test_external_dataset_v3_rejects_overlapping_fold_sources(tmp_path):
+    import json
+
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    dataset["external_corpus"]["folds"][0]["test_source_documents"].append(
+        dataset["external_corpus"]["folds"][0]["calibration_source_documents"][0]
+    )
+    invalid_path = tmp_path / "invalid_fold.json"
+    invalid_path.write_text(json.dumps(dataset), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Fold fold_a calibration/test sources must be disjoint"):
+        load_evaluation_dataset(invalid_path)
+
+
+def test_external_dataset_v3_rejects_query_scoped_to_wrong_document(tmp_path):
+    import json
+
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    test_query = next(item for item in dataset["queries"] if item["split"] == "test")
+    test_query["scope_source"] = dataset["external_corpus"][
+        "calibration_source_documents"
+    ][0]
+    invalid_path = tmp_path / "invalid_dataset.json"
+    invalid_path.write_text(json.dumps(dataset), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="evidence must match its scope_source"):
+        load_evaluation_dataset(invalid_path)
 
 
 def test_multievidence_labels_must_not_collapse_into_the_same_chunk():

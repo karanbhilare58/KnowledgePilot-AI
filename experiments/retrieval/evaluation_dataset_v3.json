@@ -652,21 +652,23 @@
           "evidence": "to declare things that it requires to work and use: \"dependencies\".",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q056",
       "query": "What does FastAPI do with a dependency function when a new request arrives?",
       "query_type": "external_paraphrase",
       "answerable": true,
-      "split": "test",
+      "split": "calibration",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
           "evidence": "* Calling your dependency (\"dependable\") function with the correct parameters.\n* Get the result from your function.\n* Assign that result to the parameter in your *path operation function*.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q057",
@@ -680,21 +682,23 @@
           "evidence": "But because we are using `Annotated`, we can store that `Annotated` value in a variable and use it in multiple places:",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q058",
       "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
       "query_type": "external_conceptual",
       "answerable": true,
-      "split": "test",
+      "split": "calibration",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
           "evidence": "All the request declarations, validations and requirements of your dependencies (and sub-dependencies) will be integrated in the same OpenAPI schema.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q059",
@@ -703,16 +707,18 @@
       "answerable": false,
       "split": "calibration",
       "unanswerable_reason": "database_pool_configuration_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q060",
       "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "test",
+      "split": "calibration",
       "unanswerable_reason": "dependency_timeout_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q061",
@@ -721,16 +727,18 @@
       "answerable": false,
       "split": "calibration",
       "unanswerable_reason": "retry_policy_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q062",
       "query": "What is the maximum number of dependency calls allowed per request by the example application?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "test",
+      "split": "calibration",
       "unanswerable_reason": "dependency_call_limit_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md"
     },
     {
       "id": "Q063",
@@ -744,21 +752,23 @@
           "evidence": "1. Calculates a **fixed-size vector representation (embedding)** given **texts, images, audio, video, or combinations thereof** (depending on the model).",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q064",
       "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
       "query_type": "external_paraphrase",
       "answerable": true,
-      "split": "test",
+      "split": "calibration",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
           "evidence": "4. Often used as a **first step in a two-step retrieval process**, where a Cross-Encoder (a.k.a. reranker) model is used to re-rank the top-k results from the bi-encoder.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q065",
@@ -772,21 +782,23 @@
           "evidence": "- :meth:`~sentence_transformers.sentence_transformer.model.SentenceTransformer.encode_query` uses the model's ``\"query\"`` prompt (if available) and sets ``task=\"query\"``.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q066",
       "query": "Which method call in the usage example produces embeddings from the sentences list?",
       "query_type": "exact_identifier",
       "answerable": true,
-      "split": "test",
+      "split": "calibration",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
           "evidence": "embeddings = model.encode(sentences)",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q067",
@@ -795,16 +807,18 @@
       "answerable": false,
       "split": "calibration",
       "unanswerable_reason": "universal_embedding_dimension_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q068",
       "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "test",
+      "split": "calibration",
       "unanswerable_reason": "universal_token_limit_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q069",
@@ -813,30 +827,33 @@
       "answerable": false,
       "split": "calibration",
       "unanswerable_reason": "retrieval_similarity_threshold_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q070",
       "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "test",
+      "split": "calibration",
       "unanswerable_reason": "hardware_requirement_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
     },
     {
       "id": "Q071",
       "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
       "query_type": "external_conceptual",
       "answerable": true,
-      "split": "calibration",
+      "split": "test",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
           "evidence": "Use a ConfigMap for setting configuration data separately from application code.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q072",
@@ -850,21 +867,23 @@
           "evidence": "ConfigMap cannot exceed 1 MiB.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q073",
       "query": "What types of content are represented by the data and binaryData fields in a ConfigMap?",
       "query_type": "external_conceptual",
       "answerable": true,
-      "split": "calibration",
+      "split": "test",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
           "evidence": "The `data` field is designed to\ncontain UTF-8 strings while the `binaryData` field is designed to\ncontain binary data as base64-encoded strings.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q074",
@@ -878,16 +897,18 @@
           "evidence": "The `envFrom` field instructs Kubernetes to create environment variables from the sources nested within it.\nThe inner `configMapRef` refers to a ConfigMap by its name and selects all its key-value pairs.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q075",
       "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "calibration",
+      "split": "test",
       "unanswerable_reason": "encryption_key_rotation_policy_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q076",
@@ -896,16 +917,18 @@
       "answerable": false,
       "split": "test",
       "unanswerable_reason": "configmap_ttl_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q077",
       "query": "Which admission controller sets the maximum number of key-value pairs allowed in a ConfigMap?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "calibration",
+      "split": "test",
       "unanswerable_reason": "admission_controller_limit_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q078",
@@ -914,21 +937,23 @@
       "answerable": false,
       "split": "test",
       "unanswerable_reason": "etcd_replication_configuration_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md"
     },
     {
       "id": "Q079",
       "query": "What does Qdrant store and manage through its vector database API?",
       "query_type": "external_conceptual",
       "answerable": true,
-      "split": "calibration",
+      "split": "test",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
           "evidence": "It provides a production-ready service with a convenient API to store, search, and manage points—vectors with an additional payload.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q080",
@@ -942,21 +967,23 @@
           "evidence": "Qdrant supports dense vectors for semantic similarity, sparse vectors for full-text search, and multivector search for objects with multiple embeddings or late interaction models like ColBERT.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q081",
       "query": "Which logical operators can be combined with Qdrant payload filters?",
       "query_type": "exact_identifier",
       "answerable": true,
-      "split": "calibration",
+      "split": "test",
       "relevant_evidence": [
         {
           "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
           "evidence": "Attach any JSON payload to your vectors and filter on it using a rich set of conditions—keyword matching, full-text, numeric ranges, geo-locations, and more—combined with `should`, `must`, and `must_not` clauses.",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q082",
@@ -970,16 +997,18 @@
           "evidence": "Combine multiple vectors in a single query to get the best of semantic understanding and keyword precision, with results merged via configurable fusion strategies, such as Reciprocal Rank Fusion (RRF) and Distribution-Based Score Fusion (DBSF).",
           "grade": 3
         }
-      ]
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q083",
       "query": "What is the default maximum vector dimensionality allowed by a Qdrant collection?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "calibration",
+      "split": "test",
       "unanswerable_reason": "maximum_vector_dimension_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q084",
@@ -988,16 +1017,18 @@
       "answerable": false,
       "split": "test",
       "unanswerable_reason": "default_replication_factor_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q085",
       "query": "What p99 search-latency guarantee does the Qdrant README provide for one million vectors?",
       "query_type": "unanswerable",
       "answerable": false,
-      "split": "calibration",
+      "split": "test",
       "unanswerable_reason": "latency_slo_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     },
     {
       "id": "Q086",
@@ -1006,7 +1037,8 @@
       "answerable": false,
       "split": "test",
       "unanswerable_reason": "at_rest_encryption_configuration_not_documented",
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md"
     }
   ],
   "unanswerable_scope": "Unanswerable means the requested fact is not supported by the six documents in this evaluation corpus, not necessarily that the fact does not exist elsewhere.",
@@ -1050,12 +1082,44 @@
     "provisional_qrel_status": "model_authored_requires_human_review",
     "calibration_split": "calibration",
     "held_out_split": "test",
-    "split_unit": "query",
-    "split_warning": "Calibration and test prompts are disjoint but retrieve over the same combined document collection; source documents are not split by fold."
+    "split_unit": "source_document",
+    "split_warning": "Two-fold grouped source-document holdout. Each fold reverses the four external documents between calibration and test; each source is tested exactly once. Each fold index includes shared repository development documents plus only the external documents assigned to that side. Qrels remain provisional and human review is pending.",
+    "calibration_source_documents": [
+      "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+    ],
+    "test_source_documents": [
+      "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "experiments/retrieval/corpus/external/qdrant_readme.md"
+    ],
+    "folds": [
+      {
+        "fold_id": "fold_a",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md"
+        ]
+      },
+      {
+        "fold_id": "fold_b",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+        ]
+      }
+    ]
   },
   "evaluation_splits": {
-    "development": "Original repository-derived queries; excluded from threshold selection and held-out evaluation.",
-    "calibration": "External-document prompts used only to select per-score-type score cutoffs.",
-    "test": "External-document prompts held out from cutoff selection and used only for final threshold evaluation."
+    "development": "Original repository-derived questions; excluded from threshold selection and held-out evaluation.",
+    "calibration": "Fold-specific external questions scoped to calibration source documents; used only to select per-score-type score cutoffs.",
+    "test": "Fold-specific external questions scoped to source documents excluded from that fold's calibration index; each external source is held out once."
   }
 }

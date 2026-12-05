@@ -647,7 +647,7 @@ The external questions cover documented behavior and deliberately request operat
 
 There are 44 exact evidence spans across 42 answerable queries. Every evidence string must be present in the normalized source and fully contained in a generated chunk. Dataset tests also verify unique question IDs, source metadata, the split sizes, and disjoint calibration/test question IDs.
 
-The split is **query-level, not document-level**: calibration and test questions are disjoint, but both sets retrieve from the same 10-document corpus. A future stronger test should hold out entire source documents or product families, not just prompts.
+Threshold evaluation uses **two-fold grouped source-document holdout**. Fold A calibrates on FastAPI/Sentence Transformers and tests on Kubernetes/Qdrant; Fold B reverses those groups. Each side gets a separate index containing the six shared repository development documents plus only its two assigned external documents. Each external source is tested once out of fold. The base `split` column in the dataset and worksheet records Fold A; `fold_b_split` records the reverse assignment.
 
 ### Provisional qrels and human review
 
@@ -664,25 +664,17 @@ Run the v3 experiment with:
   --json experiments/retrieval/evaluation_v3_results.json
 ```
 
-The retrieval relevance metrics below are macro-averaged over all 42 answerable queries, including development, calibration, and test prompts. They are useful for comparing methods on this mixed dataset, but the threshold table below is the separate held-out answerability check.
+The retrieval relevance metrics below are macro-averaged over all 42 answerable queries, including development, calibration, and test prompts. They compare methods on the mixed full corpus. The valid grouped threshold-transfer results are reported in Task 11, where calibration and test use physically separate indexes.
 
 | Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
 |---|---:|---:|---:|---:|---:|---:|
-| Dense | 0.929 | 0.976 | 0.762 | 0.698 | 16.44 ms | 18.04 ms |
-| BM25 | 0.857 | 0.869 | 0.745 | 0.712 | 0.15 ms | 0.19 ms |
-| Hybrid RRF | 0.881 | 0.952 | 0.761 | 0.707 | 16.55 ms | 17.53 ms |
+| Dense | 0.929 | 0.976 | 0.762 | 0.698 | 47.68 ms | 83.02 ms |
+| BM25 | 0.857 | 0.869 | 0.745 | 0.712 | 0.30 ms | 0.48 ms |
+| Hybrid RRF | 0.905 | 0.952 | 0.770 | 0.719 | 44.34 ms | 69.81 ms |
 
-Thresholds were selected from the 16 calibration prompts only and applied unchanged to the 16 held-out test prompts:
+The earlier one-direction cutoff table has been superseded. Task 11 corrects the evaluator so calibration and test use separate source-specific indexes, then reverses the source groups in a second fold. Use the Task 11 fold-level and out-of-fold results below; do not copy the earlier single-split thresholds into configuration.
 
-| Method | Score type | Calibration cutoff | Calibration balanced accuracy | Test balanced accuracy | Test answerable accepted | Test unanswerable rejected |
-|---|---|---:|---:|---:|---:|---:|
-| Dense | cosine | 0.800920 | 0.812 | 0.750 | 50.0% | 100.0% |
-| BM25 | bm25 | 17.010754 | 0.812 | 0.750 | 50.0% | 100.0% |
-| Hybrid RRF | rrf | 0.032270 | 0.688 | 0.688 | 75.0% | 62.5% |
-
-Dense/BM25 cutoffs rejected all eight unsupported test prompts but also rejected four of the eight answerable prompts. Hybrid accepted six of eight answerable prompts but incorrectly passed three unsupported prompts. With only eight positives and eight negatives in the test split, these proportions are highly uncertain and must not be treated as stable production error rates.
-
-The runtime `EvidenceSufficiencyGate` remains unconfigured by default. These results demonstrate the false-acceptance versus false-abstention trade-off; they do not yet justify a production cutoff. Human-reviewed qrels, a larger calibration set, a larger untouched test set, and preferably a document-level holdout are still required.
+The runtime `EvidenceSufficiencyGate` remains unconfigured by default. Human-reviewed qrels, more source documents, and a larger untouched test set are still required before choosing a production cutoff.
 
 ### Implementation and validation
 
@@ -690,6 +682,7 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured by default. These res
 - `experiments/retrieval/corpus/licenses/`: the corresponding MIT, Apache-2.0, and CC BY 4.0 license texts.
 - `experiments/retrieval/corpus/SOURCES.md`: source URLs, commit hashes, attribution, and corpus/split notes.
 - `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`: blank human-review fields for the 32 external queries.
+- `experiments/retrieval/corpus/PROVISIONAL_QREL_AUDIT.md`: model-only check of the 32 external labels; not a substitute for human review.
 - `experiments/retrieval/evaluation_dataset_v3.json`: 86-query dataset with development/calibration/test split labels and exact gold evidence spans.
 - `experiments/retrieval/evaluation_metrics.py`: `evaluate_threshold_policy` applies a pre-selected cutoff without re-optimizing on held-out rows; empty retrieval results fail closed.
 - `experiments/retrieval/run_retrieval_evaluation.py`: accepts `--dataset`, `--report`, and `--json` arguments; it selects cutoffs on calibration prompts and reports held-out test performance separately.
@@ -699,6 +692,86 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured by default. These res
 
 1. **External documents matter:** a system can perform well on code written by its own developers and still struggle with unfamiliar manuals or API documentation.
 2. **Calibration and test are different jobs:** choose the threshold on calibration data, freeze it, and measure on test data exactly once.
-3. **Query holdout is not document holdout:** unseen questions from familiar sources are a weaker test than unseen documents.
+3. **Document holdout requires index isolation:** test queries must not retrieve from calibration-only source documents; Task 11 builds separate indexes to enforce this.
 4. **Human labels are separate from model labels:** an exact text match proves the span exists; it does not prove the span is the best evidence or that the question's answerability label is correct.
 5. **False acceptance and false abstention must both be measured:** blocking unsupported answers is not useful if the system also blocks too many answerable requests.
+
+## Task 11 — Two-fold document holdout and provisional qrel audit
+
+### Objective and leakage correction
+
+A query-level holdout is not sufficient when calibration and test use the same source manuals: a threshold can learn the score distribution of a source and then be evaluated on different questions from that same source. The first in-progress document-split implementation also had a code-path issue: it assigned questions by source but still ran both groups against one combined retrieval index. That was not a true document-held-out test.
+
+The evaluator now builds **separate calibration and test indexes for every fold**. Each index contains the six repository-derived development documents as shared background plus only the two external documents assigned to that side. The opposite fold's external documents are excluded from that index.
+
+### Two-fold source grouping
+
+| Fold | Calibration documents | Held-out test documents |
+|---|---|---|
+| Fold A | FastAPI dependencies; Sentence Transformers usage | Kubernetes ConfigMaps; Qdrant README |
+| Fold B | Kubernetes ConfigMaps; Qdrant README | FastAPI dependencies; Sentence Transformers usage |
+
+Each fold has 16 calibration and 16 test prompts (eight answerable and eight unsupported on each side). The source sets are disjoint within each fold. Reversing the groups means every one of the four external documents is tested once, with a threshold selected from the other two. The out-of-fold summary therefore aggregates 32 predictions: 16 answerable and 16 unsupported.
+
+The retriever is still evaluated once on the complete ten-document corpus for overall relevance and latency metrics. Those all-corpus quality metrics must not be confused with the separate fold-index threshold experiment.
+
+### Provisional qrel audit
+
+The 32 external prompts were checked against their declared source pages. There are 16 positive prompts with one exact grade-3 evidence span each and 16 negative prompts scoped to a specific source page. The evidence resolver confirms that all 16 positive spans occur uniquely in normalized source text and fit inside generated chunks. `experiments/retrieval/corpus/PROVISIONAL_QREL_AUDIT.md` records the model-only source consistency pass.
+
+This is **not human review**. Exact substring matching and one model's audit do not establish that the qrel is the best passage, that the answerability judgment is correct, or that independent reviewers would agree. All 32 rows in `HUMAN_QREL_REVIEW.csv` remain `pending`. The worksheet includes both `split` (Fold A) and `fold_b_split` assignments so a reviewer can see the two source groupings.
+
+### Overall retrieval quality and latency
+
+These metrics are computed over all 42 answerable questions on the full ten-document index. They are not the grouped out-of-fold answerability scores.
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.929 | 0.976 | 0.762 | 0.698 | 47.68 ms | 83.02 ms |
+| BM25 | 0.857 | 0.869 | 0.745 | 0.712 | 0.30 ms | 0.48 ms |
+| Hybrid RRF | 0.905 | 0.952 | 0.770 | 0.719 | 44.34 ms | 69.81 ms |
+
+On this local warm-CPU benchmark, BM25 is much faster than dense/hybrid retrieval but has somewhat lower Recall@10. Hybrid improves MRR/nDCG relative to the prior run but remains expensive because it includes dense retrieval. These results are specific to 10 documents and a small CPU evaluation; they are not production latency guarantees.
+
+### Fold-level threshold transfer
+
+Each method uses its own score type and a separate cutoff. The cutoff is chosen on that fold's calibration index and applied unchanged to its held-out index.
+
+| Method | Fold | Cutoff | Calibration balanced accuracy | Test balanced accuracy | Answerable accepted | Unsupported rejected |
+|---|---|---:|---:|---:|---:|---:|
+| Dense / cosine | A | 0.752454 | 0.875 | 0.688 | 75.0% | 62.5% |
+| Dense / cosine | B | 0.790372 | 0.875 | 0.688 | 50.0% | 87.5% |
+| BM25 | A | 11.623273 | 0.875 | 0.875 | 87.5% | 87.5% |
+| BM25 | B | 11.320133 | 0.875 | 0.750 | 87.5% | 62.5% |
+| Hybrid / RRF | A | 0.032394 | 0.625 | 0.750 | 100.0% | 50.0% |
+| Hybrid / RRF | B | 0.032390 | 0.750 | 0.625 | 75.0% | 50.0% |
+
+### Out-of-fold answerability results
+
+| Method | Answerable accepted | Unsupported rejected | False abstention | False acceptance | Balanced accuracy |
+|---|---:|---:|---:|---:|---:|
+| Dense / cosine | 62.5% (10/16) | 75.0% (12/16) | 37.5% | 25.0% | 0.688 |
+| BM25 | 87.5% (14/16) | 75.0% (12/16) | 12.5% | 25.0% | 0.812 |
+| Hybrid / RRF | 87.5% (14/16) | 50.0% (8/16) | 12.5% | 50.0% | 0.688 |
+
+BM25 has the strongest measured balance on this provisional set. But it still accepts four of 16 unsupported prompts. Hybrid accepts a similar share of answerable prompts but also passes half of the unsupported questions. Dense rejects more unsupported prompts than hybrid but falsely abstains on six of 16 answerable prompts. No method establishes a reliable operating point.
+
+A single threshold cannot be inferred from the aggregate table: each fold used its own calibration threshold. The results show cross-source score transfer, not a final calibrated production policy. With only two source documents per side and eight examples per class per fold, the estimates are noisy. One changed answer changes a fold's class-specific rate by 12.5 percentage points.
+
+### Implementation and validation
+
+- `evaluation_dataset_v3.json`: two grouped source folds; external questions carry a `scope_source`.
+- `run_retrieval_evaluation.py`: validates source assignments, builds isolated per-fold indexes, calibrates only on the calibration side, and applies the cutoff unchanged to the held-out side.
+- `HUMAN_QREL_REVIEW.csv`: 32 prompts, Fold A and Fold B assignments, reviewer fields blank, statuses pending.
+- `PROVISIONAL_QREL_AUDIT.md`: model-only label/evidence audit, explicitly not human review.
+- `evaluation_v3_results.md` and `.json`: complete retrieval comparison, fold-level thresholds, and out-of-fold answerability metrics.
+
+The runtime `EvidenceSufficiencyGate` remains unconfigured by default. Do not move any of these provisional thresholds into runtime configuration. Next, an independent reviewer should validate the qrels, then the corpus should be expanded to substantially more manuals and source families before recalibrating.
+
+### What to learn from this task
+
+1. **Split the source, not only the prompt:** different questions from the same manual can still share source-specific score characteristics.
+2. **An actual holdout needs an isolated index:** labeling a question as test while retrieving from a corpus containing calibration documents is not source-level isolation.
+3. **Grouped cross-validation reduces dependence on one arbitrary split:** each source is held out once, but four documents are still far too few to claim broad generalization.
+4. **Report error types separately:** BM25's 87.5% acceptance of answerable prompts is useful only when considered alongside its 25% false-acceptance rate.
+5. **Automated qrel checks are not human annotation:** exact evidence presence is necessary, but independent reviewers must still validate support and answerability.

@@ -120,6 +120,45 @@ def load_evaluation_dataset(
         }
         if external_docs != set(metadata):
             raise ValueError("Dataset v3 source metadata must cover every external document")
+
+        external_corpus = dataset.get("external_corpus", {})
+        if external_corpus.get("split_unit") != "source_document":
+            raise ValueError("Dataset v3 must use source-document-level splits")
+        declared_calibration_sources = set(
+            external_corpus.get("calibration_source_documents", [])
+        )
+        declared_test_sources = set(external_corpus.get("test_source_documents", []))
+        if not declared_calibration_sources or not declared_test_sources:
+            raise ValueError("Dataset v3 must declare calibration and test source documents")
+        if declared_calibration_sources & declared_test_sources:
+            raise ValueError("Calibration and test source documents must be disjoint")
+        if declared_calibration_sources | declared_test_sources != external_docs:
+            raise ValueError("Every external document must belong to exactly one holdout split")
+
+        observed_split_sources: dict[str, set[str]] = {
+            "calibration": set(),
+            "test": set(),
+        }
+        for item in dataset["queries"]:
+            split = item["split"]
+            if split == "development":
+                continue
+            scope_source = item.get("scope_source")
+            if scope_source not in external_docs:
+                raise ValueError(
+                    f"External query {item['id']} must declare a valid scope_source"
+                )
+            observed_split_sources[split].add(scope_source)
+            evidence_sources = {label["source"] for label in item["relevant_evidence"]}
+            if item["answerable"] and evidence_sources != {scope_source}:
+                raise ValueError(
+                    f"Answerable query {item['id']} evidence must match its scope_source"
+                )
+            if not item["answerable"] and item["relevant_evidence"]:
+                raise ValueError(
+                    f"Unanswerable query {item['id']} cannot contain evidence labels"
+                )
+
         for split in ("calibration", "test"):
             selected = [item for item in dataset["queries"] if item["split"] == split]
             if not any(item["answerable"] for item in selected) or not any(
@@ -127,6 +166,56 @@ def load_evaluation_dataset(
             ):
                 raise ValueError(
                     f"Dataset v3 {split} split must contain answerable and unanswerable queries"
+                )
+        if observed_split_sources["calibration"] != declared_calibration_sources:
+            raise ValueError("Calibration queries do not match declared calibration documents")
+        if observed_split_sources["test"] != declared_test_sources:
+            raise ValueError("Test queries do not match declared held-out documents")
+
+        folds = external_corpus.get("folds", [])
+        if len(folds) != 2:
+            raise ValueError("Dataset v3 must define exactly two source-grouped holdout folds")
+        fold_ids: set[str] = set()
+        for fold in folds:
+            fold_id = fold.get("fold_id")
+            calibration_sources = set(fold.get("calibration_source_documents", []))
+            test_sources = set(fold.get("test_source_documents", []))
+            if not fold_id or fold_id in fold_ids:
+                raise ValueError("Source holdout folds must have unique non-empty IDs")
+            fold_ids.add(fold_id)
+            if not calibration_sources or not test_sources:
+                raise ValueError(f"Fold {fold_id} must have calibration and test sources")
+            if calibration_sources & test_sources:
+                raise ValueError(f"Fold {fold_id} calibration/test sources must be disjoint")
+            if calibration_sources | test_sources != external_docs:
+                raise ValueError(f"Fold {fold_id} must cover every external source document")
+            for split_name, source_group in (
+                ("calibration", calibration_sources),
+                ("test", test_sources),
+            ):
+                selected = [
+                    item for item in dataset["queries"]
+                    if item.get("scope_source") in source_group
+                ]
+                if not any(item["answerable"] for item in selected) or not any(
+                    not item["answerable"] for item in selected
+                ):
+                    raise ValueError(
+                        f"Fold {fold_id} {split_name} must contain answerable and unanswerable queries"
+                    )
+        fold_a = folds[0]
+        if (
+            set(fold_a["calibration_source_documents"]) != declared_calibration_sources
+            or set(fold_a["test_source_documents"]) != declared_test_sources
+        ):
+            raise ValueError("Dataset v3 base split labels must match Fold A assignments")
+        for source in external_docs:
+            held_out_count = sum(
+                source in set(fold["test_source_documents"]) for fold in folds
+            )
+            if held_out_count != 1:
+                raise ValueError(
+                    f"External source {source} must be held out in exactly one fold"
                 )
 
     return dataset
@@ -217,6 +306,56 @@ def validate_chunk_label_separation(
                         "satisfied by the same chunk. Merge them into one "
                         "passage-level label to keep nDCG well-defined."
                     )
+
+
+def build_source_split_document_paths(
+    document_paths: list[str],
+    fold: dict[str, Any],
+) -> tuple[list[str], list[str], list[str]]:
+    """Build isolated calibration/test corpora for one source-grouped fold.
+
+    External documents assigned to the opposite side are excluded from each
+    index. Repository development documents are retained in both as background.
+    """
+
+    calibration_sources = set(fold.get("calibration_source_documents", []))
+    test_sources = set(fold.get("test_source_documents", []))
+    external_sources = calibration_sources | test_sources
+    common_documents = set(document_paths) - external_sources
+    calibration_documents = common_documents | calibration_sources
+    test_documents = common_documents | test_sources
+
+    if not calibration_sources or not test_sources:
+        raise ValueError("Calibration and test source documents must both be configured")
+    if calibration_sources & test_sources:
+        raise ValueError("Calibration and test external documents must be disjoint")
+    if external_sources - set(document_paths):
+        raise ValueError("A declared holdout document is missing from the dataset")
+
+    return (
+        sorted(common_documents),
+        sorted(calibration_documents),
+        sorted(test_documents),
+    )
+
+
+def chunk_document_paths(
+    documents: dict[str, Any],
+    document_paths: list[str],
+    encoder: SentenceTransformerEncoder,
+) -> list[Any]:
+    """Chunk a document subset with the exact benchmark tokenizer settings."""
+
+    return [
+        chunk
+        for path in document_paths
+        for chunk in chunk_document(
+            documents[path],
+            chunk_size=CHUNK_SIZE,
+            chunk_overlap=CHUNK_OVERLAP,
+            tokenizer=encoder.tokenizer,
+        )
+    ]
 
 
 def aggregate_answerable(
@@ -372,6 +511,196 @@ def evaluate_method(
     return result
 
 
+def build_retriever_bundle(
+    chunks: list[Any],
+    encoder: SentenceTransformerEncoder,
+    *,
+    collection_name: str,
+) -> tuple[QdrantClient, dict[str, RetrievalComponent]]:
+    """Build dense, BM25, and Hybrid-RRF retrievers for one document subset."""
+
+    client = QdrantClient(":memory:")
+    vector_store = QdrantVectorStore(
+        client=client,
+        collection_name=collection_name,
+        vector_size=encoder.dimension,
+    )
+    embed_and_upsert_chunks(chunks, encoder, vector_store, batch_size=BATCH_SIZE)
+    dense = DenseRetriever(encoder, vector_store)
+    bm25 = BM25Retriever(chunks)
+    hybrid = HybridRetriever(
+        dense,
+        bm25,
+        candidate_k=CANDIDATE_K,
+        rank_constant=RRF_K,
+    )
+    return client, {"dense": dense, "bm25": bm25, "hybrid_rrf": hybrid}
+
+
+def evaluate_document_holdout_folds(
+    dataset: dict[str, Any],
+    documents: dict[str, Any],
+    encoder: SentenceTransformerEncoder,
+    evidence_by_query: dict[str, list[GoldEvidenceSpan]],
+) -> dict[str, Any]:
+    """Run grouped source-document holdout without cross-index source leakage.
+
+    Each fold builds two independent search indexes. Calibration queries are
+    searched only against shared development sources plus calibration sources;
+    held-out queries are searched only against shared development sources plus
+    test sources. Thresholds are selected on calibration results and applied
+    unchanged to that fold's test results.
+    """
+
+    external_corpus = dataset["external_corpus"]
+    fold_results: dict[str, list[dict[str, Any]]] = {
+        "dense": [],
+        "bm25": [],
+        "hybrid_rrf": [],
+    }
+
+    for fold in external_corpus["folds"]:
+        fold_id = fold["fold_id"]
+        common_paths, calibration_paths, test_paths = build_source_split_document_paths(
+            dataset["documents"], fold
+        )
+        calibration_sources = set(fold["calibration_source_documents"])
+        test_sources = set(fold["test_source_documents"])
+        calibration_queries = [
+            item
+            for item in dataset["queries"]
+            if item.get("scope_source") in calibration_sources
+        ]
+        test_queries = [
+            item
+            for item in dataset["queries"]
+            if item.get("scope_source") in test_sources
+        ]
+
+        calibration_chunks = chunk_document_paths(documents, calibration_paths, encoder)
+        test_chunks = chunk_document_paths(documents, test_paths, encoder)
+        validate_chunk_label_separation(
+            calibration_queries, evidence_by_query, calibration_chunks
+        )
+        validate_chunk_label_separation(test_queries, evidence_by_query, test_chunks)
+
+        calibration_client, calibration_retrievers = build_retriever_bundle(
+            calibration_chunks,
+            encoder,
+            collection_name=f"knowledgepilot_{fold_id}_calibration",
+        )
+        test_client, test_retrievers = build_retriever_bundle(
+            test_chunks,
+            encoder,
+            collection_name=f"knowledgepilot_{fold_id}_test",
+        )
+        try:
+            for method_name in ("dense", "bm25", "hybrid_rrf"):
+                calibration_result = evaluate_method(
+                    calibration_retrievers[method_name],
+                    calibration_queries,
+                    evidence_by_query,
+                )
+                test_result = evaluate_method(
+                    test_retrievers[method_name],
+                    test_queries,
+                    evidence_by_query,
+                )
+                calibration_diagnostic = summarize_score_thresholds(
+                    calibration_result["queries"]
+                )
+                threshold = calibration_diagnostic["best_in_sample_threshold"]
+                score_type = calibration_diagnostic["score_type"]
+                if threshold is None or score_type is None:
+                    raise ValueError(
+                        f"Fold {fold_id} cannot calibrate {method_name}: "
+                        "no consistent retrieval score type or top score"
+                    )
+                held_out = evaluate_threshold_policy(
+                    test_result["queries"],
+                    threshold=float(threshold),
+                    score_type=score_type,
+                )
+                fold_results[method_name].append(
+                    {
+                        "fold_id": fold_id,
+                        "calibration_documents": sorted(calibration_sources),
+                        "test_documents": sorted(test_sources),
+                        "common_development_documents": common_paths,
+                        "calibration_index_document_count": len(calibration_paths),
+                        "test_index_document_count": len(test_paths),
+                        "calibration_index_chunk_count": len(calibration_chunks),
+                        "test_index_chunk_count": len(test_chunks),
+                        "calibration_query_count": len(calibration_queries),
+                        "test_query_count": len(test_queries),
+                        "calibration": calibration_diagnostic,
+                        "held_out_test": held_out,
+                        "held_out_query_ids": [item["id"] for item in test_queries],
+                    }
+                )
+        finally:
+            calibration_client.close()
+            test_client.close()
+
+    summary: dict[str, Any] = {}
+    external_sources = set(external_corpus["calibration_source_documents"]) | set(
+        external_corpus["test_source_documents"]
+    )
+    expected_test_ids = {
+        item["id"]
+        for item in dataset["queries"]
+        if item.get("scope_source") in external_sources
+    }
+    for method_name, folds in fold_results.items():
+        observed_test_ids = [
+            query_id
+            for fold in folds
+            for query_id in fold["held_out_query_ids"]
+        ]
+        if len(observed_test_ids) != len(set(observed_test_ids)):
+            raise ValueError(f"{method_name} source holdout folds tested a query more than once")
+        if set(observed_test_ids) != expected_test_ids:
+            raise ValueError(f"{method_name} source holdout folds did not test every external query")
+
+        answerable_count = sum(
+            fold["held_out_test"]["answerable_count"] for fold in folds
+        )
+        unanswerable_count = sum(
+            fold["held_out_test"]["unanswerable_count"] for fold in folds
+        )
+        answerable_accepted = sum(
+            fold["held_out_test"]["answerable_accepted"] for fold in folds
+        )
+        unanswerable_rejected = sum(
+            fold["held_out_test"]["unanswerable_rejected"] for fold in folds
+        )
+        answerable_acceptance = (
+            answerable_accepted / answerable_count if answerable_count else 0.0
+        )
+        unanswerable_rejection = (
+            unanswerable_rejected / unanswerable_count if unanswerable_count else 0.0
+        )
+        summary[method_name] = {
+            "folds": folds,
+            "out_of_fold_test": {
+                "query_count": answerable_count + unanswerable_count,
+                "answerable_count": answerable_count,
+                "unanswerable_count": unanswerable_count,
+                "answerable_accepted": answerable_accepted,
+                "unanswerable_rejected": unanswerable_rejected,
+                "answerable_acceptance": answerable_acceptance,
+                "unanswerable_rejection": unanswerable_rejection,
+                "false_abstention_rate": 1.0 - answerable_acceptance,
+                "false_acceptance_rate": 1.0 - unanswerable_rejection,
+                "balanced_accuracy": (
+                    answerable_acceptance + unanswerable_rejection
+                )
+                / 2.0,
+            },
+        }
+    return summary
+
+
 def build_report(result: dict[str, Any]) -> str:
     def format_score_range(summary: dict[str, Any]) -> str:
         if not summary["count"]:
@@ -474,35 +803,61 @@ def build_report(result: dict[str, Any]) -> str:
         ]
     )
 
-    if all("calibration" in result["methods"][method] for method in ("dense", "bm25", "hybrid_rrf")):
+    if all(
+        "document_holdout" in result["methods"][method]
+        for method in ("dense", "bm25", "hybrid_rrf")
+    ):
         lines.extend(
             [
-                "## Calibrated cutoffs and held-out answerability test",
+                "## Two-fold source-document holdout and answerability test",
                 "",
-                "For each method, the top-score cutoff was selected using only the calibration queries. That fixed cutoff was then applied unchanged to the separate test queries. No threshold was re-optimized on the test split. Cosine, BM25, and RRF scores use separate cutoffs because their scales are not comparable.",
+                "Each fold builds independent calibration and test indexes. Each index contains the six shared repository development documents plus only the external documents assigned to that side of the fold. Calibration-only external documents are never in the test index, and test-only external documents are never in the calibration index. The cutoff is fitted on the calibration-side queries and applied unchanged to the test-side queries. The two folds reverse the source groups, so every external query is evaluated exactly once out of fold. Cosine, BM25, and RRF use separate method-specific cutoffs.",
                 "",
-                "| Method | Score type | Calibration cutoff | Calibration balanced accuracy | Test balanced accuracy | Test answerable accepted | Test unanswerable rejected | Test false acceptance |",
-                "|---|---|---:|---:|---:|---:|---:|---:|",
+                "### Fold-level transfer results",
+                "",
+                "| Method | Fold | Calibration sources | Held-out sources | Cutoff | Calibration balanced accuracy | Test balanced accuracy | Answerable accepted | Unanswerable rejected |",
+                "|---|---|---|---|---:|---:|---:|---:|---:|",
             ]
         )
         for method in ("dense", "bm25", "hybrid_rrf"):
-            calibration = result["methods"][method]["calibration"][
-                "score_threshold_diagnostic"
+            holdout = result["methods"][method]["document_holdout"]
+            for fold in holdout["folds"]:
+                calibration = fold["calibration"]
+                held_out = fold["held_out_test"]
+                lines.append(
+                    f"| {method} | {fold['fold_id']} | "
+                    f"{', '.join(Path(path).stem for path in fold['calibration_documents'])} | "
+                    f"{', '.join(Path(path).stem for path in fold['test_documents'])} | "
+                    f"{format_threshold(calibration['best_in_sample_threshold'])} | "
+                    f"{calibration['best_in_sample_balanced_accuracy']:.3f} | "
+                    f"{held_out['balanced_accuracy']:.3f} | "
+                    f"{held_out['answerable_acceptance']:.1%} | "
+                    f"{held_out['unanswerable_rejection']:.1%} |"
+                )
+        lines.extend(
+            [
+                "",
+                "### Out-of-fold results (all 32 external queries)",
+                "",
+                "| Method | Answerable accepted | Unanswerable rejected | False abstention | False acceptance | Balanced accuracy |",
+                "|---|---:|---:|---:|---:|---:|",
             ]
-            held_out = result["methods"][method]["held_out_test"]
+        )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            held_out = result["methods"][method]["document_holdout"]["out_of_fold_test"]
             lines.append(
-                f"| {method} | {calibration['score_type'] or 'n/a'} | "
-                f"{format_threshold(calibration['best_in_sample_threshold'])} | "
-                f"{calibration['best_in_sample_balanced_accuracy']:.3f} | "
-                f"{held_out['balanced_accuracy']:.3f} | "
+                f"| {method} ({held_out['query_count']} queries; "
+                f"{held_out['answerable_count']} positive / {held_out['unanswerable_count']} negative) | "
                 f"{held_out['answerable_acceptance']:.1%} | "
                 f"{held_out['unanswerable_rejection']:.1%} | "
-                f"{held_out['false_acceptance_rate']:.1%} |"
+                f"{held_out['false_abstention_rate']:.1%} | "
+                f"{held_out['false_acceptance_rate']:.1%} | "
+                f"{held_out['balanced_accuracy']:.3f} |"
             )
         lines.extend(
             [
                 "",
-                "The calibration and test prompts are disjoint, but both splits query the same combined corpus. This is query-level holdout, not document-level holdout. The labels are model-authored provisional qrels and still require independent human review. Treat the result as an initial external-source check, not production calibration.",
+                "The out-of-fold table aggregates each source's predictions from the fold in which that source was held out. Different folds use different calibration cutoffs, so this is a grouped cross-validation diagnostic, not one universal cutoff. All labels remain model-authored provisional qrels and require independent human review.",
                 "",
                 "The runtime EvidenceSufficiencyGate still has no default threshold. Configure a per-score-type cutoff only after human review and a substantially larger representative test. A score passing the gate is not proof that a passage entails an answer.",
             ]
@@ -604,16 +959,7 @@ def main(argv: list[str] | None = None) -> None:
             DEFAULT_QUERY_INSTRUCTION if model_name == DEFAULT_EMBEDDING_MODEL else None
         ),
     )
-    chunks = [
-        chunk
-        for document in documents.values()
-        for chunk in chunk_document(
-            document,
-            chunk_size=CHUNK_SIZE,
-            chunk_overlap=CHUNK_OVERLAP,
-            tokenizer=encoder.tokenizer,
-        )
-    ]
+    chunks = chunk_document_paths(documents, dataset["documents"], encoder)
 
     validate_chunk_label_separation(dataset["queries"], evidence_by_query, chunks)
 
@@ -645,6 +991,16 @@ def main(argv: list[str] | None = None) -> None:
             dataset["queries"],
             evidence_by_query,
         )
+
+    if dataset["version"] == "3.0.0":
+        document_holdout = evaluate_document_holdout_folds(
+            dataset,
+            documents,
+            encoder,
+            evidence_by_query,
+        )
+        for method_name, holdout_result in document_holdout.items():
+            methods[method_name]["document_holdout"] = holdout_result
 
     answerable_count = sum(item["answerable"] for item in dataset["queries"])
     split_summary: dict[str, dict[str, int]] = {}
@@ -682,6 +1038,10 @@ def main(argv: list[str] | None = None) -> None:
         "source_manifest": dataset.get("external_corpus", {}).get(
             "source_manifest"
         ),
+        "source_holdout": {
+            "split_unit": dataset.get("external_corpus", {}).get("split_unit"),
+            "folds": dataset.get("external_corpus", {}).get("folds", []),
+        },
         "methods": methods,
     }
     report = build_report(result)

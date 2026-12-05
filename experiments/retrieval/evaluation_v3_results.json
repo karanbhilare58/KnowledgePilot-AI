@@ -33,6 +33,33 @@
     }
   },
   "source_manifest": "experiments/retrieval/corpus/SOURCES.md",
+  "source_holdout": {
+    "split_unit": "source_document",
+    "folds": [
+      {
+        "fold_id": "fold_a",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md"
+        ]
+      },
+      {
+        "fold_id": "fold_b",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+        ]
+      }
+    ]
+  },
   "methods": {
     "dense": {
       "answerable_query_count": 42,
@@ -124,9 +151,9 @@
         }
       },
       "latency": {
-        "mean_ms": 16.43555244167386,
-        "median_ms": 16.22612499340903,
-        "p95_ms": 18.039742004475556,
+        "mean_ms": 47.68027575922789,
+        "median_ms": 43.406365999544505,
+        "p95_ms": 83.02084199385718,
         "samples": 258
       },
       "unanswerable_diagnostic": {
@@ -162,7 +189,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.342594997491688,
+          "mean_latency_ms": 37.2327629981252,
           "top_results": [
             {
               "rank": 1,
@@ -263,7 +290,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.939049340280084,
+          "mean_latency_ms": 43.86435599978237,
           "top_results": [
             {
               "rank": 1,
@@ -364,7 +391,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.040947002087098,
+          "mean_latency_ms": 59.96739900244089,
           "top_results": [
             {
               "rank": 1,
@@ -465,7 +492,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.33333333333333337
           },
-          "mean_latency_ms": 16.430929662116494,
+          "mean_latency_ms": 52.04150199521488,
           "top_results": [
             {
               "rank": 1,
@@ -566,7 +593,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.082830004355248,
+          "mean_latency_ms": 45.20797933704065,
           "top_results": [
             {
               "rank": 1,
@@ -667,7 +694,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.374418332513113,
+          "mean_latency_ms": 60.7116026658332,
           "top_results": [
             {
               "rank": 1,
@@ -768,7 +795,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.229743661824614,
+          "mean_latency_ms": 58.916637334429346,
           "top_results": [
             {
               "rank": 1,
@@ -869,7 +896,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.967384999385104,
+          "mean_latency_ms": 54.58725432981737,
           "top_results": [
             {
               "rank": 1,
@@ -970,7 +997,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.28074266773183,
+          "mean_latency_ms": 64.70895700234298,
           "top_results": [
             {
               "rank": 1,
@@ -1071,7 +1098,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.187177670265857,
+          "mean_latency_ms": 39.314045337960124,
           "top_results": [
             {
               "rank": 1,
@@ -1172,7 +1199,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.439597670493338,
+          "mean_latency_ms": 37.13155666385622,
           "top_results": [
             {
               "rank": 1,
@@ -1273,7 +1300,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.030668663210236,
+          "mean_latency_ms": 52.89246732718311,
           "top_results": [
             {
               "rank": 1,
@@ -1374,7 +1401,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.806247999231951,
+          "mean_latency_ms": 34.790292328883275,
           "top_results": [
             {
               "rank": 1,
@@ -1475,7 +1502,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.42075600102544,
+          "mean_latency_ms": 71.63923266246759,
           "top_results": [
             {
               "rank": 1,
@@ -1576,7 +1603,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.432689663915275,
+          "mean_latency_ms": 52.44698966271244,
           "top_results": [
             {
               "rank": 1,
@@ -1677,7 +1704,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.475193333462812,
+          "mean_latency_ms": 58.97551233162327,
           "top_results": [
             {
               "rank": 1,
@@ -1778,7 +1805,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 15.909561004567271,
+          "mean_latency_ms": 59.67131500074174,
           "top_results": [
             {
               "rank": 1,
@@ -1879,7 +1906,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.43067655807339306
           },
-          "mean_latency_ms": 15.719103995555392,
+          "mean_latency_ms": 74.91025766648818,
           "top_results": [
             {
               "rank": 1,
@@ -1980,7 +2007,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.808471002150327,
+          "mean_latency_ms": 76.58520299689069,
           "top_results": [
             {
               "rank": 1,
@@ -2081,7 +2108,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.2890648263178878
           },
-          "mean_latency_ms": 17.038630995860633,
+          "mean_latency_ms": 53.02989167103078,
           "top_results": [
             {
               "rank": 1,
@@ -2182,7 +2209,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 19.62158466631081,
+          "mean_latency_ms": 51.472045670379885,
           "top_results": [
             {
               "rank": 1,
@@ -2283,7 +2310,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.55959600470184,
+          "mean_latency_ms": 49.26843967405148,
           "top_results": [
             {
               "rank": 1,
@@ -2384,7 +2411,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.46116502685289423
           },
-          "mean_latency_ms": 16.198897996218875,
+          "mean_latency_ms": 42.929737329056174,
           "top_results": [
             {
               "rank": 1,
@@ -2485,7 +2512,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.38685280723454163
           },
-          "mean_latency_ms": 16.10926699747021,
+          "mean_latency_ms": 50.81877300108317,
           "top_results": [
             {
               "rank": 1,
@@ -2586,7 +2613,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.38685280723454163
           },
-          "mean_latency_ms": 15.801074002714207,
+          "mean_latency_ms": 43.37584199674893,
           "top_results": [
             {
               "rank": 1,
@@ -2687,7 +2714,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.968684669739256,
+          "mean_latency_ms": 57.41022633446846,
           "top_results": [
             {
               "rank": 1,
@@ -2788,7 +2815,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.282581666018814,
+          "mean_latency_ms": 45.09119133096343,
           "top_results": [
             {
               "rank": 1,
@@ -2889,7 +2916,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.78227633338732,
+          "mean_latency_ms": 41.48924367230696,
           "top_results": [
             {
               "rank": 1,
@@ -2990,7 +3017,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.309149330481887,
+          "mean_latency_ms": 48.50706200037772,
           "top_results": [
             {
               "rank": 1,
@@ -3091,7 +3118,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.341956333334869,
+          "mean_latency_ms": 39.77674399599588,
           "top_results": [
             {
               "rank": 1,
@@ -3192,7 +3219,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.232995330938138,
+          "mean_latency_ms": 51.81538399968607,
           "top_results": [
             {
               "rank": 1,
@@ -3293,7 +3320,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.3432936630367,
+          "mean_latency_ms": 45.57823466408687,
           "top_results": [
             {
               "rank": 1,
@@ -3394,7 +3421,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.478230337573525,
+          "mean_latency_ms": 45.779631332455516,
           "top_results": [
             {
               "rank": 1,
@@ -3495,7 +3522,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.755817332925895,
+          "mean_latency_ms": 39.83495267069278,
           "top_results": [
             {
               "rank": 1,
@@ -3596,7 +3623,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.55125032993965,
+          "mean_latency_ms": 39.9699433328351,
           "top_results": [
             {
               "rank": 1,
@@ -3697,7 +3724,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.806634997716174,
+          "mean_latency_ms": 35.76090700031879,
           "top_results": [
             {
               "rank": 1,
@@ -3798,7 +3825,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.827587999713918,
+          "mean_latency_ms": 38.13925200665835,
           "top_results": [
             {
               "rank": 1,
@@ -3899,7 +3926,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.681313995931609,
+          "mean_latency_ms": 40.17115099607812,
           "top_results": [
             {
               "rank": 1,
@@ -4000,7 +4027,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.234573001080815,
+          "mean_latency_ms": 41.01886799617205,
           "top_results": [
             {
               "rank": 1,
@@ -4101,7 +4128,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 14.957663326640613,
+          "mean_latency_ms": 41.56539733715666,
           "top_results": [
             {
               "rank": 1,
@@ -4202,7 +4229,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.98296599695459,
+          "mean_latency_ms": 46.16661932959687,
           "top_results": [
             {
               "rank": 1,
@@ -4303,7 +4330,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.959194667326907,
+          "mean_latency_ms": 46.41902232833672,
           "top_results": [
             {
               "rank": 1,
@@ -4404,7 +4431,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.527276000085596,
+          "mean_latency_ms": 43.65319299783247,
           "top_results": [
             {
               "rank": 1,
@@ -4505,7 +4532,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 22.051770337081205,
+          "mean_latency_ms": 53.753546337247826,
           "top_results": [
             {
               "rank": 1,
@@ -4606,7 +4633,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 18.497437001011956,
+          "mean_latency_ms": 53.172845335211605,
           "top_results": [
             {
               "rank": 1,
@@ -4707,7 +4734,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.924790333684843,
+          "mean_latency_ms": 48.32483933326633,
           "top_results": [
             {
               "rank": 1,
@@ -4808,7 +4835,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.347564663699206,
+          "mean_latency_ms": 39.18360667012166,
           "top_results": [
             {
               "rank": 1,
@@ -4909,7 +4936,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.630963334037613,
+          "mean_latency_ms": 44.70699966380683,
           "top_results": [
             {
               "rank": 1,
@@ -5010,7 +5037,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.696464328560978,
+          "mean_latency_ms": 76.25915633010057,
           "top_results": [
             {
               "rank": 1,
@@ -5111,7 +5138,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.784836340268763,
+          "mean_latency_ms": 47.40688899861804,
           "top_results": [
             {
               "rank": 1,
@@ -5212,7 +5239,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.913454335532151,
+          "mean_latency_ms": 44.060902330481134,
           "top_results": [
             {
               "rank": 1,
@@ -5313,7 +5340,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.915744331626533,
+          "mean_latency_ms": 42.28735299936185,
           "top_results": [
             {
               "rank": 1,
@@ -5414,7 +5441,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.358416664336497,
+          "mean_latency_ms": 50.7847026650173,
           "top_results": [
             {
               "rank": 1,
@@ -5515,7 +5542,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.735612333325358,
+          "mean_latency_ms": 52.024753337415554,
           "top_results": [
             {
               "rank": 1,
@@ -5616,7 +5643,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.20995199967486,
+          "mean_latency_ms": 42.53311800130177,
           "top_results": [
             {
               "rank": 1,
@@ -5695,7 +5722,7 @@
           "query": "What does FastAPI do with a dependency function when a new request arrives?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -5717,7 +5744,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.43067655807339306
           },
-          "mean_latency_ms": 16.162277330295183,
+          "mean_latency_ms": 44.29572299704887,
           "top_results": [
             {
               "rank": 1,
@@ -5818,7 +5845,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.52456099691335,
+          "mean_latency_ms": 46.90839499623204,
           "top_results": [
             {
               "rank": 1,
@@ -5897,7 +5924,7 @@
           "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -5919,7 +5946,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.607890002584707,
+          "mean_latency_ms": 48.81100166918865,
           "top_results": [
             {
               "rank": 1,
@@ -6020,7 +6047,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.045468664340053,
+          "mean_latency_ms": 45.31319299712777,
           "top_results": [
             {
               "rank": 1,
@@ -6099,7 +6126,7 @@
           "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -6121,7 +6148,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.187438333872706,
+          "mean_latency_ms": 53.648764335472755,
           "top_results": [
             {
               "rank": 1,
@@ -6222,7 +6249,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.93652600806672,
+          "mean_latency_ms": 53.85494166694116,
           "top_results": [
             {
               "rank": 1,
@@ -6301,7 +6328,7 @@
           "query": "What is the maximum number of dependency calls allowed per request by the example application?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -6323,7 +6350,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.196068662490386,
+          "mean_latency_ms": 42.09343432739843,
           "top_results": [
             {
               "rank": 1,
@@ -6424,7 +6451,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.569918670536328,
+          "mean_latency_ms": 36.37624466500711,
           "top_results": [
             {
               "rank": 1,
@@ -6503,7 +6530,7 @@
           "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -6525,7 +6552,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.93405166831023,
+          "mean_latency_ms": 37.000299334370844,
           "top_results": [
             {
               "rank": 1,
@@ -6626,7 +6653,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.247719002421945,
+          "mean_latency_ms": 31.320966998464428,
           "top_results": [
             {
               "rank": 1,
@@ -6705,7 +6732,7 @@
           "query": "Which method call in the usage example produces embeddings from the sentences list?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -6727,7 +6754,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.536113330706332,
+          "mean_latency_ms": 33.029837669649474,
           "top_results": [
             {
               "rank": 1,
@@ -6828,7 +6855,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.599710328388028,
+          "mean_latency_ms": 33.511447996716015,
           "top_results": [
             {
               "rank": 1,
@@ -6907,7 +6934,7 @@
           "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -6929,7 +6956,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.41585167089943,
+          "mean_latency_ms": 33.747970994833544,
           "top_results": [
             {
               "rank": 1,
@@ -7030,7 +7057,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.52163933128274,
+          "mean_latency_ms": 33.57599633454811,
           "top_results": [
             {
               "rank": 1,
@@ -7109,7 +7136,7 @@
           "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -7131,7 +7158,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.021702671423554,
+          "mean_latency_ms": 38.63801766419783,
           "top_results": [
             {
               "rank": 1,
@@ -7210,7 +7237,7 @@
           "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -7232,7 +7259,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.739320330088958,
+          "mean_latency_ms": 55.126728000080526,
           "top_results": [
             {
               "rank": 1,
@@ -7333,7 +7360,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.581648334977217,
+          "mean_latency_ms": 46.472297001552455,
           "top_results": [
             {
               "rank": 1,
@@ -7412,7 +7439,7 @@
           "query": "What types of content are represented by the data and binaryData fields in a ConfigMap?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -7434,7 +7461,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.723105329826165,
+          "mean_latency_ms": 63.05017266519523,
           "top_results": [
             {
               "rank": 1,
@@ -7535,7 +7562,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.05283399496693,
+          "mean_latency_ms": 88.21277233073488,
           "top_results": [
             {
               "rank": 1,
@@ -7614,7 +7641,7 @@
           "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -7636,7 +7663,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.95988299616147,
+          "mean_latency_ms": 60.89616532456906,
           "top_results": [
             {
               "rank": 1,
@@ -7737,7 +7764,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.296738001983613,
+          "mean_latency_ms": 58.42287100676913,
           "top_results": [
             {
               "rank": 1,
@@ -7816,7 +7843,7 @@
           "query": "Which admission controller sets the maximum number of key-value pairs allowed in a ConfigMap?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -7838,7 +7865,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.56936433573719,
+          "mean_latency_ms": 34.45581300184131,
           "top_results": [
             {
               "rank": 1,
@@ -7939,7 +7966,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.942191670144286,
+          "mean_latency_ms": 34.12402200046927,
           "top_results": [
             {
               "rank": 1,
@@ -8018,7 +8045,7 @@
           "query": "What does Qdrant store and manage through its vector database API?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -8040,7 +8067,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.026940997107886,
+          "mean_latency_ms": 32.54825600015465,
           "top_results": [
             {
               "rank": 1,
@@ -8141,7 +8168,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.979044002558414,
+          "mean_latency_ms": 32.493929664876,
           "top_results": [
             {
               "rank": 1,
@@ -8220,7 +8247,7 @@
           "query": "Which logical operators can be combined with Qdrant payload filters?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -8242,7 +8269,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.676085002875576,
+          "mean_latency_ms": 51.456489663299486,
           "top_results": [
             {
               "rank": 1,
@@ -8343,7 +8370,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 15.968202002113685,
+          "mean_latency_ms": 51.37608866789378,
           "top_results": [
             {
               "rank": 1,
@@ -8422,7 +8449,7 @@
           "query": "What is the default maximum vector dimensionality allowed by a Qdrant collection?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -8444,7 +8471,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.489027999341488,
+          "mean_latency_ms": 62.56792466835274,
           "top_results": [
             {
               "rank": 1,
@@ -8545,7 +8572,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.236533333236974,
+          "mean_latency_ms": 43.121048001921736,
           "top_results": [
             {
               "rank": 1,
@@ -8624,7 +8651,7 @@
           "query": "What p99 search-latency guarantee does the Qdrant README provide for one million vectors?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -8646,7 +8673,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.89947033203983,
+          "mean_latency_ms": 33.69652734060461,
           "top_results": [
             {
               "rank": 1,
@@ -8747,7 +8774,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.472574997654494,
+          "mean_latency_ms": 31.220587993933197,
           "top_results": [
             {
               "rank": 1,
@@ -8829,40 +8856,40 @@
           "mixed_score_types": false,
           "answerable_top_score": {
             "count": 8,
-            "min": 0.719242,
-            "median": 0.809928,
+            "min": 0.756217,
+            "median": 0.798688,
             "max": 0.828291
           },
           "unanswerable_top_score": {
             "count": 8,
-            "min": 0.666285,
-            "median": 0.7417484999999999,
+            "min": 0.630825,
+            "median": 0.702152,
             "max": 0.79561
           },
           "answerable_without_candidates": 0,
           "unanswerable_without_candidates": 0,
           "ranges_overlap": true,
           "separable_in_correct_direction": false,
-          "best_in_sample_threshold": 0.8009195,
-          "best_in_sample_balanced_accuracy": 0.8125,
-          "best_in_sample_answerable_acceptance": 0.625,
-          "best_in_sample_unanswerable_rejection": 1.0
+          "best_in_sample_threshold": 0.752454,
+          "best_in_sample_balanced_accuracy": 0.875,
+          "best_in_sample_answerable_acceptance": 1.0,
+          "best_in_sample_unanswerable_rejection": 0.75
         }
       },
       "held_out_test": {
         "score_type": "cosine",
-        "threshold_from_calibration": 0.8009195,
+        "threshold_from_calibration": 0.752454,
         "query_count": 16,
         "answerable_count": 8,
         "unanswerable_count": 8,
         "no_candidate_count": 0,
-        "answerable_accepted": 4,
-        "unanswerable_rejected": 8,
-        "answerable_acceptance": 0.5,
-        "unanswerable_rejection": 1.0,
-        "false_abstention_rate": 0.5,
-        "false_acceptance_rate": 0.0,
-        "balanced_accuracy": 0.75
+        "answerable_accepted": 6,
+        "unanswerable_rejected": 5,
+        "answerable_acceptance": 0.75,
+        "unanswerable_rejection": 0.625,
+        "false_abstention_rate": 0.25,
+        "false_acceptance_rate": 0.375,
+        "balanced_accuracy": 0.6875
       },
       "development_score_threshold_diagnostic": {
         "score_type": "cosine",
@@ -8887,6 +8914,186 @@
         "best_in_sample_balanced_accuracy": 0.8695054945054945,
         "best_in_sample_answerable_acceptance": 0.8461538461538461,
         "best_in_sample_unanswerable_rejection": 0.8928571428571429
+      },
+      "document_holdout": {
+        "folds": [
+          {
+            "fold_id": "fold_a",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 29,
+            "test_index_chunk_count": 37,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "cosine",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 0.756217,
+                "median": 0.798688,
+                "max": 0.828291
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 0.630825,
+                "median": 0.702152,
+                "max": 0.79561
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 0.752454,
+              "best_in_sample_balanced_accuracy": 0.875,
+              "best_in_sample_answerable_acceptance": 1.0,
+              "best_in_sample_unanswerable_rejection": 0.75
+            },
+            "held_out_test": {
+              "score_type": "cosine",
+              "threshold_from_calibration": 0.752454,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 6,
+              "unanswerable_rejected": 5,
+              "answerable_acceptance": 0.75,
+              "unanswerable_rejection": 0.625,
+              "false_abstention_rate": 0.25,
+              "false_acceptance_rate": 0.375,
+              "balanced_accuracy": 0.6875
+            },
+            "held_out_query_ids": [
+              "Q071",
+              "Q072",
+              "Q073",
+              "Q074",
+              "Q075",
+              "Q076",
+              "Q077",
+              "Q078",
+              "Q079",
+              "Q080",
+              "Q081",
+              "Q082",
+              "Q083",
+              "Q084",
+              "Q085",
+              "Q086"
+            ]
+          },
+          {
+            "fold_id": "fold_b",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 37,
+            "test_index_chunk_count": 29,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "cosine",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 0.719242,
+                "median": 0.809928,
+                "max": 0.894045
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 0.63791,
+                "median": 0.7413514999999999,
+                "max": 0.787526
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 0.790372,
+              "best_in_sample_balanced_accuracy": 0.875,
+              "best_in_sample_answerable_acceptance": 0.75,
+              "best_in_sample_unanswerable_rejection": 1.0
+            },
+            "held_out_test": {
+              "score_type": "cosine",
+              "threshold_from_calibration": 0.790372,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 4,
+              "unanswerable_rejected": 7,
+              "answerable_acceptance": 0.5,
+              "unanswerable_rejection": 0.875,
+              "false_abstention_rate": 0.5,
+              "false_acceptance_rate": 0.125,
+              "balanced_accuracy": 0.6875
+            },
+            "held_out_query_ids": [
+              "Q055",
+              "Q056",
+              "Q057",
+              "Q058",
+              "Q059",
+              "Q060",
+              "Q061",
+              "Q062",
+              "Q063",
+              "Q064",
+              "Q065",
+              "Q066",
+              "Q067",
+              "Q068",
+              "Q069",
+              "Q070"
+            ]
+          }
+        ],
+        "out_of_fold_test": {
+          "query_count": 32,
+          "answerable_count": 16,
+          "unanswerable_count": 16,
+          "answerable_accepted": 10,
+          "unanswerable_rejected": 12,
+          "answerable_acceptance": 0.625,
+          "unanswerable_rejection": 0.75,
+          "false_abstention_rate": 0.375,
+          "false_acceptance_rate": 0.25,
+          "balanced_accuracy": 0.6875
+        }
       }
     },
     "bm25": {
@@ -8979,9 +9186,9 @@
         }
       },
       "latency": {
-        "mean_ms": 0.1468043445538217,
-        "median_ms": 0.1435235026292503,
-        "p95_ms": 0.18704700050875545,
+        "mean_ms": 0.30203357000714315,
+        "median_ms": 0.28274900250835344,
+        "p95_ms": 0.47671400534454733,
         "samples": 258
       },
       "unanswerable_diagnostic": {
@@ -9017,7 +9224,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 0.13194766749317446,
+          "mean_latency_ms": 0.2775516719945396,
           "top_results": [
             {
               "rank": 1,
@@ -9118,7 +9325,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14092400184987733,
+          "mean_latency_ms": 0.30730333431468654,
           "top_results": [
             {
               "rank": 1,
@@ -9219,7 +9426,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.3562071871080222
           },
-          "mean_latency_ms": 0.16393033244336644,
+          "mean_latency_ms": 0.34067966043949127,
           "top_results": [
             {
               "rank": 1,
@@ -9320,7 +9527,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1349099960255747,
+          "mean_latency_ms": 0.27878766316765297,
           "top_results": [
             {
               "rank": 1,
@@ -9421,7 +9628,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14894533281524977,
+          "mean_latency_ms": 0.29067499660110724,
           "top_results": [
             {
               "rank": 1,
@@ -9522,7 +9729,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.14346766693051904,
+          "mean_latency_ms": 0.28804266670097906,
           "top_results": [
             {
               "rank": 1,
@@ -9623,7 +9830,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.14969700229509422,
+          "mean_latency_ms": 0.29644866784413654,
           "top_results": [
             {
               "rank": 1,
@@ -9724,7 +9931,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.1298963325098157,
+          "mean_latency_ms": 0.33433499629609287,
           "top_results": [
             {
               "rank": 1,
@@ -9825,7 +10032,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.1541773284164568,
+          "mean_latency_ms": 0.29442867283554125,
           "top_results": [
             {
               "rank": 1,
@@ -9926,7 +10133,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.17054733082962534,
+          "mean_latency_ms": 0.41092466562986374,
           "top_results": [
             {
               "rank": 1,
@@ -10027,7 +10234,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1841309955731655,
+          "mean_latency_ms": 0.36168899775172275,
           "top_results": [
             {
               "rank": 1,
@@ -10128,7 +10335,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.18562166951596737,
+          "mean_latency_ms": 0.4346076602814719,
           "top_results": [
             {
               "rank": 1,
@@ -10229,7 +10436,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.12300100449162225,
+          "mean_latency_ms": 0.33226133382413536,
           "top_results": [
             {
               "rank": 1,
@@ -10330,7 +10537,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.12555399734992534,
+          "mean_latency_ms": 0.34126666529724997,
           "top_results": [
             {
               "rank": 1,
@@ -10431,7 +10638,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.10263500250099848,
+          "mean_latency_ms": 0.2101453331609567,
           "top_results": [
             {
               "rank": 1,
@@ -10532,7 +10739,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.1407863358811786,
+          "mean_latency_ms": 0.27660866908263415,
           "top_results": [
             {
               "rank": 1,
@@ -10633,7 +10840,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.15823900078733763,
+          "mean_latency_ms": 0.28693166677840054,
           "top_results": [
             {
               "rank": 1,
@@ -10734,7 +10941,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.15732066822238266,
+          "mean_latency_ms": 0.3025460027856752,
           "top_results": [
             {
               "rank": 1,
@@ -10835,7 +11042,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.15280499549893042,
+          "mean_latency_ms": 0.3155143349431455,
           "top_results": [
             {
               "rank": 1,
@@ -10936,7 +11143,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.18285433664762726,
+          "mean_latency_ms": 0.45086567115504295,
           "top_results": [
             {
               "rank": 1,
@@ -11037,7 +11244,7 @@
             "recall_at_10": 0.5,
             "ndcg_at_10": 0.14528958646619142
           },
-          "mean_latency_ms": 0.172765333748733,
+          "mean_latency_ms": 0.42634099857726443,
           "top_results": [
             {
               "rank": 1,
@@ -11138,7 +11345,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.14246133408353975,
+          "mean_latency_ms": 0.29553499674269307,
           "top_results": [
             {
               "rank": 1,
@@ -11239,7 +11446,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.4932355239595741
           },
-          "mean_latency_ms": 0.15467200137209147,
+          "mean_latency_ms": 0.28916365893868107,
           "top_results": [
             {
               "rank": 1,
@@ -11340,7 +11547,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.154935332830064,
+          "mean_latency_ms": 0.2698833365381385,
           "top_results": [
             {
               "rank": 1,
@@ -11441,7 +11648,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.12376267113722861,
+          "mean_latency_ms": 0.22257566646051904,
           "top_results": [
             {
               "rank": 1,
@@ -11542,7 +11749,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.11421465994014095,
+          "mean_latency_ms": 0.2296229989345496,
           "top_results": [
             {
               "rank": 1,
@@ -11643,7 +11850,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1467956656900545,
+          "mean_latency_ms": 0.5820716663341349,
           "top_results": [
             {
               "rank": 1,
@@ -11744,7 +11951,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13636433383605132,
+          "mean_latency_ms": 0.5181806724673758,
           "top_results": [
             {
               "rank": 1,
@@ -11845,7 +12052,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.12848199791430184,
+          "mean_latency_ms": 0.24052167039675018,
           "top_results": [
             {
               "rank": 1,
@@ -11946,7 +12153,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.12050899385940284,
+          "mean_latency_ms": 0.21856200085797658,
           "top_results": [
             {
               "rank": 1,
@@ -12047,7 +12254,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1400606706738472,
+          "mean_latency_ms": 0.25847533349102986,
           "top_results": [
             {
               "rank": 1,
@@ -12148,7 +12355,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.25898433523252606,
+          "mean_latency_ms": 0.28914533322677016,
           "top_results": [
             {
               "rank": 1,
@@ -12249,7 +12456,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13654533055766174,
+          "mean_latency_ms": 0.2150243332531924,
           "top_results": [
             {
               "rank": 1,
@@ -12350,7 +12557,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1465486614809682,
+          "mean_latency_ms": 0.26570266830579686,
           "top_results": [
             {
               "rank": 1,
@@ -12451,7 +12658,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11396399834969391,
+          "mean_latency_ms": 0.20375666887654612,
           "top_results": [
             {
               "rank": 1,
@@ -12552,7 +12759,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1603780013586705,
+          "mean_latency_ms": 0.2744630037341267,
           "top_results": [
             {
               "rank": 1,
@@ -12653,7 +12860,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15447700085739294,
+          "mean_latency_ms": 0.2832443327254926,
           "top_results": [
             {
               "rank": 1,
@@ -12754,7 +12961,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14098700194153935,
+          "mean_latency_ms": 0.2526973354785393,
           "top_results": [
             {
               "rank": 1,
@@ -12855,7 +13062,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13543767272494733,
+          "mean_latency_ms": 0.2521540009183809,
           "top_results": [
             {
               "rank": 1,
@@ -12956,7 +13163,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11386799451429397,
+          "mean_latency_ms": 0.21598066571944705,
           "top_results": [
             {
               "rank": 1,
@@ -13057,7 +13264,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11657599922424804,
+          "mean_latency_ms": 0.21457933568550894,
           "top_results": [
             {
               "rank": 1,
@@ -13158,7 +13365,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11169799836352468,
+          "mean_latency_ms": 0.2023416648929318,
           "top_results": [
             {
               "rank": 1,
@@ -13259,7 +13466,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14681600441690534,
+          "mean_latency_ms": 0.2734126658954968,
           "top_results": [
             {
               "rank": 1,
@@ -13360,7 +13567,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.12688099620087692,
+          "mean_latency_ms": 0.2201999983905504,
           "top_results": [
             {
               "rank": 1,
@@ -13461,7 +13668,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13131266556835422,
+          "mean_latency_ms": 0.23961900054321936,
           "top_results": [
             {
               "rank": 1,
@@ -13562,7 +13769,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.12492199797028054,
+          "mean_latency_ms": 0.22960866529804966,
           "top_results": [
             {
               "rank": 1,
@@ -13663,7 +13870,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11090899837048103,
+          "mean_latency_ms": 0.20453066584498933,
           "top_results": [
             {
               "rank": 1,
@@ -13764,7 +13971,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13783733205248913,
+          "mean_latency_ms": 0.30163033807184547,
           "top_results": [
             {
               "rank": 1,
@@ -13865,7 +14072,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13123033083199212,
+          "mean_latency_ms": 0.35457100117734325,
           "top_results": [
             {
               "rank": 1,
@@ -13966,7 +14173,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.11739833765507986,
+          "mean_latency_ms": 0.2559019922045991,
           "top_results": [
             {
               "rank": 1,
@@ -14067,7 +14274,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13391133203792074,
+          "mean_latency_ms": 0.24517366061142334,
           "top_results": [
             {
               "rank": 1,
@@ -14168,7 +14375,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.139602668544588,
+          "mean_latency_ms": 0.3129279987964158,
           "top_results": [
             {
               "rank": 1,
@@ -14269,7 +14476,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1447856678472211,
+          "mean_latency_ms": 0.2614513262718295,
           "top_results": [
             {
               "rank": 1,
@@ -14370,7 +14577,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.12813566718250513,
+          "mean_latency_ms": 0.2400063385721296,
           "top_results": [
             {
               "rank": 1,
@@ -14471,7 +14678,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.14188833786950758,
+          "mean_latency_ms": 0.2559326676419005,
           "top_results": [
             {
               "rank": 1,
@@ -14550,7 +14757,7 @@
           "query": "What does FastAPI do with a dependency function when a new request arrives?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -14572,7 +14779,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.13863433559890836,
+          "mean_latency_ms": 0.26216800324618816,
           "top_results": [
             {
               "rank": 1,
@@ -14673,7 +14880,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 0.15569699947567037,
+          "mean_latency_ms": 0.2968290015511836,
           "top_results": [
             {
               "rank": 1,
@@ -14752,7 +14959,7 @@
           "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -14774,7 +14981,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.16617133223917335,
+          "mean_latency_ms": 0.3243963437853381,
           "top_results": [
             {
               "rank": 1,
@@ -14875,7 +15082,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1180213293991983,
+          "mean_latency_ms": 0.2466166673305755,
           "top_results": [
             {
               "rank": 1,
@@ -14954,7 +15161,7 @@
           "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -14976,7 +15183,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13313999321932593,
+          "mean_latency_ms": 0.35177000002780306,
           "top_results": [
             {
               "rank": 1,
@@ -15077,7 +15284,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14164466604900858,
+          "mean_latency_ms": 0.27984534002219635,
           "top_results": [
             {
               "rank": 1,
@@ -15156,7 +15363,7 @@
           "query": "What is the maximum number of dependency calls allowed per request by the example application?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -15178,7 +15385,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15284066709379354,
+          "mean_latency_ms": 0.5568546718374515,
           "top_results": [
             {
               "rank": 1,
@@ -15279,7 +15486,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.15951133294341466,
+          "mean_latency_ms": 0.34155832933417213,
           "top_results": [
             {
               "rank": 1,
@@ -15358,7 +15565,7 @@
           "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -15380,7 +15587,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.1736946627109622,
+          "mean_latency_ms": 0.3201933335124825,
           "top_results": [
             {
               "rank": 1,
@@ -15481,7 +15688,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.16360167258729538,
+          "mean_latency_ms": 0.31977166266491014,
           "top_results": [
             {
               "rank": 1,
@@ -15560,7 +15767,7 @@
           "query": "Which method call in the usage example produces embeddings from the sentences list?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -15582,7 +15789,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.15254267297374705,
+          "mean_latency_ms": 0.28334299956137937,
           "top_results": [
             {
               "rank": 1,
@@ -15683,7 +15890,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13067833303163448,
+          "mean_latency_ms": 0.2555076692563792,
           "top_results": [
             {
               "rank": 1,
@@ -15762,7 +15969,7 @@
           "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -15784,7 +15991,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13726433583845696,
+          "mean_latency_ms": 0.2891536617729192,
           "top_results": [
             {
               "rank": 1,
@@ -15885,7 +16092,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15316232747863978,
+          "mean_latency_ms": 0.4085353381621341,
           "top_results": [
             {
               "rank": 1,
@@ -15964,7 +16171,7 @@
           "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -15986,7 +16193,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15062433764493713,
+          "mean_latency_ms": 0.3153136688827847,
           "top_results": [
             {
               "rank": 1,
@@ -16065,7 +16272,7 @@
           "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -16087,7 +16294,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 0.16806000106347105,
+          "mean_latency_ms": 0.33808233759676415,
           "top_results": [
             {
               "rank": 1,
@@ -16188,7 +16395,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.18967399470663318,
+          "mean_latency_ms": 0.3284833316380779,
           "top_results": [
             {
               "rank": 1,
@@ -16267,7 +16474,7 @@
           "query": "What types of content are represented by the data and binaryData fields in a ConfigMap?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -16289,7 +16496,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.21215566569784036,
+          "mean_latency_ms": 0.36131800152361393,
           "top_results": [
             {
               "rank": 1,
@@ -16390,7 +16597,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 0.16745699880023798,
+          "mean_latency_ms": 0.3097973288580154,
           "top_results": [
             {
               "rank": 1,
@@ -16469,7 +16676,7 @@
           "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -16491,7 +16698,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15636500029359013,
+          "mean_latency_ms": 0.391786665810893,
           "top_results": [
             {
               "rank": 1,
@@ -16592,7 +16799,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.17415899977398416,
+          "mean_latency_ms": 0.3890423346698905,
           "top_results": [
             {
               "rank": 1,
@@ -16671,7 +16878,7 @@
           "query": "Which admission controller sets the maximum number of key-value pairs allowed in a ConfigMap?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -16693,7 +16900,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.18034566407247135,
+          "mean_latency_ms": 0.32100732884525013,
           "top_results": [
             {
               "rank": 1,
@@ -16794,7 +17001,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.15387766082615903,
+          "mean_latency_ms": 0.3582813321069504,
           "top_results": [
             {
               "rank": 1,
@@ -16873,7 +17080,7 @@
           "query": "What does Qdrant store and manage through its vector database API?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -16895,7 +17102,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.12771267211064696,
+          "mean_latency_ms": 0.2682263342042764,
           "top_results": [
             {
               "rank": 1,
@@ -16996,7 +17203,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.17038499451397607,
+          "mean_latency_ms": 0.33665534283500165,
           "top_results": [
             {
               "rank": 1,
@@ -17075,7 +17282,7 @@
           "query": "Which logical operators can be combined with Qdrant payload filters?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -17097,7 +17304,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.1263083298302566,
+          "mean_latency_ms": 0.26179832639172673,
           "top_results": [
             {
               "rank": 1,
@@ -17198,7 +17405,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 0.16938966291490942,
+          "mean_latency_ms": 0.27946533615856123,
           "top_results": [
             {
               "rank": 1,
@@ -17277,7 +17484,7 @@
           "query": "What is the default maximum vector dimensionality allowed by a Qdrant collection?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -17299,7 +17506,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14939699516010782,
+          "mean_latency_ms": 0.3120166705533241,
           "top_results": [
             {
               "rank": 1,
@@ -17400,7 +17607,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.13526099792215973,
+          "mean_latency_ms": 0.25220933215071756,
           "top_results": [
             {
               "rank": 1,
@@ -17479,7 +17686,7 @@
           "query": "What p99 search-latency guarantee does the Qdrant README provide for one million vectors?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -17501,7 +17708,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.14176966700082025,
+          "mean_latency_ms": 0.27096633372517925,
           "top_results": [
             {
               "rank": 1,
@@ -17602,7 +17809,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 0.1541190043402215,
+          "mean_latency_ms": 0.29729199983800453,
           "top_results": [
             {
               "rank": 1,
@@ -17684,40 +17891,40 @@
           "mixed_score_types": false,
           "answerable_top_score": {
             "count": 8,
-            "min": 10.716331,
-            "median": 18.5805505,
+            "min": 11.538471,
+            "median": 23.26648,
             "max": 29.698363
           },
           "unanswerable_top_score": {
             "count": 8,
-            "min": 9.184888,
-            "median": 12.108187000000001,
-            "max": 15.464046
+            "min": 9.727202,
+            "median": 13.043080499999999,
+            "max": 16.995208
           },
           "answerable_without_candidates": 0,
           "unanswerable_without_candidates": 0,
           "ranges_overlap": true,
           "separable_in_correct_direction": false,
-          "best_in_sample_threshold": 17.010754499999997,
-          "best_in_sample_balanced_accuracy": 0.8125,
-          "best_in_sample_answerable_acceptance": 0.625,
+          "best_in_sample_threshold": 17.776335500000002,
+          "best_in_sample_balanced_accuracy": 0.875,
+          "best_in_sample_answerable_acceptance": 0.75,
           "best_in_sample_unanswerable_rejection": 1.0
         }
       },
       "held_out_test": {
         "score_type": "bm25",
-        "threshold_from_calibration": 17.010754499999997,
+        "threshold_from_calibration": 17.776335500000002,
         "query_count": 16,
         "answerable_count": 8,
         "unanswerable_count": 8,
         "no_candidate_count": 0,
-        "answerable_accepted": 4,
+        "answerable_accepted": 2,
         "unanswerable_rejected": 8,
-        "answerable_acceptance": 0.5,
+        "answerable_acceptance": 0.25,
         "unanswerable_rejection": 1.0,
-        "false_abstention_rate": 0.5,
+        "false_abstention_rate": 0.75,
         "false_acceptance_rate": 0.0,
-        "balanced_accuracy": 0.75
+        "balanced_accuracy": 0.625
       },
       "development_score_threshold_diagnostic": {
         "score_type": "bm25",
@@ -17742,47 +17949,227 @@
         "best_in_sample_balanced_accuracy": 0.8708791208791209,
         "best_in_sample_answerable_acceptance": 0.8846153846153846,
         "best_in_sample_unanswerable_rejection": 0.8571428571428571
+      },
+      "document_holdout": {
+        "folds": [
+          {
+            "fold_id": "fold_a",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 29,
+            "test_index_chunk_count": 37,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "bm25",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 11.050899,
+                "median": 19.201066,
+                "max": 26.320833
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 9.029746,
+                "median": 10.4296985,
+                "max": 13.445495
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 11.6232735,
+              "best_in_sample_balanced_accuracy": 0.875,
+              "best_in_sample_answerable_acceptance": 0.875,
+              "best_in_sample_unanswerable_rejection": 0.875
+            },
+            "held_out_test": {
+              "score_type": "bm25",
+              "threshold_from_calibration": 11.6232735,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 7,
+              "unanswerable_rejected": 7,
+              "answerable_acceptance": 0.875,
+              "unanswerable_rejection": 0.875,
+              "false_abstention_rate": 0.125,
+              "false_acceptance_rate": 0.125,
+              "balanced_accuracy": 0.875
+            },
+            "held_out_query_ids": [
+              "Q071",
+              "Q072",
+              "Q073",
+              "Q074",
+              "Q075",
+              "Q076",
+              "Q077",
+              "Q078",
+              "Q079",
+              "Q080",
+              "Q081",
+              "Q082",
+              "Q083",
+              "Q084",
+              "Q085",
+              "Q086"
+            ]
+          },
+          {
+            "fold_id": "fold_b",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 37,
+            "test_index_chunk_count": 29,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "bm25",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 9.451678,
+                "median": 13.3908255,
+                "max": 18.210838
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 5.559577,
+                "median": 9.2794805,
+                "max": 13.970214
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 11.320132999999998,
+              "best_in_sample_balanced_accuracy": 0.875,
+              "best_in_sample_answerable_acceptance": 0.875,
+              "best_in_sample_unanswerable_rejection": 0.875
+            },
+            "held_out_test": {
+              "score_type": "bm25",
+              "threshold_from_calibration": 11.320132999999998,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 7,
+              "unanswerable_rejected": 5,
+              "answerable_acceptance": 0.875,
+              "unanswerable_rejection": 0.625,
+              "false_abstention_rate": 0.125,
+              "false_acceptance_rate": 0.375,
+              "balanced_accuracy": 0.75
+            },
+            "held_out_query_ids": [
+              "Q055",
+              "Q056",
+              "Q057",
+              "Q058",
+              "Q059",
+              "Q060",
+              "Q061",
+              "Q062",
+              "Q063",
+              "Q064",
+              "Q065",
+              "Q066",
+              "Q067",
+              "Q068",
+              "Q069",
+              "Q070"
+            ]
+          }
+        ],
+        "out_of_fold_test": {
+          "query_count": 32,
+          "answerable_count": 16,
+          "unanswerable_count": 16,
+          "answerable_accepted": 14,
+          "unanswerable_rejected": 12,
+          "answerable_acceptance": 0.875,
+          "unanswerable_rejection": 0.75,
+          "false_abstention_rate": 0.125,
+          "false_acceptance_rate": 0.25,
+          "balanced_accuracy": 0.8125
+        }
       }
     },
     "hybrid_rrf": {
       "answerable_query_count": 42,
       "unanswerable_query_count": 44,
       "quality": {
-        "hit_at_1": 0.5476190476190477,
+        "hit_at_1": 0.5714285714285714,
         "hit_at_3": 0.8571428571428571,
-        "hit_at_5": 0.8809523809523809,
+        "hit_at_5": 0.9047619047619048,
         "hit_at_10": 0.9523809523809523,
-        "precision_at_5": 0.1761904761904762,
-        "recall_at_5": 0.8571428571428571,
+        "precision_at_5": 0.18095238095238098,
+        "recall_at_5": 0.8809523809523809,
         "recall_at_10": 0.9523809523809523,
-        "ndcg_at_5": 0.7239001281110264,
-        "ndcg_at_10": 0.7607520422024856,
-        "mrr": 0.7067743764172335
+        "ndcg_at_5": 0.7418982960553856,
+        "ndcg_at_10": 0.7702690866442728,
+        "mrr": 0.7194727891156463
       },
       "by_query_type": {
         "conceptual": {
-          "hit_at_1": 0.45454545454545453,
+          "hit_at_1": 0.5454545454545454,
           "hit_at_3": 0.8181818181818182,
           "hit_at_5": 0.8181818181818182,
           "hit_at_10": 0.9090909090909091,
           "precision_at_5": 0.16363636363636364,
           "recall_at_5": 0.8181818181818182,
           "recall_at_10": 0.9090909090909091,
-          "ndcg_at_5": 0.6720717509740338,
-          "ndcg_at_10": 0.7007503761363728,
-          "mrr": 0.6325757575757576
+          "ndcg_at_5": 0.7056235915584468,
+          "ndcg_at_10": 0.7343022167207858,
+          "mrr": 0.678030303030303
         },
         "exact_identifier": {
           "hit_at_1": 0.6,
           "hit_at_3": 0.8,
-          "hit_at_5": 0.8,
+          "hit_at_5": 0.9,
           "hit_at_10": 1,
-          "precision_at_5": 0.16,
-          "recall_at_5": 0.8,
+          "precision_at_5": 0.18000000000000002,
+          "recall_at_5": 0.9,
           "recall_at_10": 1.0,
-          "ndcg_at_5": 0.7130929753571458,
-          "ndcg_at_10": 0.7820470274012813,
-          "mrr": 0.7142857142857143
+          "ndcg_at_5": 0.7517782560805999,
+          "ndcg_at_10": 0.7851115894139332,
+          "mrr": 0.7176190476190476
         },
         "external_conceptual": {
           "hit_at_1": 0.75,
@@ -17834,9 +18221,9 @@
         }
       },
       "latency": {
-        "mean_ms": 16.551614104751625,
-        "median_ms": 16.492882496095262,
-        "p95_ms": 17.533468999317847,
+        "mean_ms": 44.34427420098593,
+        "median_ms": 41.21434749686159,
+        "p95_ms": 69.81178499700036,
         "samples": 258
       },
       "unanswerable_diagnostic": {
@@ -17872,7 +18259,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.646399338341629,
+          "mean_latency_ms": 35.26764366930971,
           "top_results": [
             {
               "rank": 1,
@@ -17973,7 +18360,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.31151766438658,
+          "mean_latency_ms": 33.07079833272534,
           "top_results": [
             {
               "rank": 1,
@@ -18074,7 +18461,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 17.152995661793586,
+          "mean_latency_ms": 31.950863340171054,
           "top_results": [
             {
               "rank": 1,
@@ -18175,7 +18562,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.81357766695631,
+          "mean_latency_ms": 39.07897933095228,
           "top_results": [
             {
               "rank": 1,
@@ -18258,7 +18645,7 @@
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
-            "mrr": 0.16666666666666666,
+            "mrr": 0.2,
             "hit_at_1": 0,
             "precision_at_1": 0.0,
             "recall_at_1": 0.0,
@@ -18267,16 +18654,16 @@
             "precision_at_3": 0.0,
             "recall_at_3": 0.0,
             "ndcg_at_3": 0.0,
-            "hit_at_5": 0,
-            "precision_at_5": 0.0,
-            "recall_at_5": 0.0,
-            "ndcg_at_5": 0.0,
+            "hit_at_5": 1,
+            "precision_at_5": 0.2,
+            "recall_at_5": 1.0,
+            "ndcg_at_5": 0.38685280723454163,
             "hit_at_10": 1,
             "precision_at_10": 0.1,
             "recall_at_10": 1.0,
-            "ndcg_at_10": 0.3562071871080222
+            "ndcg_at_10": 0.38685280723454163
           },
-          "mean_latency_ms": 16.1259493373412,
+          "mean_latency_ms": 33.672154332937986,
           "top_results": [
             {
               "rank": 1,
@@ -18308,29 +18695,29 @@
             },
             {
               "rank": 5,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
-              "score": 0.016393,
-              "score_type": "rrf"
-            },
-            {
-              "rank": 6,
               "source": "backend/ingestion/chunking/chunker.py",
               "chunk_index": 1,
               "score": 0.016393,
               "score_type": "rrf"
             },
             {
-              "rank": 7,
+              "rank": 6,
               "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 4,
+              "chunk_index": 3,
+              "score": 0.016393,
+              "score_type": "rrf"
+            },
+            {
+              "rank": 7,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
               "score": 0.016129,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 0,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
               "score": 0.016129,
               "score_type": "rrf"
             },
@@ -18377,7 +18764,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.710933995355543,
+          "mean_latency_ms": 33.431909663098246,
           "top_results": [
             {
               "rank": 1,
@@ -18395,15 +18782,15 @@
             },
             {
               "rank": 3,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 1,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
               "score": 0.031258,
               "score_type": "rrf"
             },
             {
               "rank": 4,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 0,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 1,
               "score": 0.031258,
               "score_type": "rrf"
             },
@@ -18478,7 +18865,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 18.929588336807985,
+          "mean_latency_ms": 31.84156899806112,
           "top_results": [
             {
               "rank": 1,
@@ -18524,15 +18911,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 2,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
               "score": 0.015625,
               "score_type": "rrf"
             },
@@ -18579,7 +18966,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.17513133775598,
+          "mean_latency_ms": 41.73676100132676,
           "top_results": [
             {
               "rank": 1,
@@ -18680,7 +19067,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.50386199859592,
+          "mean_latency_ms": 75.26397699742422,
           "top_results": [
             {
               "rank": 1,
@@ -18740,15 +19127,15 @@
             },
             {
               "rank": 9,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 1,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 1,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -18781,7 +19168,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.33333333333333337
           },
-          "mean_latency_ms": 16.40878033746655,
+          "mean_latency_ms": 50.88507800246589,
           "top_results": [
             {
               "rank": 1,
@@ -18792,14 +19179,14 @@
             },
             {
               "rank": 2,
-              "source": "backend/ingestion/chunking/tokenizer.py",
+              "source": "backend/ingestion/chunking/chunker.py",
               "chunk_index": 1,
               "score": 0.031545,
               "score_type": "rrf"
             },
             {
               "rank": 3,
-              "source": "backend/ingestion/chunking/chunker.py",
+              "source": "backend/ingestion/chunking/tokenizer.py",
               "chunk_index": 1,
               "score": 0.031545,
               "score_type": "rrf"
@@ -18882,7 +19269,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.31546487678572877
           },
-          "mean_latency_ms": 16.72971500859906,
+          "mean_latency_ms": 52.9154083293785,
           "top_results": [
             {
               "rank": 1,
@@ -18908,14 +19295,14 @@
             {
               "rank": 4,
               "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 2,
+              "chunk_index": 5,
               "score": 0.030798,
               "score_type": "rrf"
             },
             {
               "rank": 5,
               "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 5,
+              "chunk_index": 2,
               "score": 0.030798,
               "score_type": "rrf"
             },
@@ -18965,51 +19352,51 @@
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
-            "mrr": 0.5,
-            "hit_at_1": 0,
-            "precision_at_1": 0.0,
-            "recall_at_1": 0.0,
-            "ndcg_at_1": 0.0,
+            "mrr": 1.0,
+            "hit_at_1": 1,
+            "precision_at_1": 1.0,
+            "recall_at_1": 1.0,
+            "ndcg_at_1": 1.0,
             "hit_at_3": 1,
             "precision_at_3": 0.3333333333333333,
             "recall_at_3": 1.0,
-            "ndcg_at_3": 0.6309297535714575,
+            "ndcg_at_3": 1.0,
             "hit_at_5": 1,
             "precision_at_5": 0.2,
             "recall_at_5": 1.0,
-            "ndcg_at_5": 0.6309297535714575,
+            "ndcg_at_5": 1.0,
             "hit_at_10": 1,
             "precision_at_10": 0.1,
             "recall_at_10": 1.0,
-            "ndcg_at_10": 0.6309297535714575
+            "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.338073332211934,
+          "mean_latency_ms": 43.6366483384821,
           "top_results": [
             {
               "rank": 1,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
+              "score": 0.032522,
+              "score_type": "rrf"
+            },
+            {
+              "rank": 2,
               "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
               "chunk_index": 3,
               "score": 0.032522,
               "score_type": "rrf"
             },
             {
-              "rank": 2,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 0,
-              "score": 0.032522,
-              "score_type": "rrf"
-            },
-            {
               "rank": 3,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 1,
               "score": 0.031498,
               "score_type": "rrf"
             },
             {
               "rank": 4,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 1,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
               "score": 0.031498,
               "score_type": "rrf"
             },
@@ -19050,8 +19437,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 0,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 4,
               "score": 0.014493,
               "score_type": "rrf"
             }
@@ -19084,7 +19471,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.017254330411863,
+          "mean_latency_ms": 31.411716001457535,
           "top_results": [
             {
               "rank": 1,
@@ -19144,15 +19531,15 @@
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 3,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
               "score": 0.014925,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -19185,7 +19572,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.739996998997714,
+          "mean_latency_ms": 40.073086997532904,
           "top_results": [
             {
               "rank": 1,
@@ -19238,15 +19625,15 @@
             },
             {
               "rank": 8,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 2,
               "score": 0.015152,
               "score_type": "rrf"
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
               "score": 0.015152,
               "score_type": "rrf"
             },
@@ -19286,7 +19673,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.708187997612791,
+          "mean_latency_ms": 38.11490800580941,
           "top_results": [
             {
               "rank": 1,
@@ -19353,8 +19740,8 @@
             },
             {
               "rank": 10,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -19387,7 +19774,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 17.02127199678216,
+          "mean_latency_ms": 39.17446932852423,
           "top_results": [
             {
               "rank": 1,
@@ -19454,8 +19841,8 @@
             },
             {
               "rank": 10,
-              "source": "backend/ingestion/normalization/text_normalizer.py",
-              "chunk_index": 1,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 9,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -19488,7 +19875,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 15.886921328880513,
+          "mean_latency_ms": 36.98610666712435,
           "top_results": [
             {
               "rank": 1,
@@ -19589,7 +19976,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.074053331976756,
+          "mean_latency_ms": 41.82200367116214,
           "top_results": [
             {
               "rank": 1,
@@ -19690,7 +20077,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.654642667466153,
+          "mean_latency_ms": 50.77169066256223,
           "top_results": [
             {
               "rank": 1,
@@ -19757,8 +20144,8 @@
             },
             {
               "rank": 10,
-              "source": "backend/ingestion/chunking/schema.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 5,
               "score": 0.014493,
               "score_type": "rrf"
             }
@@ -19791,7 +20178,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.43067655807339306
           },
-          "mean_latency_ms": 16.83875433324526,
+          "mean_latency_ms": 48.98054832301568,
           "top_results": [
             {
               "rank": 1,
@@ -19892,7 +20279,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.47523026467268537
           },
-          "mean_latency_ms": 16.272140661991823,
+          "mean_latency_ms": 44.32043066481128,
           "top_results": [
             {
               "rank": 1,
@@ -19993,7 +20380,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.967566995338226,
+          "mean_latency_ms": 36.188655329169706,
           "top_results": [
             {
               "rank": 1,
@@ -20094,7 +20481,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.4932355239595741
           },
-          "mean_latency_ms": 16.922975667209055,
+          "mean_latency_ms": 37.0691193335612,
           "top_results": [
             {
               "rank": 1,
@@ -20195,7 +20582,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.67796933907084,
+          "mean_latency_ms": 34.24663633146944,
           "top_results": [
             {
               "rank": 1,
@@ -20241,15 +20628,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 7,
               "score": 0.016129,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 7,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
               "score": 0.016129,
               "score_type": "rrf"
             },
@@ -20296,7 +20683,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 15.936489997936102,
+          "mean_latency_ms": 32.13614733734479,
           "top_results": [
             {
               "rank": 1,
@@ -20397,7 +20784,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.389355330223527,
+          "mean_latency_ms": 33.16451199255729,
           "top_results": [
             {
               "rank": 1,
@@ -20457,15 +20844,15 @@
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 7,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 5,
               "score": 0.014706,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 5,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 7,
               "score": 0.014706,
               "score_type": "rrf"
             }
@@ -20498,7 +20885,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.538969667938847,
+          "mean_latency_ms": 36.567688667370625,
           "top_results": [
             {
               "rank": 1,
@@ -20544,15 +20931,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 1,
               "score": 0.015873,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
               "score": 0.015873,
               "score_type": "rrf"
             },
@@ -20599,7 +20986,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.13187833087674,
+          "mean_latency_ms": 53.97069833027975,
           "top_results": [
             {
               "rank": 1,
@@ -20700,7 +21087,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.386710000612464,
+          "mean_latency_ms": 67.23313866435394,
           "top_results": [
             {
               "rank": 1,
@@ -20725,15 +21112,15 @@
             },
             {
               "rank": 4,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 10,
               "score": 0.016393,
               "score_type": "rrf"
             },
             {
               "rank": 5,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 10,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 0,
               "score": 0.016393,
               "score_type": "rrf"
             },
@@ -20754,14 +21141,14 @@
             {
               "rank": 8,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 7,
+              "chunk_index": 4,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
               "rank": 9,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 4,
+              "chunk_index": 7,
               "score": 0.015625,
               "score_type": "rrf"
             },
@@ -20801,7 +21188,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.963210001549063,
+          "mean_latency_ms": 35.114350340639554,
           "top_results": [
             {
               "rank": 1,
@@ -20902,7 +21289,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.597664667642675,
+          "mean_latency_ms": 37.28879999835044,
           "top_results": [
             {
               "rank": 1,
@@ -21003,7 +21390,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.872374006197788,
+          "mean_latency_ms": 46.09017266193405,
           "top_results": [
             {
               "rank": 1,
@@ -21042,15 +21429,15 @@
             },
             {
               "rank": 6,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 1,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 0,
               "score": 0.015873,
               "score_type": "rrf"
             },
             {
               "rank": 7,
-              "source": "backend/ingestion/chunking/chunker.py",
-              "chunk_index": 0,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 1,
               "score": 0.015873,
               "score_type": "rrf"
             },
@@ -21070,8 +21457,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 0,
+              "source": "backend/ingestion/chunking/chunker.py",
+              "chunk_index": 1,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -21104,7 +21491,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.846639667870477,
+          "mean_latency_ms": 54.30355500720907,
           "top_results": [
             {
               "rank": 1,
@@ -21164,15 +21551,15 @@
             },
             {
               "rank": 9,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 3,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 3,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
               "score": 0.015625,
               "score_type": "rrf"
             }
@@ -21205,7 +21592,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.16668799639835,
+          "mean_latency_ms": 40.45023865667948,
           "top_results": [
             {
               "rank": 1,
@@ -21216,15 +21603,15 @@
             },
             {
               "rank": 2,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 7,
               "score": 0.016393,
               "score_type": "rrf"
             },
             {
               "rank": 3,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 7,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 0,
               "score": 0.016393,
               "score_type": "rrf"
             },
@@ -21306,7 +21693,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.57037033389012,
+          "mean_latency_ms": 51.03265766714079,
           "top_results": [
             {
               "rank": 1,
@@ -21359,15 +21746,15 @@
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 1,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 1,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 8,
               "score": 0.015625,
               "score_type": "rrf"
             },
@@ -21407,7 +21794,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.558162998990156,
+          "mean_latency_ms": 37.96709866825646,
           "top_results": [
             {
               "rank": 1,
@@ -21508,7 +21895,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.4923546690261,
+          "mean_latency_ms": 54.639520002335,
           "top_results": [
             {
               "rank": 1,
@@ -21609,7 +21996,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.11874800194831,
+          "mean_latency_ms": 46.667736668799385,
           "top_results": [
             {
               "rank": 1,
@@ -21655,15 +22042,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 7,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
               "score": 0.015385,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 7,
               "score": 0.015385,
               "score_type": "rrf"
             },
@@ -21710,7 +22097,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.10764432795501,
+          "mean_latency_ms": 48.09565033550219,
           "top_results": [
             {
               "rank": 1,
@@ -21811,7 +22198,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.607381336546192,
+          "mean_latency_ms": 42.322475327334054,
           "top_results": [
             {
               "rank": 1,
@@ -21829,15 +22216,15 @@
             },
             {
               "rank": 3,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 7,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 0,
               "score": 0.031498,
               "score_type": "rrf"
             },
             {
               "rank": 4,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 7,
               "score": 0.031498,
               "score_type": "rrf"
             },
@@ -21878,8 +22265,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 9,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 4,
               "score": 0.014493,
               "score_type": "rrf"
             }
@@ -21912,7 +22299,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.378657329672325,
+          "mean_latency_ms": 62.271294664242305,
           "top_results": [
             {
               "rank": 1,
@@ -22013,7 +22400,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.175536996646162,
+          "mean_latency_ms": 53.84758167201653,
           "top_results": [
             {
               "rank": 1,
@@ -22114,7 +22501,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.848805667095197,
+          "mean_latency_ms": 56.49550733505748,
           "top_results": [
             {
               "rank": 1,
@@ -22215,7 +22602,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.141660665705178,
+          "mean_latency_ms": 46.33595766305613,
           "top_results": [
             {
               "rank": 1,
@@ -22275,15 +22662,15 @@
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 7,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 7,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -22316,7 +22703,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.563639335799962,
+          "mean_latency_ms": 42.161219670864135,
           "top_results": [
             {
               "rank": 1,
@@ -22362,15 +22749,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 1,
               "score": 0.029631,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
               "score": 0.029631,
               "score_type": "rrf"
             },
@@ -22417,7 +22804,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.051709331804886,
+          "mean_latency_ms": 37.91513800873266,
           "top_results": [
             {
               "rank": 1,
@@ -22518,7 +22905,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.000247667155538,
+          "mean_latency_ms": 39.717668667435646,
           "top_results": [
             {
               "rank": 1,
@@ -22585,8 +22972,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 8,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 3,
               "score": 0.014706,
               "score_type": "rrf"
             }
@@ -22619,7 +23006,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.587802335076656,
+          "mean_latency_ms": 44.8624263323533,
           "top_results": [
             {
               "rank": 1,
@@ -22672,22 +23059,22 @@
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
-              "score": 0.015625,
-              "score_type": "rrf"
-            },
-            {
-              "rank": 9,
               "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
               "chunk_index": 3,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
+              "rank": 9,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 8,
+              "score": 0.015625,
+              "score_type": "rrf"
+            },
+            {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 7,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 3,
               "score": 0.015385,
               "score_type": "rrf"
             }
@@ -22720,7 +23107,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.87745133434267,
+          "mean_latency_ms": 34.26905099574166,
           "top_results": [
             {
               "rank": 1,
@@ -22821,7 +23208,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.328298661392182,
+          "mean_latency_ms": 31.324210329330526,
           "top_results": [
             {
               "rank": 1,
@@ -22922,7 +23309,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.095785996488605,
+          "mean_latency_ms": 30.645205993399333,
           "top_results": [
             {
               "rank": 1,
@@ -22954,15 +23341,15 @@
             },
             {
               "rank": 5,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 2,
               "score": 0.030536,
               "score_type": "rrf"
             },
             {
               "rank": 6,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 2,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
               "score": 0.030536,
               "score_type": "rrf"
             },
@@ -23023,7 +23410,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.291218998958357,
+          "mean_latency_ms": 37.56851466702452,
           "top_results": [
             {
               "rank": 1,
@@ -23124,7 +23511,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.755194671025189,
+          "mean_latency_ms": 38.54171433583057,
           "top_results": [
             {
               "rank": 1,
@@ -23225,7 +23612,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.00241600438797,
+          "mean_latency_ms": 37.89537199675882,
           "top_results": [
             {
               "rank": 1,
@@ -23326,7 +23713,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.354837668283533,
+          "mean_latency_ms": 44.001947331707925,
           "top_results": [
             {
               "rank": 1,
@@ -23405,7 +23792,7 @@
           "query": "What does FastAPI do with a dependency function when a new request arrives?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -23427,7 +23814,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.5
           },
-          "mean_latency_ms": 16.566641997390736,
+          "mean_latency_ms": 43.20339366192153,
           "top_results": [
             {
               "rank": 1,
@@ -23487,15 +23874,15 @@
             },
             {
               "rank": 9,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 7,
               "score": 0.014706,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 7,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
               "score": 0.014706,
               "score_type": "rrf"
             }
@@ -23528,7 +23915,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 16.957844670590323,
+          "mean_latency_ms": 68.06942966553227,
           "top_results": [
             {
               "rank": 1,
@@ -23607,7 +23994,7 @@
           "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -23629,7 +24016,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.766563334385864,
+          "mean_latency_ms": 43.85356766094143,
           "top_results": [
             {
               "rank": 1,
@@ -23689,15 +24076,15 @@
             },
             {
               "rank": 9,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 1,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 2,
               "score": 0.014493,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 2,
+              "source": "backend/ingestion/chunking/tokenizer.py",
+              "chunk_index": 1,
               "score": 0.014493,
               "score_type": "rrf"
             }
@@ -23730,7 +24117,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.195535664640676,
+          "mean_latency_ms": 37.72704100022869,
           "top_results": [
             {
               "rank": 1,
@@ -23797,8 +24184,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 10,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -23809,7 +24196,7 @@
           "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -23831,7 +24218,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.58637266761313,
+          "mean_latency_ms": 40.40747667022515,
           "top_results": [
             {
               "rank": 1,
@@ -23932,7 +24319,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.156610997820582,
+          "mean_latency_ms": 40.58177300127378,
           "top_results": [
             {
               "rank": 1,
@@ -23978,15 +24365,15 @@
             },
             {
               "rank": 7,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 2,
               "score": 0.016129,
               "score_type": "rrf"
             },
             {
               "rank": 8,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 2,
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "chunk_index": 3,
               "score": 0.016129,
               "score_type": "rrf"
             },
@@ -24011,7 +24398,7 @@
           "query": "What is the maximum number of dependency calls allowed per request by the example application?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -24033,7 +24420,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.565325000556186,
+          "mean_latency_ms": 40.899765997892246,
           "top_results": [
             {
               "rank": 1,
@@ -24100,8 +24487,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 8,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -24134,7 +24521,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 18.320923331581678,
+          "mean_latency_ms": 53.28111166212087,
           "top_results": [
             {
               "rank": 1,
@@ -24201,8 +24588,8 @@
             },
             {
               "rank": 10,
-              "source": "backend/ingestion/chunking/tokenizer.py",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -24213,7 +24600,7 @@
           "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
           "query_type": "external_paraphrase",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -24235,7 +24622,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 18.46163099980913,
+          "mean_latency_ms": 47.76196033344604,
           "top_results": [
             {
               "rank": 1,
@@ -24336,7 +24723,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.638058000050176,
+          "mean_latency_ms": 34.517616668987706,
           "top_results": [
             {
               "rank": 1,
@@ -24375,15 +24762,15 @@
             },
             {
               "rank": 6,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "chunk_index": 1,
               "score": 0.015873,
               "score_type": "rrf"
             },
             {
               "rank": 7,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 1,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
               "score": 0.015873,
               "score_type": "rrf"
             },
@@ -24415,7 +24802,7 @@
           "query": "Which method call in the usage example produces embeddings from the sentences list?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -24437,7 +24824,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.512677335413173,
+          "mean_latency_ms": 53.91591133472199,
           "top_results": [
             {
               "rank": 1,
@@ -24497,14 +24884,14 @@
             },
             {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
               "chunk_index": 3,
               "score": 0.015625,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+              "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
               "chunk_index": 3,
               "score": 0.015625,
               "score_type": "rrf"
@@ -24538,7 +24925,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 15.845819667447358,
+          "mean_latency_ms": 58.7982543365797,
           "top_results": [
             {
               "rank": 1,
@@ -24617,7 +25004,7 @@
           "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -24639,19 +25026,19 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.774993996174697,
+          "mean_latency_ms": 57.24334032856859,
           "top_results": [
             {
               "rank": 1,
               "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 1,
+              "chunk_index": 0,
               "score": 0.032002,
               "score_type": "rrf"
             },
             {
               "rank": 2,
               "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
-              "chunk_index": 0,
+              "chunk_index": 1,
               "score": 0.032002,
               "score_type": "rrf"
             },
@@ -24740,7 +25127,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.708995996547554,
+          "mean_latency_ms": 64.6654333298405,
           "top_results": [
             {
               "rank": 1,
@@ -24819,7 +25206,7 @@
           "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "test",
+          "split": "calibration",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -24841,7 +25228,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.208184669570375,
+          "mean_latency_ms": 30.993149669181246,
           "top_results": [
             {
               "rank": 1,
@@ -24908,8 +25295,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
               "score": 0.014925,
               "score_type": "rrf"
             }
@@ -24920,7 +25307,7 @@
           "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -24942,7 +25329,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.74266267218627,
+          "mean_latency_ms": 33.6189673350115,
           "top_results": [
             {
               "rank": 1,
@@ -25043,7 +25430,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.847029997734353,
+          "mean_latency_ms": 42.543741995662764,
           "top_results": [
             {
               "rank": 1,
@@ -25122,7 +25509,7 @@
           "query": "What types of content are represented by the data and binaryData fields in a ConfigMap?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -25144,7 +25531,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 17.023556002338108,
+          "mean_latency_ms": 47.64594200241845,
           "top_results": [
             {
               "rank": 1,
@@ -25245,7 +25632,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 17.28551966274002,
+          "mean_latency_ms": 41.663577668562844,
           "top_results": [
             {
               "rank": 1,
@@ -25324,7 +25711,7 @@
           "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -25346,7 +25733,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.909297997093137,
+          "mean_latency_ms": 42.16599166587306,
           "top_results": [
             {
               "rank": 1,
@@ -25447,7 +25834,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.543195665387127,
+          "mean_latency_ms": 49.14199066600607,
           "top_results": [
             {
               "rank": 1,
@@ -25508,14 +25895,14 @@
             {
               "rank": 9,
               "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 10,
+              "chunk_index": 2,
               "score": 0.015152,
               "score_type": "rrf"
             },
             {
               "rank": 10,
               "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
-              "chunk_index": 2,
+              "chunk_index": 10,
               "score": 0.015152,
               "score_type": "rrf"
             }
@@ -25526,7 +25913,7 @@
           "query": "Which admission controller sets the maximum number of key-value pairs allowed in a ConfigMap?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -25548,7 +25935,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.757809338741936,
+          "mean_latency_ms": 49.86615933012217,
           "top_results": [
             {
               "rank": 1,
@@ -25649,7 +26036,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.678271998496104,
+          "mean_latency_ms": 55.41520899957201,
           "top_results": [
             {
               "rank": 1,
@@ -25728,7 +26115,7 @@
           "query": "What does Qdrant store and manage through its vector database API?",
           "query_type": "external_conceptual",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -25750,7 +26137,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.648469003887536,
+          "mean_latency_ms": 49.69875933117388,
           "top_results": [
             {
               "rank": 1,
@@ -25776,14 +26163,14 @@
             {
               "rank": 4,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
+              "chunk_index": 4,
               "score": 0.030536,
               "score_type": "rrf"
             },
             {
               "rank": 5,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 4,
+              "chunk_index": 8,
               "score": 0.030536,
               "score_type": "rrf"
             },
@@ -25851,7 +26238,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 0.6309297535714575
           },
-          "mean_latency_ms": 17.2928913331513,
+          "mean_latency_ms": 53.24081066646613,
           "top_results": [
             {
               "rank": 1,
@@ -25918,8 +26305,8 @@
             },
             {
               "rank": 10,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 0,
               "score": 0.014706,
               "score_type": "rrf"
             }
@@ -25930,7 +26317,7 @@
           "query": "Which logical operators can be combined with Qdrant payload filters?",
           "query_type": "exact_identifier",
           "answerable": true,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 1,
           "returned_count": 10,
           "metrics": {
@@ -25952,7 +26339,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 15.677605328770975,
+          "mean_latency_ms": 53.79574966597526,
           "top_results": [
             {
               "rank": 1,
@@ -26053,7 +26440,7 @@
             "recall_at_10": 1.0,
             "ndcg_at_10": 1.0
           },
-          "mean_latency_ms": 16.275425334849086,
+          "mean_latency_ms": 58.57424166363975,
           "top_results": [
             {
               "rank": 1,
@@ -26132,7 +26519,7 @@
           "query": "What is the default maximum vector dimensionality allowed by a Qdrant collection?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -26154,7 +26541,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.362176000257023,
+          "mean_latency_ms": 56.01414533157367,
           "top_results": [
             {
               "rank": 1,
@@ -26255,7 +26642,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.208882006040465,
+          "mean_latency_ms": 42.47070966327252,
           "top_results": [
             {
               "rank": 1,
@@ -26334,7 +26721,7 @@
           "query": "What p99 search-latency guarantee does the Qdrant README provide for one million vectors?",
           "query_type": "unanswerable",
           "answerable": false,
-          "split": "calibration",
+          "split": "test",
           "gold_evidence_count": 0,
           "returned_count": 10,
           "metrics": {
@@ -26356,7 +26743,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 17.09928800119087,
+          "mean_latency_ms": 46.342956333925635,
           "top_results": [
             {
               "rank": 1,
@@ -26382,14 +26769,14 @@
             {
               "rank": 4,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 4,
+              "chunk_index": 3,
               "score": 0.029877,
               "score_type": "rrf"
             },
             {
               "rank": 5,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 3,
+              "chunk_index": 4,
               "score": 0.029877,
               "score_type": "rrf"
             },
@@ -26402,29 +26789,29 @@
             },
             {
               "rank": 7,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 8,
-              "score": 0.015873,
-              "score_type": "rrf"
-            },
-            {
-              "rank": 8,
               "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
               "chunk_index": 5,
               "score": 0.015873,
               "score_type": "rrf"
             },
             {
+              "rank": 8,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 8,
+              "score": 0.015873,
+              "score_type": "rrf"
+            },
+            {
               "rank": 9,
-              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 9,
               "score": 0.015152,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 9,
+              "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "chunk_index": 0,
               "score": 0.015152,
               "score_type": "rrf"
             }
@@ -26457,7 +26844,7 @@
             "recall_at_10": 0.0,
             "ndcg_at_10": 0.0
           },
-          "mean_latency_ms": 16.45439067215193,
+          "mean_latency_ms": 38.68099200190045,
           "top_results": [
             {
               "rank": 1,
@@ -26503,29 +26890,29 @@
             },
             {
               "rank": 7,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 3,
+              "score": 0.016129,
+              "score_type": "rrf"
+            },
+            {
+              "rank": 8,
               "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
               "chunk_index": 7,
               "score": 0.016129,
               "score_type": "rrf"
             },
             {
-              "rank": 8,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 3,
-              "score": 0.016129,
-              "score_type": "rrf"
-            },
-            {
               "rank": 9,
-              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
-              "chunk_index": 0,
+              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+              "chunk_index": 3,
               "score": 0.015873,
               "score_type": "rrf"
             },
             {
               "rank": 10,
-              "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
-              "chunk_index": 3,
+              "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+              "chunk_index": 0,
               "score": 0.015873,
               "score_type": "rrf"
             }
@@ -26539,39 +26926,39 @@
           "mixed_score_types": false,
           "answerable_top_score": {
             "count": 8,
-            "min": 0.032522,
-            "median": 0.032787,
+            "min": 0.032266,
+            "median": 0.0326545,
             "max": 0.032787
           },
           "unanswerable_top_score": {
             "count": 8,
             "min": 0.032002,
-            "median": 0.0326545,
+            "median": 0.032394000000000006,
             "max": 0.032787
           },
           "answerable_without_candidates": 0,
           "unanswerable_without_candidates": 0,
           "ranges_overlap": true,
           "separable_in_correct_direction": false,
-          "best_in_sample_threshold": 0.03227,
-          "best_in_sample_balanced_accuracy": 0.6875,
+          "best_in_sample_threshold": 0.032134,
+          "best_in_sample_balanced_accuracy": 0.625,
           "best_in_sample_answerable_acceptance": 1.0,
-          "best_in_sample_unanswerable_rejection": 0.375
+          "best_in_sample_unanswerable_rejection": 0.25
         }
       },
       "held_out_test": {
         "score_type": "rrf",
-        "threshold_from_calibration": 0.03227,
+        "threshold_from_calibration": 0.032134,
         "query_count": 16,
         "answerable_count": 8,
         "unanswerable_count": 8,
         "no_candidate_count": 0,
-        "answerable_accepted": 6,
-        "unanswerable_rejected": 5,
-        "answerable_acceptance": 0.75,
-        "unanswerable_rejection": 0.625,
-        "false_abstention_rate": 0.25,
-        "false_acceptance_rate": 0.375,
+        "answerable_accepted": 8,
+        "unanswerable_rejected": 3,
+        "answerable_acceptance": 1.0,
+        "unanswerable_rejection": 0.375,
+        "false_abstention_rate": 0.0,
+        "false_acceptance_rate": 0.625,
         "balanced_accuracy": 0.6875
       },
       "development_score_threshold_diagnostic": {
@@ -26597,6 +26984,186 @@
         "best_in_sample_balanced_accuracy": 0.6236263736263736,
         "best_in_sample_answerable_acceptance": 0.9615384615384616,
         "best_in_sample_unanswerable_rejection": 0.2857142857142857
+      },
+      "document_holdout": {
+        "folds": [
+          {
+            "fold_id": "fold_a",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 29,
+            "test_index_chunk_count": 37,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "rrf",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 0.032266,
+                "median": 0.0326545,
+                "max": 0.032787
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 0.032002,
+                "median": 0.032394000000000006,
+                "max": 0.032787
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 0.032394000000000006,
+              "best_in_sample_balanced_accuracy": 0.625,
+              "best_in_sample_answerable_acceptance": 0.75,
+              "best_in_sample_unanswerable_rejection": 0.5
+            },
+            "held_out_test": {
+              "score_type": "rrf",
+              "threshold_from_calibration": 0.032394000000000006,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 8,
+              "unanswerable_rejected": 4,
+              "answerable_acceptance": 1.0,
+              "unanswerable_rejection": 0.5,
+              "false_abstention_rate": 0.0,
+              "false_acceptance_rate": 0.5,
+              "balanced_accuracy": 0.75
+            },
+            "held_out_query_ids": [
+              "Q071",
+              "Q072",
+              "Q073",
+              "Q074",
+              "Q075",
+              "Q076",
+              "Q077",
+              "Q078",
+              "Q079",
+              "Q080",
+              "Q081",
+              "Q082",
+              "Q083",
+              "Q084",
+              "Q085",
+              "Q086"
+            ]
+          },
+          {
+            "fold_id": "fold_b",
+            "calibration_documents": [
+              "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+              "experiments/retrieval/corpus/external/qdrant_readme.md"
+            ],
+            "test_documents": [
+              "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+              "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+            ],
+            "common_development_documents": [
+              "backend/ingestion/chunking/chunker.py",
+              "backend/ingestion/chunking/schema.py",
+              "backend/ingestion/chunking/tokenizer.py",
+              "backend/ingestion/loaders/pdf_loader.py",
+              "backend/ingestion/normalization/text_normalizer.py",
+              "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+            ],
+            "calibration_index_document_count": 8,
+            "test_index_document_count": 8,
+            "calibration_index_chunk_count": 37,
+            "test_index_chunk_count": 29,
+            "calibration_query_count": 16,
+            "test_query_count": 16,
+            "calibration": {
+              "score_type": "rrf",
+              "mixed_score_types": false,
+              "answerable_top_score": {
+                "count": 8,
+                "min": 0.032522,
+                "median": 0.0326545,
+                "max": 0.032787
+              },
+              "unanswerable_top_score": {
+                "count": 8,
+                "min": 0.031319,
+                "median": 0.03239,
+                "max": 0.032787
+              },
+              "answerable_without_candidates": 0,
+              "unanswerable_without_candidates": 0,
+              "ranges_overlap": true,
+              "separable_in_correct_direction": false,
+              "best_in_sample_threshold": 0.03239,
+              "best_in_sample_balanced_accuracy": 0.75,
+              "best_in_sample_answerable_acceptance": 1.0,
+              "best_in_sample_unanswerable_rejection": 0.5
+            },
+            "held_out_test": {
+              "score_type": "rrf",
+              "threshold_from_calibration": 0.03239,
+              "query_count": 16,
+              "answerable_count": 8,
+              "unanswerable_count": 8,
+              "no_candidate_count": 0,
+              "answerable_accepted": 6,
+              "unanswerable_rejected": 4,
+              "answerable_acceptance": 0.75,
+              "unanswerable_rejection": 0.5,
+              "false_abstention_rate": 0.25,
+              "false_acceptance_rate": 0.5,
+              "balanced_accuracy": 0.625
+            },
+            "held_out_query_ids": [
+              "Q055",
+              "Q056",
+              "Q057",
+              "Q058",
+              "Q059",
+              "Q060",
+              "Q061",
+              "Q062",
+              "Q063",
+              "Q064",
+              "Q065",
+              "Q066",
+              "Q067",
+              "Q068",
+              "Q069",
+              "Q070"
+            ]
+          }
+        ],
+        "out_of_fold_test": {
+          "query_count": 32,
+          "answerable_count": 16,
+          "unanswerable_count": 16,
+          "answerable_accepted": 14,
+          "unanswerable_rejected": 8,
+          "answerable_acceptance": 0.875,
+          "unanswerable_rejection": 0.5,
+          "false_abstention_rate": 0.125,
+          "false_acceptance_rate": 0.5,
+          "balanced_accuracy": 0.6875
+        }
       }
     }
   }
