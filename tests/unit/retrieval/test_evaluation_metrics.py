@@ -4,6 +4,7 @@ from backend.retrieval.schema import RetrievalHit
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
+    summarize_score_thresholds,
 )
 
 
@@ -91,3 +92,70 @@ def test_metrics_rejects_invalid_cutoffs_and_grades():
         evaluate_ranked_hits([], [], cutoffs=(1, 1))
     with pytest.raises(ValueError, match="grades"):
         evaluate_ranked_hits([], [GoldEvidenceSpan("a.md", 0, 1, 4)])
+
+
+def test_score_threshold_diagnostic_detects_separable_score_ranges():
+    result = summarize_score_thresholds(
+        [
+            {"answerable": True, "top_results": [{"score": 0.91, "score_type": "cosine"}]},
+            {"answerable": True, "top_results": [{"score": 0.82, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": [{"score": 0.31, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": [{"score": 0.24, "score_type": "cosine"}]},
+        ]
+    )
+
+    assert result["score_type"] == "cosine"
+    assert result["ranges_overlap"] is False
+    assert result["separable_in_correct_direction"] is True
+    assert result["best_in_sample_balanced_accuracy"] == 1.0
+    assert result["best_in_sample_answerable_acceptance"] == 1.0
+    assert result["best_in_sample_unanswerable_rejection"] == 1.0
+    assert result["best_in_sample_threshold"] == pytest.approx(0.565)
+
+
+def test_score_threshold_diagnostic_reports_overlap_and_does_not_claim_separation():
+    result = summarize_score_thresholds(
+        [
+            {"answerable": True, "top_results": [{"score": 0.85, "score_type": "cosine"}]},
+            {"answerable": True, "top_results": [{"score": 0.45, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": [{"score": 0.73, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": [{"score": 0.38, "score_type": "cosine"}]},
+        ]
+    )
+
+    assert result["ranges_overlap"] is True
+    assert result["separable_in_correct_direction"] is False
+    assert result["best_in_sample_balanced_accuracy"] < 1.0
+
+
+def test_score_threshold_diagnostic_counts_no_candidates_as_fail_closed_rejections():
+    result = summarize_score_thresholds(
+        [
+            {"answerable": True, "top_results": [{"score": 0.9, "score_type": "cosine"}]},
+            {"answerable": True, "top_results": []},
+            {"answerable": False, "top_results": []},
+            {"answerable": False, "top_results": [{"score": 0.2, "score_type": "cosine"}]},
+        ]
+    )
+
+    assert result["answerable_without_candidates"] == 1
+    assert result["unanswerable_without_candidates"] == 1
+    assert result["best_in_sample_answerable_acceptance"] == 0.5
+    assert result["best_in_sample_unanswerable_rejection"] == 1.0
+
+
+def test_score_threshold_diagnostic_rejects_mixed_score_types():
+    with pytest.raises(ValueError, match="one score type at a time"):
+        summarize_score_thresholds(
+            [
+                {"answerable": True, "top_results": [{"score": 0.9, "score_type": "cosine"}]},
+                {"answerable": False, "top_results": [{"score": 0.1, "score_type": "rrf"}]},
+            ]
+        )
+
+
+def test_score_threshold_diagnostic_rejects_non_finite_scores():
+    with pytest.raises(ValueError, match="finite"):
+        summarize_score_thresholds(
+            [{"answerable": True, "top_results": [{"score": float("inf"), "score_type": "cosine"}]}]
+        )

@@ -489,7 +489,7 @@ The old retrieval benchmark had nine questions. That was enough to smoke-test in
 `experiments/retrieval/evaluation_dataset_v2.json` is the versioned source of truth for the experiment. It contains:
 
 - Six fixed source files: the chunker, chunk schema, tokenizer, normalizer, PDF loader, and technical RAG guide.
-- 30 manually written questions: 26 answerable and four unanswerable.
+- 54 manually written questions: 26 answerable and 28 unanswerable.
 - Query categories: `exact_identifier`, `paraphrase`, `conceptual`, `multi_evidence`, and `unanswerable`.
 - 28 manually labeled evidence spans across the 26 answerable questions, including two multi-evidence questions that require separate source chunks.
 - A relevance grade from 1 to 3 for each evidence span. Grade 3 means primary/direct evidence; grade 2 means supporting evidence; grade 1 is available for lower-grade contextual evidence.
@@ -514,13 +514,13 @@ Metrics are macro-averaged across answerable questions. This means each question
 
 ### Controlled results
 
-Run `.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation`. Dense-only, BM25-only, and Hybrid-RRF use the same six documents, 15 BGE-tokenized chunks, 30 questions, and top-10 result depth. Hybrid uses 10 candidates per branch.
+Run `.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation`. Dense-only, BM25-only, and Hybrid-RRF use the same six documents, 15 BGE-tokenized chunks, 54 questions, and top-10 result depth. Hybrid uses 10 candidates per branch.
 
 | Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
 |---|---:|---:|---:|---:|---:|---:|
-| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 30.31 ms | 34.57 ms |
-| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.19 ms | 0.30 ms |
-| Hybrid RRF | 0.808 | 0.962 | 0.693 | 0.625 | 32.16 ms | 39.37 ms |
+| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 16.20 ms | 17.51 ms |
+| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.11 ms | 0.13 ms |
+| Hybrid RRF | 0.808 | 0.923 | 0.682 | 0.621 | 16.84 ms | 19.69 ms |
 
 On this evaluation set, dense retrieval has the strongest measured overall coverage and ranking metrics. BM25 is much faster but has lower recall and MRR. Hybrid improves over BM25 on overall Recall@10 and nDCG@10, but it does not beat dense retrieval and has latency similar to or higher than dense. This is an important trade-off: hybrid retrieval is not automatically faster, because it still performs the dense query embedding and Qdrant search, then adds the lexical branch and fusion.
 
@@ -528,7 +528,7 @@ The timings are warm local CPU measurements with in-memory Qdrant. They exclude 
 
 ### Unanswerable questions are different
 
-The four unanswerable prompts have no gold evidence. Dense, BM25, and hybrid still return their nearest candidates. That is expected: a retrieval system ranks the passages that exist; it does not decide by itself whether those passages are sufficient to answer the user. Counting every returned passage as a false positive would confuse retrieval with abstention.
+The 28 unanswerable prompts have no gold evidence. Dense and hybrid return ten candidates for every prompt; BM25 returns candidates for all 28 as well (9.89 mean candidates). That is expected: a retrieval system ranks the passages that exist; it does not decide by itself whether those passages are sufficient to answer the user. Counting every returned passage as a false positive would confuse retrieval with abstention.
 
 The next answer-generation stage needs an explicit, calibrated evidence-sufficiency decision. It should learn to say that the answer is not supported when the retrieved context is weak or incomplete. That decision needs its own labeled answerability evaluation before a language model is allowed to answer.
 
@@ -548,7 +548,7 @@ Run:
 
 ### Limitations and next work
 
-This is a better evaluation protocol, not yet a representative benchmark. The 30 questions are all based on six files from this repository, and there are only 15 chunks at the current chunk configuration. Queries are manually authored by the project team; external technical manuals and independent human relevance judgments are still missing. The next evaluation revision should broaden the corpus, add a held-out query set, and include multiple human relevance judgments per question. Only then should we make a final production choice between dense and hybrid retrieval or re-enable a reranker.
+This is a better evaluation protocol, not yet a representative benchmark. The 54 questions are all based on six files from this repository, and there are only 15 chunks at the current chunk configuration. Queries are manually authored by the project team; external technical manuals and independent human relevance judgments are still missing. The unanswerable labels mean facts are absent from the six evaluation files, not that they cannot exist elsewhere. The next evaluation revision should broaden the corpus, add a held-out query set, and include multiple human relevance judgments per question. Only then should we make a final production choice between dense and hybrid retrieval or re-enable a reranker.
 
 ### What to learn from this task
 
@@ -557,3 +557,59 @@ This is a better evaluation protocol, not yet a representative benchmark. The 30
 3. **MRR and nDCG are ranking metrics:** getting relevant text somewhere in the top 10 is not the same as ranking it first.
 4. **Unanswerable is an answerability problem:** retrieval can find nearest passages without proving that an answer exists.
 5. **Latency must be paired with relevance:** BM25 is the fastest option here, but dense retrieval found more labeled evidence. The correct system choice depends on the product's latency budget and evidence requirements.
+
+## Task 09 — Evidence sufficiency and abstention gate
+
+### Objective
+
+Retrieval returns the closest indexed passages even when the corpus has no answer. Task 8 exposed this behavior with four negative prompts; this task increases the negative set to 28, examines whether retrieval scores distinguish supported and unsupported questions, and adds a small runtime gate that blocks generation when evidence is absent or its score policy is not calibrated.
+
+### Expand the negative evaluation set
+
+Dataset version `2.1.0` contains 54 questions over the same six source files: 26 answerable questions with 28 exact evidence spans and 28 unanswerable questions. The negative prompts cover missing feature behavior, upload limits, retry configuration, authentication, session policy, deployment settings, encryption, retention, concurrency, rate limits, and observability settings. Every negative query has a reason label and an empty evidence list.
+
+The label has a precise scope: **unanswerable means the requested fact is not supported by these six evaluation files**. It does not mean that the fact cannot exist in some other project document, runtime configuration, or deployment environment. This scope avoids claiming global absence based on one small corpus.
+
+### Score distributions and threshold experiment
+
+`summarize_score_thresholds` takes the top-ranked score per query and summarizes answerable and unanswerable distributions separately for each retrieval method. It reports score type, minimum/median/maximum values, range overlap, and the best threshold measured on the same sample. It also counts queries with no candidates as fail-closed rejections. This is a descriptive experiment, not threshold calibration: choosing and testing the cutoff on the same 54 queries creates optimistic results.
+
+| Method | Score type | Answerable min / median / max | Unanswerable min / median / max | In-sample cutoff | Balanced accuracy | Answerable accepted | Unanswerable rejected |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Dense | cosine | 0.60165 / 0.76182 / 0.82354 | 0.48521 / 0.61796 / 0.74458 | 0.705474 | 0.887 | 84.6% | 92.9% |
+| BM25 | bm25 | 5.86759 / 10.14230 / 22.81931 | 2.53096 / 5.05583 / 9.27729 | 7.480161 | 0.890 | 92.3% | 85.7% |
+| Hybrid RRF | rrf | 0.03150 / 0.03252 / 0.03279 | 0.03202 / 0.03252 / 0.03279 | 0.032394 | 0.581 | 76.9% | 39.3% |
+
+All three score ranges overlap. Dense and BM25 show useful same-sample separation, but neither has perfect classification. Hybrid RRF's narrow and overlapping score range performs poorly as a simple threshold signal. This is a useful warning: RRF is designed to fuse rankings, not to create a calibrated confidence score. Raw cosine, BM25, RRF, and cross-encoder scores must not share one threshold.
+
+### Runtime gate
+
+`backend/retrieval/evidence_gate.py` implements `EvidenceSufficiencyGate` with a small constant-time check of the first ranked hit:
+
+1. No candidates → `insufficient`, with generation blocked.
+2. Score type has no configured cutoff → `uncalibrated`, with generation blocked.
+3. Top score is below the configured cutoff → `insufficient`, with generation blocked.
+4. Top score meets its configured cutoff → `sufficient`, allowing the caller to continue to the next evidence validation stage.
+
+The gate stores no query text and makes no extra model or network call, so it does not add meaningful retrieval latency. Thresholds are configured separately by score type. The default mapping is empty on purpose: the current diagnostic cutoffs are not promoted to runtime defaults. A later calibration split and untouched test split must establish operating thresholds under an explicit false-acceptance versus false-rejection cost trade-off.
+
+The gate checks only a top-result score. It does not prove semantic entailment, detect contradictions, or guarantee that a multi-part question has all required evidence. Even after a score passes, the future generation layer must verify that each generated claim is supported by cited passages and must abstain when support is incomplete. This is a lightweight filter, not a substitute for claim verification.
+
+### Implementation and validation
+
+- `backend/retrieval/evidence_gate.py`: immutable decision schema and per-score-type threshold gate.
+- `experiments/retrieval/evaluation_metrics.py`: score-distribution and exploratory threshold diagnostics, including no-candidate handling.
+- `experiments/retrieval/run_retrieval_evaluation.py`: produces the new score diagnostic table in the Markdown report and stores per-query score details in JSON.
+- `tests/unit/retrieval/test_evidence_gate.py`: default abstention, sufficient/insufficient thresholds, empty results, mixed score types, non-finite values, and unsupported configuration.
+- `tests/unit/retrieval/test_evaluation_metrics.py`: separable/overlapping distributions, no-candidate rejection, mixed score types, and non-finite scores.
+- `tests/unit/retrieval/test_evaluation_dataset.py`: 54-query dataset mix, answerability scope and reason labels, evidence integrity, and multi-evidence separation.
+
+Latest verification: 100 unit tests passed; Ruff passed. The 54-query benchmark ran with BGE on CPU and in-memory Qdrant. These are small local evaluation results, not production calibration or latency guarantees.
+
+### What to learn from this task
+
+1. **Retrieval score is not confidence:** cosine similarity, BM25 relevance, RRF rank fusion, and cross-encoder logits have different meanings and scales.
+2. **A nearest neighbor is not an answer:** retrieval always ranks available content unless a separate policy rejects the query.
+3. **Calibration needs separate data:** do not select a threshold and report its performance on the same examples as if it generalizes.
+4. **False acceptance and false rejection are different costs:** a conservative threshold may block some answerable questions; a permissive threshold may allow unsupported answers. Pick the trade-off using product risk and held-out data.
+5. **A score gate is not entailment:** answer generation still needs claim-to-evidence verification, especially for multi-evidence questions.

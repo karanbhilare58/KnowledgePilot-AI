@@ -169,7 +169,7 @@ The synthetic BM25 scaling experiment verified identical top-five results agains
 
 ### Expanded retrieval evaluation
 
-The versioned query set is `experiments/retrieval/evaluation_dataset_v2.json`. It contains 30 manually authored questions over the six fixed source files: 26 answerable questions and four unanswerable questions, including two multi-evidence questions that require separate source chunks. Query types include exact identifiers, paraphrases, conceptual questions, multi-evidence questions, and unanswerable prompts. Each answerable query has one or more exact source-text spans with a relevance grade from 1 to 3. The evaluator verifies every span against normalized source text and ensures that separate gold labels for one question do not collapse into the same retrieval chunk.
+The versioned query set is `experiments/retrieval/evaluation_dataset_v2.json`. It contains 54 manually authored questions over the six fixed source files: 26 answerable questions and 28 unanswerable questions, including two multi-evidence questions that require separate source chunks. Query types include exact identifiers, paraphrases, conceptual questions, multi-evidence questions, and unanswerable prompts. Each answerable query has one or more exact source-text spans with a relevance grade from 1 to 3. The evaluator verifies every span against normalized source text and ensures that separate gold labels for one question do not collapse into the same retrieval chunk. An unanswerable label means the fact is absent from these six evaluation files, not that it cannot exist in another document or deployment record.
 
 Run the expanded comparison:
 
@@ -177,19 +177,36 @@ Run the expanded comparison:
 python -m experiments.retrieval.run_retrieval_evaluation
 ```
 
-The evaluation compares dense-only, BM25-only, and Hybrid-RRF using the same BGE-tokenized 15 chunks, 30 query labels, top-10 result depth, and 10 candidates per hybrid branch. It reports Hit@K, Precision@K, Recall@K, graded nDCG@K, MRR@10, and warm CPU latency. Relevance metrics are macro-averaged over 26 answerable queries; the four unanswerable prompts are reported separately rather than being treated as normal relevance queries.
+The evaluation compares dense-only, BM25-only, and Hybrid-RRF using the same BGE-tokenized 15 chunks, 54 query labels, top-10 result depth, and 10 candidates per hybrid branch. It reports Hit@K, Precision@K, Recall@K, graded nDCG@K, MRR@10, warm CPU latency, and top-result score distributions. Relevance metrics are macro-averaged over 26 answerable queries; the 28 unanswerable prompts are reported separately rather than being treated as normal relevance queries.
 
 Latest local results:
 
 | Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
 |---|---:|---:|---:|---:|---:|---:|
-| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 30.31 ms | 34.57 ms |
-| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.19 ms | 0.30 ms |
-| Hybrid RRF | 0.808 | 0.962 | 0.693 | 0.625 | 32.16 ms | 39.37 ms |
+| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 16.20 ms | 17.51 ms |
+| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.11 ms | 0.13 ms |
+| Hybrid RRF | 0.808 | 0.923 | 0.682 | 0.621 | 16.84 ms | 19.69 ms |
 
-On this expanded set, dense retrieval has the best measured overall evidence coverage and ranking metrics. BM25 is substantially faster but retrieves less gold evidence. Hybrid-RRF improves over BM25 on overall Recall@10 and nDCG@10, but does not outperform dense retrieval. Do not infer that dense is universally superior: this is still a small development corpus with six documents and 30 manually authored questions. The report and raw per-query results are `experiments/retrieval/evaluation_v2_results.md` and `evaluation_v2_results.json`.
+On this expanded set, dense retrieval has the best measured overall evidence coverage and ranking metrics. BM25 is substantially faster but retrieves less gold evidence. Hybrid-RRF improves over BM25 on overall Recall@10 and nDCG@10, but does not outperform dense retrieval. Do not infer that dense is universally superior: this is still a small development corpus with six documents and 54 manually authored questions. The timings are one warm local rerun and can vary with CPU load; they are not production SLOs. The report and raw per-query results are `experiments/retrieval/evaluation_v2_results.md` and `evaluation_v2_results.json`.
 
-The four unanswerable questions still receive nearest-neighbor candidates from all three retrievers. That is expected: retrieval ranks available passages; it does not decide whether evidence is sufficient. A calibrated answerability/abstention stage must be evaluated separately before the generator is allowed to answer.
+All 28 unanswerable questions still receive nearest-neighbor candidates from dense and hybrid retrieval; BM25 also returns candidates for all 28. That is expected: retrieval ranks available passages; it does not decide whether evidence is sufficient. The top-score diagnostic shows overlapping answerable and unanswerable score ranges for all three methods. Its best same-sample thresholds achieve balanced accuracy of 0.887 for dense, 0.890 for BM25, and 0.581 for hybrid, but these are optimistic in-sample figures, not validated operating points. The report records the method-specific cutoffs and score ranges. A separate calibration split and untouched test set are required before deploying any threshold.
+
+### Evidence sufficiency and abstention gate
+
+`backend/retrieval/evidence_gate.py` provides a low-overhead, per-score-type top-result threshold gate. It distinguishes `sufficient`, `insufficient`, and `uncalibrated` decisions. The default configuration has no thresholds, so it fails closed and blocks answer generation until an independently validated cutoff is supplied. Cosine, BM25, RRF, and reranker scores must have separate thresholds because their scales are not comparable. The gate is a fast first-stage filter, not proof that retrieved passages entail an answer; a later generation stage must still verify every claim against cited evidence.
+
+```python
+from backend.retrieval import EvidenceSufficiencyGate
+
+# No default cutoff is assumed before proper calibration.
+gate = EvidenceSufficiencyGate()
+decision = gate.evaluate(retrieval_response)
+if not decision.can_generate_answer:
+    # Return an explicit "not supported by the indexed documents" response.
+    ...
+```
+
+Do not copy the exploratory in-sample cutoffs into production. The current 54-query set is repository-derived, contains only six documents and 15 chunks, and has no independent calibration/test split.
 
 Run the controlled comparison:
 
@@ -300,7 +317,7 @@ The next retrieval improvements are intentionally separate experiments:
 1. **Representative evaluation corpus:** expand beyond six repository files with independently sourced technical manuals, API docs and troubleshooting guides; add multiple human relevance judgments and a held-out test split.
 2. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
 3. **Deployed latency tests:** profile remote Qdrant, API serialization, concurrency, cache hit rate, and p95/p99 behavior before setting an SLA.
-4. **Answerability/abstention:** learn a calibrated evidence-sufficiency decision for unanswerable questions before connecting answer generation.
+4. **Answerability/abstention:** expand the corpus, create independent calibration/test splits, and validate the evidence gate before enabling answer generation.
 5. **Reranker suitability:** reconsider cross-encoders only after the larger evaluation corpus proves quality gains worth the added latency.
 
 Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.

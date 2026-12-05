@@ -2,6 +2,10 @@
 
 from backend.retrieval.bge_reranker import BGEReranker
 from backend.retrieval.bm25 import BM25Index, BM25Retriever
+from backend.retrieval.evidence_gate import (
+    EvidenceGateDecision,
+    EvidenceSufficiencyGate,
+)
 from backend.retrieval.fusion import reciprocal_rank_fusion
 from backend.retrieval.hybrid import HybridRetriever
 from backend.retrieval.query_cache import CachedQueryEncoder
@@ -16,6 +20,8 @@ __all__ = [
     "BM25Retriever",
     "CachedQueryEncoder",
     "DenseRetriever",
+    "EvidenceGateDecision",
+    "EvidenceSufficiencyGate",
     "FlashRankReranker",
     "HybridRetriever",
     "RerankingRetriever",

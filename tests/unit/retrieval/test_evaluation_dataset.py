@@ -28,10 +28,10 @@ def make_chunk(chunk_id: str, source: str) -> Chunk:
 def test_expanded_dataset_has_expected_answerable_and_unanswerable_mix():
     dataset = load_evaluation_dataset()
 
-    assert dataset["version"] == "2.0.0"
-    assert len(dataset["queries"]) == 30
+    assert dataset["version"] == "2.1.0"
+    assert len(dataset["queries"]) == 54
     assert sum(query["answerable"] for query in dataset["queries"]) == 26
-    assert sum(not query["answerable"] for query in dataset["queries"]) == 4
+    assert sum(not query["answerable"] for query in dataset["queries"]) == 28
 
 
 def test_all_gold_evidence_spans_resolve_against_normalized_source_documents():
@@ -40,7 +40,7 @@ def test_all_gold_evidence_spans_resolve_against_normalized_source_documents():
 
     labels = resolve_evidence_labels(dataset, documents)
 
-    assert len(labels) == 30
+    assert len(labels) == 54
     assert sum(len(spans) for spans in labels.values()) == 28
     assert all(
         span.start_char < span.end_char
@@ -72,6 +72,21 @@ def test_dataset_contains_required_query_types():
         "multi_evidence",
         "unanswerable",
     }.issubset(query_types)
+
+
+def test_unanswerable_queries_explain_their_corpus_scope():
+    dataset = load_evaluation_dataset()
+    negative_queries = [
+        item for item in dataset["queries"] if not item["answerable"]
+    ]
+
+    assert len(negative_queries) == 28
+    assert all(item["query_type"] == "unanswerable" for item in negative_queries)
+    assert all(item["unanswerable_reason"].strip() for item in negative_queries)
+    assert all(not item["relevant_evidence"] for item in negative_queries)
+    assert "not necessarily that the fact does not exist elsewhere" in dataset[
+        "unanswerable_scope"
+    ]
 
 
 def test_multievidence_labels_must_not_collapse_into_the_same_chunk():

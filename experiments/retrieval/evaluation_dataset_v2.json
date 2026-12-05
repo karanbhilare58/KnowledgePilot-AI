@@ -1,6 +1,6 @@
 {
-  "version": "2.0.0",
-  "description": "Expanded, manually labeled technical-document retrieval evaluation set. Evidence labels are exact spans in the normalized source files listed below.",
+  "version": "2.1.0",
+  "description": "Manually labeled technical-document retrieval evaluation set. Evidence labels are exact spans in the normalized source files. A query is answerable only when the six listed evaluation documents contain evidence for it; deployment facts absent from this corpus are labeled unanswerable.",
   "documents": [
     "backend/ingestion/chunking/chunker.py",
     "backend/ingestion/chunking/schema.py",
@@ -363,28 +363,225 @@
       "query": "Which exact CUDA version does the project require for its embedding model?",
       "query_type": "unanswerable",
       "answerable": false,
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus"
     },
     {
       "id": "Q028",
       "query": "What is the maximum PDF page count supported by the loader?",
       "query_type": "unanswerable",
       "answerable": false,
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus"
     },
     {
       "id": "Q029",
       "query": "Which production p95 latency SLA has been formally approved for this system?",
       "query_type": "unanswerable",
       "answerable": false,
-      "relevant_evidence": []
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus"
     },
     {
       "id": "Q030",
       "query": "Which managed cloud provider hosts the production Qdrant cluster?",
       "query_type": "unanswerable",
       "answerable": false,
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus"
+    },
+    {
+      "id": "Q031",
+      "query": "Which OCR engine is invoked when a PDF page contains no extractable text?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q032",
+      "query": "What is the maximum upload size in bytes enforced before a document reaches a loader?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "limit_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q033",
+      "query": "How many retries are performed after a transient PDF parsing failure?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retry_policy_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q034",
+      "query": "Which authentication protocol is used to authorize access to a document collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q035",
+      "query": "How long does an authenticated search session remain valid before reauthentication?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "session_policy_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q036",
+      "query": "What request timeout is configured for calls to the embedding service?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "runtime_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q037",
+      "query": "What batch size is configured for production writes to the Qdrant cluster?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q038",
+      "query": "What exact Qdrant collection name is used by the deployed application?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q039",
+      "query": "How many replicas are configured for the production Qdrant collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q040",
+      "query": "Which cloud region hosts the production vector database?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q041",
+      "query": "Which key-management service encrypts stored source documents at rest?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q042",
+      "query": "How many days are uploaded source documents retained before automatic deletion?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retention_policy_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q043",
+      "query": "What fixed maximum number of chunks may be indexed for one uploaded document?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "limit_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q044",
+      "query": "Which PDF table-extraction library reconstructs tables and multi-column layouts?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q045",
+      "query": "Which language-identification model routes non-English queries to an embedding model?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q046",
+      "query": "How many ingestion jobs can one worker execute concurrently in production?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "capacity_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q047",
+      "query": "Which dead-letter queue receives documents that repeatedly fail ingestion?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q048",
+      "query": "What per-tenant requests-per-minute limit is enforced by the search API?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "rate_limit_policy_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q049",
+      "query": "Which alert threshold pages the on-call engineer when Qdrant p95 latency rises?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "observability_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q050",
+      "query": "What minimum BM25 score cutoff is configured before lexical candidates are returned?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retrieval_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q051",
+      "query": "Which OCR confidence percentage is required before extracted text is accepted?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q052",
+      "query": "What IAM role is authorized to rotate the production Qdrant credentials?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q053",
+      "query": "Which tracing retention period is configured for production retrieval requests?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "observability_configuration_not_documented",
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q054",
+      "query": "How many concurrent queries per tenant can the retrieval service process?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "capacity_configuration_not_documented",
       "relevant_evidence": []
     }
-  ]
+  ],
+  "unanswerable_scope": "Unanswerable means the requested fact is not supported by the six documents in this evaluation corpus, not necessarily that the fact does not exist elsewhere."
 }

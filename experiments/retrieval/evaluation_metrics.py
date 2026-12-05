@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import math
+import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -112,3 +114,121 @@ def evaluate_ranked_hits(
         result[f"ndcg_at_{cutoff}"] = dcg / ideal_dcg if ideal_dcg else 0.0
 
     return result
+
+
+def summarize_score_thresholds(query_results: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Describe how well a top-result score separates answerable queries.
+
+    The best threshold is selected and measured on the same sample, so it is
+    an optimistic diagnostic only. It must not be promoted to a runtime policy
+    without calibration and a separate held-out test set.
+    """
+
+    answerable_scores: list[float] = []
+    unanswerable_scores: list[float] = []
+    score_types: set[str] = set()
+    answerable_without_candidates = 0
+    unanswerable_without_candidates = 0
+
+    for item in query_results:
+        top_results = item.get("top_results", [])
+        score: float | None = None
+        if top_results:
+            score = float(top_results[0]["score"])
+            if not math.isfinite(score):
+                raise ValueError("Top retrieval scores must be finite numbers")
+            score_types.update(str(hit["score_type"]) for hit in top_results)
+        if item["answerable"]:
+            if score is None:
+                answerable_without_candidates += 1
+            else:
+                answerable_scores.append(score)
+        elif score is None:
+            unanswerable_without_candidates += 1
+        else:
+            unanswerable_scores.append(score)
+
+    def describe(values: list[float]) -> dict[str, float | int]:
+        return {
+            "count": len(values),
+            "min": min(values) if values else 0.0,
+            "median": statistics.median(values) if values else 0.0,
+            "max": max(values) if values else 0.0,
+        }
+
+    answerable_summary = describe(answerable_scores)
+    unanswerable_summary = describe(unanswerable_scores)
+    ranges_overlap = bool(
+        answerable_scores
+        and unanswerable_scores
+        and not (
+            answerable_summary["max"] < unanswerable_summary["min"]
+            or unanswerable_summary["max"] < answerable_summary["min"]
+        )
+    )
+    correctly_separated = bool(
+        answerable_scores
+        and unanswerable_scores
+        and unanswerable_summary["max"] < answerable_summary["min"]
+    )
+
+    # No result is treated as a rejection. Candidate thresholds cover every
+    # possible split of the observed scores, including accept-all/reject-all.
+    observed = sorted(set(answerable_scores + unanswerable_scores))
+    candidates: list[float] = []
+    if observed:
+        candidates.append(math.nextafter(observed[0], -math.inf))
+        candidates.extend(
+            (left + right) / 2.0
+            for left, right in itertools.pairwise(observed)
+        )
+        candidates.append(math.nextafter(observed[-1], math.inf))
+
+    total_answerable = sum(bool(item["answerable"]) for item in query_results)
+    total_unanswerable = len(query_results) - total_answerable
+    best: tuple[float, float, float] | None = None
+    best_threshold: float | None = None
+    for threshold in candidates:
+        accepted_answerable = sum(score >= threshold for score in answerable_scores)
+        # No candidates is a fail-closed rejection, not a missing observation.
+        rejected_unanswerable = unanswerable_without_candidates + sum(
+            score < threshold for score in unanswerable_scores
+        )
+        answerable_acceptance = (
+            accepted_answerable / total_answerable if total_answerable else 0.0
+        )
+        unanswerable_rejection = (
+            rejected_unanswerable / total_unanswerable
+            if total_unanswerable
+            else 0.0
+        )
+        balanced_accuracy = (answerable_acceptance + unanswerable_rejection) / 2.0
+        candidate = (
+            balanced_accuracy,
+            answerable_acceptance,
+            unanswerable_rejection,
+        )
+        if best is None or candidate > best:
+            best = candidate
+            best_threshold = threshold
+
+    if len(score_types) > 1:
+        raise ValueError(
+            "Score threshold diagnostics must evaluate one score type at a time"
+        )
+
+    score_type = next(iter(score_types)) if score_types else None
+    return {
+        "score_type": score_type,
+        "mixed_score_types": False,
+        "answerable_top_score": answerable_summary,
+        "unanswerable_top_score": unanswerable_summary,
+        "answerable_without_candidates": answerable_without_candidates,
+        "unanswerable_without_candidates": unanswerable_without_candidates,
+        "ranges_overlap": ranges_overlap,
+        "separable_in_correct_direction": correctly_separated,
+        "best_in_sample_threshold": best_threshold,
+        "best_in_sample_balanced_accuracy": best[0] if best else 0.0,
+        "best_in_sample_answerable_acceptance": best[1] if best else 0.0,
+        "best_in_sample_unanswerable_rejection": best[2] if best else 0.0,
+    }

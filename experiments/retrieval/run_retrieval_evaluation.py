@@ -40,6 +40,7 @@ from experiments.chunking.run_benchmark import load_documents
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
+    summarize_score_thresholds,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,8 +74,8 @@ def load_evaluation_dataset() -> dict[str, Any]:
     """Load and validate the versioned evidence-span dataset."""
 
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    if dataset.get("version") != "2.0.0":
-        raise ValueError("Expected retrieval evaluation dataset version 2.0.0")
+    if dataset.get("version") != "2.1.0":
+        raise ValueError("Expected retrieval evaluation dataset version 2.1.0")
     if not dataset.get("documents") or not dataset.get("queries"):
         raise ValueError("Evaluation dataset must include documents and queries")
 
@@ -91,6 +92,10 @@ def load_evaluation_dataset() -> dict[str, Any]:
             raise ValueError(f"Answerable query {query_id} has no evidence labels")
         if not item.get("answerable") and evidence:
             raise ValueError(f"Unanswerable query {query_id} must not have evidence labels")
+        if not item.get("answerable") and not item.get("unanswerable_reason", "").strip():
+            raise ValueError(
+                f"Unanswerable query {query_id} must state why it is unanswerable"
+            )
         for label in evidence:
             if label.get("grade") not in (1, 2, 3):
                 raise ValueError(f"Invalid relevance grade in {query_id}")
@@ -296,11 +301,23 @@ def evaluate_method(
                 else 0.0
             ),
         },
+        "score_threshold_diagnostic": summarize_score_thresholds(query_results),
         "queries": query_results,
     }
 
 
 def build_report(result: dict[str, Any]) -> str:
+    def format_score_range(summary: dict[str, Any]) -> str:
+        if not summary["count"]:
+            return "n/a"
+        return (
+            f"{summary['min']:.5f} / {summary['median']:.5f} / "
+            f"{summary['max']:.5f}"
+        )
+
+    def format_threshold(value: float | None) -> str:
+        return f"{value:.6f}" if value is not None else "n/a"
+
     lines = [
         "# Retrieval evaluation 02 — Expanded technical query set",
         "",
@@ -370,11 +387,36 @@ def build_report(result: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "This diagnostic does not label returned candidates as false answers. A retriever always ranks the closest available passages; deciding that the evidence is insufficient requires a calibrated abstention or answerability stage, which is not part of this retrieval-only benchmark.",
+            "Returned candidates are not automatically evidence that an answer exists. A retriever ranks the closest available passages even for questions the corpus cannot answer.",
+            "",
+            "## Top-score threshold diagnostic — exploratory only",
+            "",
+            "A minimum top-score cutoff is an inexpensive first-stage signal. The score scales are method-specific, and the best threshold below is selected and measured on the same sample; it is not a validated production operating point.",
+            "",
+            "| Method | Score type | Answerable min / median / max | Unanswerable min / median / max | Ranges overlap? | Best in-sample cutoff | Balanced accuracy | Answerable accepted | Unanswerable rejected |",
+            "|---|---|---:|---:|:---:|---:|---:|---:|---:|",
+        ]
+    )
+    for method in ("dense", "bm25", "hybrid_rrf"):
+        diagnostic = result["methods"][method]["score_threshold_diagnostic"]
+        lines.append(
+            f"| {method} | {diagnostic['score_type'] or 'mixed/none'} | "
+            f"{format_score_range(diagnostic['answerable_top_score'])} | "
+            f"{format_score_range(diagnostic['unanswerable_top_score'])} | "
+            f"{'yes' if diagnostic['ranges_overlap'] else 'no'} | "
+            f"{format_threshold(diagnostic['best_in_sample_threshold'])} | "
+            f"{diagnostic['best_in_sample_balanced_accuracy']:.3f} | "
+            f"{diagnostic['best_in_sample_answerable_acceptance']:.1%} | "
+            f"{diagnostic['best_in_sample_unanswerable_rejection']:.1%} |"
+        )
+    lines.extend(
+        [
+            "",
+            "The runtime EvidenceSufficiencyGate therefore has no default thresholds and abstains with uncalibrated status. Configure independent cutoffs by score type only after selecting them on a calibration split and checking them on a separate held-out set. A score threshold is a fast filter, not proof that a passage entails the requested answer.",
             "",
             "## Interpretation limits",
             "",
-            "The questions and evidence spans are manually authored from this repository's six-source development corpus. The evaluation now checks exact identifiers, paraphrases, conceptual questions, multi-evidence retrieval, and unanswerable prompts, but it is still not a representative customer corpus. Metrics are macro averages over 26 answerable queries; the four unanswerable prompts are reported separately.",
+            "The questions and evidence spans are manually authored from this repository's six-source development corpus. The evaluation checks exact identifiers, paraphrases, conceptual questions, multi-evidence retrieval, and 28 unanswerable prompts. Metrics are macro averages over 26 answerable queries; unanswerable prompts are evaluated separately. Negative prompts ask for configuration, deployment, security, capacity, and policy facts absent from these six source files. They do not prove that such facts are absent from every possible project or deployment document.",
             "",
             "Latency is measured after model warm-up on a local CPU with in-memory Qdrant. It excludes model startup, remote database network latency, API serialization, concurrency, and queueing. These numbers must not be presented as a production SLO.",
             "",
