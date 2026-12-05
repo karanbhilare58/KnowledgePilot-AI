@@ -4,6 +4,7 @@ from backend.retrieval.bge_reranker import BGEReranker
 from backend.retrieval.bm25 import BM25Index, BM25Retriever
 from backend.retrieval.fusion import reciprocal_rank_fusion
 from backend.retrieval.hybrid import HybridRetriever
+from backend.retrieval.query_cache import CachedQueryEncoder
 from backend.retrieval.reranker import FlashRankReranker
 from backend.retrieval.reranking import RerankingRetriever
 from backend.retrieval.retriever import DenseRetriever
@@ -13,6 +14,7 @@ __all__ = [
     "BGEReranker",
     "BM25Index",
     "BM25Retriever",
+    "CachedQueryEncoder",
     "DenseRetriever",
     "FlashRankReranker",
     "HybridRetriever",

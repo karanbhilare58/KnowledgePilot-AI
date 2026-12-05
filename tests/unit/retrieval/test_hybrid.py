@@ -107,6 +107,17 @@ def test_hybrid_uses_a_larger_candidate_pool_then_returns_requested_top_k():
     assert sparse.requests[0].document_ids == ["doc-1"]
 
 
+def test_hybrid_default_candidate_depth_is_ten():
+    dense = RecordingRetriever([make_hit("a", 1)])
+    sparse = RecordingRetriever([make_hit("b", 1)])
+    hybrid = HybridRetriever(dense, sparse)
+
+    hybrid.retrieve(RetrievalRequest(query="query", top_k=1))
+
+    assert dense.requests[0].top_k == 10
+    assert sparse.requests[0].top_k == 10
+
+
 def test_hybrid_empty_allow_list_fails_closed_without_calling_branches():
     dense = RecordingRetriever([make_hit("a", 1)])
     sparse = RecordingRetriever([make_hit("b", 1)])

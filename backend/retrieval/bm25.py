@@ -12,6 +12,7 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from heapq import nsmallest
 
 from backend.ingestion.chunking.schema import Chunk
 from backend.ingestion.chunking.tokenizer import RegexTokenizer
@@ -45,19 +46,34 @@ class BM25Index:
         self.k1 = k1
         self.b = b
         self._tokenizer = RegexTokenizer()
-        self._terms_by_chunk = tuple(
-            self._tokenize(chunk.content) for chunk in self._chunks
-        )
-        self._frequencies = tuple(Counter(terms) for terms in self._terms_by_chunk)
-        self._lengths = tuple(len(terms) for terms in self._terms_by_chunk)
+        self._document_ids = tuple(chunk.document_id for chunk in self._chunks)
+        self._file_types = tuple(chunk.file_type.casefold() for chunk in self._chunks)
+        lengths: list[int] = []
+        postings: dict[str, list[tuple[int, int]]] = {}
+        for chunk_index, chunk in enumerate(self._chunks):
+            terms = self._tokenize(chunk.content)
+            lengths.append(len(terms))
+            for term, frequency in Counter(terms).items():
+                postings.setdefault(term, []).append((chunk_index, frequency))
+        self._lengths = tuple(lengths)
         self._average_length = (
             sum(self._lengths) / len(self._lengths) if self._lengths else 0.0
         )
 
-        document_frequency: Counter[str] = Counter()
-        for terms in self._terms_by_chunk:
-            document_frequency.update(set(terms))
-        self._document_frequency = document_frequency
+        # Build an inverted index once. Search visits only chunks containing
+        # at least one query term instead of scanning every chunk on every
+        # request. This changes the query work from a full-corpus scan to the
+        # postings lists for the query's terms.
+        self._postings = postings
+        total_documents = len(self._chunks)
+        self._inverse_document_frequency = {
+            term: math.log(
+                1.0
+                + (total_documents - len(term_postings) + 0.5)
+                / (len(term_postings) + 0.5)
+            )
+            for term, term_postings in postings.items()
+        }
 
     def _tokenize(self, text: str) -> list[str]:
         """Case-fold lexical terms while retaining technical identifiers."""
@@ -96,30 +112,26 @@ class BM25Index:
         allowed_documents = set(document_ids) if document_ids is not None else None
         allowed_types = set(file_types) if file_types is not None else None
         query_frequency = Counter(query_terms)
-        total_documents = len(self._chunks)
-        matches: list[BM25Match] = []
+        scores: dict[int, float] = {}
 
-        for index, chunk in enumerate(self._chunks):
-            if allowed_documents is not None and chunk.document_id not in allowed_documents:
-                continue
-            if allowed_types is not None and chunk.file_type.casefold() not in allowed_types:
+        for term, query_count in query_frequency.items():
+            inverse_document_frequency = self._inverse_document_frequency.get(term)
+            if inverse_document_frequency is None:
                 continue
 
-            frequencies = self._frequencies[index]
-            document_length = self._lengths[index]
-            score = 0.0
-
-            for term, query_count in query_frequency.items():
-                term_frequency = frequencies[term]
-                if term_frequency == 0:
+            for chunk_index, term_frequency in self._postings[term]:
+                if (
+                    allowed_documents is not None
+                    and self._document_ids[chunk_index] not in allowed_documents
+                ):
+                    continue
+                if (
+                    allowed_types is not None
+                    and self._file_types[chunk_index] not in allowed_types
+                ):
                     continue
 
-                document_frequency = self._document_frequency[term]
-                inverse_document_frequency = math.log(
-                    1.0
-                    + (total_documents - document_frequency + 0.5)
-                    / (document_frequency + 0.5)
-                )
+                document_length = self._lengths[chunk_index]
                 length_normalizer = self.k1 * (
                     1.0
                     - self.b
@@ -130,13 +142,21 @@ class BM25Index:
                     * (self.k1 + 1.0)
                     / (term_frequency + length_normalizer)
                 )
-                score += query_count * term_score
+                scores[chunk_index] = scores.get(chunk_index, 0.0) + (
+                    query_count * term_score
+                )
 
-            if score > 0.0:
-                matches.append(BM25Match(chunk=chunk, score=score))
-
-        matches.sort(key=lambda match: (-match.score, match.chunk.chunk_id))
-        return matches[:top_k]
+        # Select only the requested number of results instead of sorting the
+        # entire matching set. The chunk ID tie-breaker keeps output stable.
+        ranked_indices = nsmallest(
+            top_k,
+            scores,
+            key=lambda index: (-scores[index], self._chunks[index].chunk_id),
+        )
+        return [
+            BM25Match(chunk=self._chunks[index], score=scores[index])
+            for index in ranked_indices
+        ]
 
 
 class BM25Retriever:

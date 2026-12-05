@@ -26,7 +26,7 @@ class HybridRetriever:
         dense_retriever: RetrievalComponent,
         bm25_retriever: RetrievalComponent,
         *,
-        candidate_k: int = 20,
+        candidate_k: int = 10,
         rank_constant: int = 60,
     ) -> None:
         if not 1 <= candidate_k <= 50:

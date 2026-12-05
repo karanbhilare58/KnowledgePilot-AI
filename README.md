@@ -123,10 +123,48 @@ The initial six-document, nine-query smoke run indexed 15 chunks and achieved Hi
 The retrieval package has three independent parts:
 
 - `DenseRetriever` uses BGE query embeddings and Qdrant cosine similarity.
-- `BM25Retriever` uses an in-process Okapi BM25 index over the same provenance-aware `Chunk` records. It case-folds lexical terms while retaining technical identifiers, applies document/file-type filters, and omits zero-overlap results.
-- `HybridRetriever` requests candidate lists from both branches and combines the ranked lists with Reciprocal Rank Fusion (RRF). RRF uses rank positions, not raw cosine and BM25 scores. The resulting `RetrievalHit.score_type` is `rrf`; dense and lexical scores are labeled `cosine` and `bm25` respectively.
+- `BM25Retriever` uses an in-process Okapi BM25 inverted index over the same provenance-aware `Chunk` records. It case-folds lexical terms while retaining technical identifiers, applies document/file-type filters, and omits zero-overlap results. The index is built once and searches only query-term postings rather than scanning every chunk for each request.
+- `HybridRetriever` requests up to 10 candidates from each branch by default and combines the ranked lists with Reciprocal Rank Fusion (RRF). RRF uses rank positions, not raw cosine and BM25 scores. The resulting `RetrievalHit.score_type` is `rrf`; dense and lexical scores are labeled `cosine` and `bm25` respectively. `candidate_k` remains configurable.
 
 The current BM25 implementation is a learning and evaluation baseline: its inverted statistics live in process memory and are built from a supplied chunk collection. It is not a persistent, horizontally shared lexical index. For a larger deployment, move lexical retrieval to a persistent search backend or Qdrant sparse vectors and keep the lexical index synchronized with document indexing and deletion. Do not rebuild the full in-memory BM25 index per request.
+
+### Low-latency query path
+
+The dense query embedding is the largest measured stage on the current local CPU, so repeated-question workloads can wrap the encoder with the bounded LRU cache:
+
+```python
+from backend.ingestion.embedding import (
+    DEFAULT_QUERY_INSTRUCTION,
+    SentenceTransformerEncoder,
+)
+from backend.retrieval import (
+    BM25Retriever,
+    CachedQueryEncoder,
+    DenseRetriever,
+    HybridRetriever,
+)
+
+base_encoder = SentenceTransformerEncoder(
+    query_instruction=DEFAULT_QUERY_INSTRUCTION,
+)
+query_encoder = CachedQueryEncoder(base_encoder, max_entries=256)
+dense = DenseRetriever(query_encoder, vector_store)
+bm25 = BM25Retriever(chunks)  # Build once when the index is loaded, not per query.
+hybrid = HybridRetriever(dense, bm25, candidate_k=10)
+```
+
+`CachedQueryEncoder` caches only query vectors, not document results. It uses a bounded process-local LRU, keeps SHA-256 keys instead of raw query strings, and never writes to disk. Each request still runs Qdrant search and server-side authorization filters. It helps repeated queries; a new unique query still needs an embedding. Keep the cache disabled or reduce its capacity when the application should not retain query-derived vectors in process memory.
+
+Run the latency and candidate-depth experiment:
+
+```bash
+python -m experiments.retrieval.run_latency_benchmark
+python -m experiments.retrieval.run_bm25_scaling_benchmark
+```
+
+On the current six-document, 15-chunk local corpus, warm Hybrid-RRF averaged about 15.4 ms per query. BGE query embedding accounted for about 14.2 ms, Qdrant for 0.91 ms, BM25 for 0.15 ms, and the RRF/orchestration residual for 0.06 ms. Repeated-query caching reduced the measured mean to about 0.90 ms after warm-up (uncached comparison: about 15.56 ms). Candidate depth 10 retained the same measured Hit@K and MRR as depth 20; depth 5 slightly reduced MRR. Therefore the default hybrid candidate depth is now 10, pending a larger evaluation set.
+
+The synthetic BM25 scaling experiment verified identical top-five results against a full-scan reference while measuring approximately 24.1x, 42.4x, and 50.3x lower median query time at 1,000, 5,000, and 15,000 chunks respectively. The index has a one-time build and memory cost. These measurements are local diagnostics, not production latency guarantees; they do not include a remote Qdrant network hop, concurrent load, API overhead, or cold model startup.
 
 Run the controlled comparison:
 
@@ -236,7 +274,8 @@ The next retrieval improvements are intentionally separate experiments:
 
 1. **Expanded evaluation:** compare dense, BM25, hybrid, and hybrid-plus-reranker on a larger held-out set using Recall/Hit@K, MRR, nDCG, and latency.
 2. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
-3. **Reranker suitability:** test BGE reranker or a technical-domain fine-tuned cross-encoder only after increasing evaluation coverage; do not assume the generic MS MARCO rerankers generalize to engineering documentation.
+3. **Deployed latency tests:** profile remote Qdrant, API serialization, concurrency, cache hit rate, and p95/p99 behavior before setting an SLA.
+4. **Reranker suitability:** test a technical-domain fine-tuned cross-encoder only after increasing evaluation coverage; do not assume the generic MS MARCO rerankers generalize to engineering documentation.
 
 Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.
 
@@ -249,6 +288,10 @@ ruff check backend tests experiments
 python -m compileall backend tests experiments
 python -m experiments.chunking.run_benchmark
 python -m experiments.embedding.run_dense_retrieval
+python -m experiments.retrieval.run_hybrid_benchmark
+python -m experiments.retrieval.run_reranking_benchmark
+python -m experiments.retrieval.run_latency_benchmark
+python -m experiments.retrieval.run_bm25_scaling_benchmark
 ```
 
 ## Design boundaries

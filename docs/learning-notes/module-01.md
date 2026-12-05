@@ -286,7 +286,8 @@ Add a lexical retrieval signal that complements BGE's semantic search, then comb
 
 - The index is built from the same `Chunk` objects used by the dense index.
 - Text is tokenized with the project's deterministic regex tokenizer and case-folded. Alphanumeric terms and technical identifiers (including underscore-containing identifiers) are retained; standalone punctuation is ignored.
-- The implementation uses Okapi BM25 with `k1=1.5` and `b=0.75` by default. Term frequency, document frequency, and average document length are calculated when the in-memory index is constructed.
+- The implementation uses Okapi BM25 with `k1=1.5` and `b=0.75` by default. An inverted index maps each term to the chunks containing it, with term frequencies stored in postings. Document frequency and average document length are calculated when the in-memory index is constructed.
+- Search visits postings for the query's terms rather than scanning every chunk. `heapq.nsmallest` selects the requested top-K without sorting every positive match.
 - Document ID and file-type filters are applied before ranking. A passage with no lexical overlap receives no result rather than being returned as a zero-score filler.
 - Results use the same `RetrievalHit` schema as dense retrieval, with `score_type="bm25"` and the same filename/page citation logic.
 
@@ -307,7 +308,7 @@ The default rank constant is `k=60`. Each retrieval branch contributes based on 
 `backend/retrieval/hybrid.py` implements `HybridRetriever`:
 
 1. Send the same query and document/file-type filters to dense and BM25 retrievers.
-2. Request up to `candidate_k=20` candidates from each branch.
+2. Request up to `candidate_k=10` candidates from each branch by default (configurable).
 3. Fuse both ranked lists with RRF.
 4. Return the final requested `top_k` results with the shared provenance and citation contract.
 
@@ -387,3 +388,92 @@ Keep reranking optional and behind `RerankingRetriever`. Do not enable it as the
 2. **Reordering:** the cross-encoder's job is to move the best candidates toward the top, not increase corpus recall by itself.
 3. **Latency budget:** every candidate adds a query-passage scoring operation. Candidate pool size and maximum input length are operational parameters.
 4. **Evaluation discipline:** a more sophisticated model is not automatically a better system. Keep the base retriever as a baseline and compare using identical questions, labels, and corpus.
+
+## Task 07 — Retrieval latency and performance optimization
+
+### Objective
+
+Reduce warm query latency without silently reducing retrieval quality. The key principle is to measure the stages separately before optimizing them: embedding inference, vector search, lexical search, fusion, and optional reranking.
+
+### First profile: identify the bottleneck
+
+`experiments/retrieval/run_latency_benchmark.py` profiles a warm local CPU request using BGE, in-memory Qdrant, and the same small six-document corpus. Its stage measurements were:
+
+| Stage | Mean latency |
+|---|---:|
+| BGE query embedding | 14.19 ms |
+| Qdrant search | 0.91 ms |
+| Dense mapping/overhead | 0.09 ms |
+| BM25 retrieval | 0.15 ms |
+| RRF/orchestration residual | 0.06 ms |
+| Total hybrid retrieval | 15.39 ms |
+
+The main bottleneck is query embedding. Optimizing RRF or adding threads around BM25 would have almost no effect because those stages account for a very small fraction of the request. This is why the default hybrid path remains simple and sequential; parallelism is not added without evidence that it reduces wall-clock latency under realistic load.
+
+### Optimization 1 — BM25 inverted index
+
+The previous BM25 implementation checked every chunk for every query. The optimized `BM25Index` builds a postings list at initialization: each term points to the chunk indexes and term frequencies where it occurs. At query time, the algorithm visits only postings for query terms, accumulates scores for matching chunks, then uses `heapq.nsmallest` to select the top results.
+
+`experiments/retrieval/run_bm25_scaling_benchmark.py` compares this implementation with a full-scan reference. Both are checked to return the same top-five chunk IDs before timing.
+
+| Chunks | Full-scan median | Inverted-index median | Speedup |
+|---:|---:|---:|---:|
+| 1,000 | 0.738 ms | 0.031 ms | 24.1x |
+| 5,000 | 3.593 ms | 0.085 ms | 42.4x |
+| 15,000 | 11.634 ms | 0.231 ms | 50.3x |
+
+The inverted index costs a one-time build and extra memory. The current implementation remains in-process and must not be rebuilt for each query. For production multi-worker deployments, use a persistent lexical engine or Qdrant sparse vectors and synchronize document updates/deletions.
+
+### Optimization 2 — bounded query-embedding cache
+
+`backend/retrieval/query_cache.py` adds `CachedQueryEncoder`, an optional LRU wrapper around the existing encoder:
+
+- A new query is embedded normally and its vector is cached.
+- A repeated query can reuse the cached vector and skip BGE inference.
+- Capacity defaults to a bounded value when constructing the wrapper; the cache evicts the least-recently-used entry when full.
+- Cache keys are SHA-256 hashes over the model/query-instruction namespace and query; raw query text is not retained as a cache key.
+- It stores vectors in process memory only, never on disk. It caches no documents or retrieval results.
+- Qdrant and the server-side document authorization filters are still executed for every request. A cache hit cannot bypass permissions or return stale search results.
+
+In the repeated-query experiment, the cache recorded 72 hits and 9 misses. Mean hybrid latency changed from approximately 15.56 ms uncached to 0.90 ms after warm-up. This is useful when users repeat questions; a unique first-time query still incurs the normal embedding cost. Applications handling sensitive queries should choose cache capacity according to their data-retention policy or leave the cache disabled.
+
+### Optimization 3 — candidate-depth tuning
+
+Hybrid retrieval now requests 10 candidates from each branch by default instead of 20. On the current smoke set:
+
+| Candidate K | Hit@1 | Hit@3 | Hit@5 | MRR@5 | Mean latency |
+|---:|---:|---:|---:|---:|---:|
+| 5 | 0.222 | 0.444 | 0.556 | 0.319 | 15.23 ms |
+| 10 | 0.222 | 0.444 | 0.556 | 0.343 | 15.33 ms |
+| 20 | 0.222 | 0.444 | 0.556 | 0.343 | 16.65 ms |
+
+Candidate K=10 retains the same observed ranking metrics as 20 while returning fewer candidates to fusion and reducing payload transfer. The local latency difference is negligible because embedding inference dominates. It is a provisional default only; validate on a larger held-out corpus before treating it as optimal.
+
+### Evaluation additions
+
+The latency benchmark reports Hit@1/3/5, MRR@5, and binary nDCG@5. With one gold evidence span per query, binary nDCG gives full gain to a relevant span and discounts it by its rank. This remains a limited relevance model; a larger evaluation should include multiple graded relevant passages, Recall@K, unanswerable queries, paraphrases, and human judgments.
+
+### Reproduce the experiments
+
+```bash
+.venv/bin/python -m experiments.retrieval.run_latency_benchmark
+.venv/bin/python -m experiments.retrieval.run_bm25_scaling_benchmark
+```
+
+Reports are written to `experiments/retrieval/latency_results.md` and `bm25_scaling_results.md`, with matching JSON files.
+
+### Latency design decision
+
+- Default retrieval path: BGE dense + BM25 inverted index + RRF; no cross-encoder by default.
+- Default hybrid candidate depth: 10 per branch, configurable.
+- Query embedding cache: optional, bounded, process-local; useful for repeated questions.
+- Cross-encoder reranking: optional only. Earlier tests showed material CPU latency and inconsistent quality improvement.
+- Do not claim a production latency SLA based on in-memory Qdrant. A deployed benchmark must include remote Qdrant, network, API serialization, concurrent requests, cold starts, and p95/p99 latency.
+
+### What to learn from this task
+
+1. **Profile before optimizing:** optimize the component that consumes the most time, not the component that is easiest to rewrite.
+2. **Index once, search many times:** preprocessing and inverted-index construction belong in initialization/indexing, not in each query.
+3. **Cache carefully:** cache deterministic, reusable computations such as query embeddings, but do not cache authorization-sensitive retrieval results without a correct tenant/document/version key.
+4. **Quality is a guardrail:** candidate depth and caches must be measured alongside Hit@K/MRR/nDCG, not latency alone.
+5. **Warm latency is not end-to-end latency:** measure model startup, remote vector search, concurrency, and tail latency separately before production rollout.
