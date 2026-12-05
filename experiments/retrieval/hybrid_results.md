@@ -9,7 +9,7 @@
 - Indexed chunks: 15
 - Labeled queries: 9
 - Final top-k: 5
-- Hybrid candidate-k per branch: 20
+- Hybrid candidate-k per branch: 10
 - RRF rank constant: 60
 - All methods use the same normalized source text, BGE-tokenized chunks, and evidence labels.
 
@@ -17,9 +17,9 @@
 
 | Method | Hit@1 | Hit@3 | Hit@5 | MRR@5 | Mean latency (ms) | p95 latency (ms) |
 |---|---:|---:|---:|---:|---:|---:|
-| dense | 0.111 | 0.222 | 0.556 | 0.233 | 15.75 | 18.59 |
-| bm25 | 0.333 | 0.444 | 0.556 | 0.417 | 0.10 | 0.19 |
-| hybrid_rrf | 0.222 | 0.444 | 0.556 | 0.343 | 16.37 | 17.97 |
+| dense | 0.111 | 0.222 | 0.556 | 0.233 | 28.33 | 33.82 |
+| bm25 | 0.333 | 0.444 | 0.556 | 0.417 | 0.18 | 0.28 |
+| hybrid_rrf | 0.222 | 0.444 | 0.556 | 0.343 | 28.80 | 32.49 |
 
 ## Interpretation
 

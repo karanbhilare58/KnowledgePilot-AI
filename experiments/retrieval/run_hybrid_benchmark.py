@@ -44,7 +44,7 @@ JSON_PATH = ROOT / "experiments/retrieval/hybrid_results.json"
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 60
 TOP_K = 5
-CANDIDATE_K = 20
+CANDIDATE_K = 10
 BATCH_SIZE = 16
 RRF_K = 60
 

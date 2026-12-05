@@ -477,3 +477,83 @@ Reports are written to `experiments/retrieval/latency_results.md` and `bm25_scal
 3. **Cache carefully:** cache deterministic, reusable computations such as query embeddings, but do not cache authorization-sensitive retrieval results without a correct tenant/document/version key.
 4. **Quality is a guardrail:** candidate depth and caches must be measured alongside Hit@K/MRR/nDCG, not latency alone.
 5. **Warm latency is not end-to-end latency:** measure model startup, remote vector search, concurrency, and tail latency separately before production rollout.
+
+## Task 08 — Expanded retrieval evaluation and graded relevance
+
+### Objective
+
+The old retrieval benchmark had nine questions. That was enough to smoke-test integrations, but not enough to compare retrieval strategies reliably. This task creates a versioned evaluation set, adds graded evidence labels and retrieval metrics, includes unanswerable questions, and measures dense/BM25/hybrid on exactly the same corpus and query set.
+
+### Dataset v2
+
+`experiments/retrieval/evaluation_dataset_v2.json` is the versioned source of truth for the experiment. It contains:
+
+- Six fixed source files: the chunker, chunk schema, tokenizer, normalizer, PDF loader, and technical RAG guide.
+- 30 manually written questions: 26 answerable and four unanswerable.
+- Query categories: `exact_identifier`, `paraphrase`, `conceptual`, `multi_evidence`, and `unanswerable`.
+- 28 manually labeled evidence spans across the 26 answerable questions, including two multi-evidence questions that require separate source chunks.
+- A relevance grade from 1 to 3 for each evidence span. Grade 3 means primary/direct evidence; grade 2 means supporting evidence; grade 1 is available for lower-grade contextual evidence.
+
+Each evidence label stores a source-relative file path, an exact string that must occur in the normalized document, and its grade. The runner converts that exact string into half-open character offsets. This is useful because chunks already preserve offsets into normalized source text. The evaluator fails early if a gold string does not exist, is ambiguous, or is not fully contained by any generated chunk.
+
+For a multi-evidence question, separate gold labels must correspond to distinct retrievable chunks. If two labels can be satisfied by the same chunk, the validator rejects the dataset entry: those statements belong in one passage-level label for ranking purposes. This keeps the ideal ranking used by nDCG well-defined.
+
+### Why more than Hit@K?
+
+Different metrics expose different retrieval failures:
+
+- **Hit@K:** did at least one relevant evidence passage appear in the first K results?
+- **Precision@K:** what fraction of the first K returned passages are relevant?
+- **Recall@K:** what fraction of all labeled evidence passages were found in the first K?
+- **MRR:** how early did the first relevant passage appear? A first result at rank 1 scores 1.0; at rank 2 it scores 0.5.
+- **nDCG@K:** were the more important, higher-grade evidence passages ranked near the top? This uses graded gain `2^grade - 1` and discounts lower-ranked results by `log2(rank + 1)`.
+
+Precision and recall measure different things. A system can return a large number of relevant items and achieve high recall while also returning many irrelevant passages and therefore lower precision. MRR only cares about the first relevant result. nDCG considers the order and the relevance grade of multiple results. We report them together rather than optimizing one metric in isolation.
+
+Metrics are macro-averaged across answerable questions. This means each question contributes equally, rather than letting a question with many evidence labels dominate the overall score. Unanswerable questions have no relevance labels and are reported separately.
+
+### Controlled results
+
+Run `.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation`. Dense-only, BM25-only, and Hybrid-RRF use the same six documents, 15 BGE-tokenized chunks, 30 questions, and top-10 result depth. Hybrid uses 10 candidates per branch.
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 30.31 ms | 34.57 ms |
+| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.19 ms | 0.30 ms |
+| Hybrid RRF | 0.808 | 0.962 | 0.693 | 0.625 | 32.16 ms | 39.37 ms |
+
+On this evaluation set, dense retrieval has the strongest measured overall coverage and ranking metrics. BM25 is much faster but has lower recall and MRR. Hybrid improves over BM25 on overall Recall@10 and nDCG@10, but it does not beat dense retrieval and has latency similar to or higher than dense. This is an important trade-off: hybrid retrieval is not automatically faster, because it still performs the dense query embedding and Qdrant search, then adds the lexical branch and fusion.
+
+The timings are warm local CPU measurements with in-memory Qdrant. They exclude model load, remote Qdrant network time, API handling, concurrent requests and queueing. They are not production latency guarantees. Small timing differences between dense and hybrid should not be overinterpreted without repeated runs on the deployment environment.
+
+### Unanswerable questions are different
+
+The four unanswerable prompts have no gold evidence. Dense, BM25, and hybrid still return their nearest candidates. That is expected: a retrieval system ranks the passages that exist; it does not decide by itself whether those passages are sufficient to answer the user. Counting every returned passage as a false positive would confuse retrieval with abstention.
+
+The next answer-generation stage needs an explicit, calibrated evidence-sufficiency decision. It should learn to say that the answer is not supported when the retrieved context is weak or incomplete. That decision needs its own labeled answerability evaluation before a language model is allowed to answer.
+
+### Implementation and outputs
+
+- `experiments/retrieval/evaluation_metrics.py`: exact evidence-span matching, Hit@K, Precision@K, Recall@K, graded nDCG@K, and MRR.
+- `experiments/retrieval/run_retrieval_evaluation.py`: validates the dataset, loads and normalizes source files, creates BGE-tokenized chunks, checks evidence-to-chunk mapping, indexes Qdrant/BM25, and evaluates all methods.
+- `tests/unit/retrieval/test_evaluation_metrics.py`: metric correctness, graded ordering, and duplicate-overlap behavior.
+- `tests/unit/retrieval/test_evaluation_dataset.py`: dataset counts, source-span resolution, query categories, and multi-evidence label validation.
+- `experiments/retrieval/evaluation_v2_results.md` and `evaluation_v2_results.json`: report and per-query raw results.
+
+Run:
+
+```bash
+.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation
+```
+
+### Limitations and next work
+
+This is a better evaluation protocol, not yet a representative benchmark. The 30 questions are all based on six files from this repository, and there are only 15 chunks at the current chunk configuration. Queries are manually authored by the project team; external technical manuals and independent human relevance judgments are still missing. The next evaluation revision should broaden the corpus, add a held-out query set, and include multiple human relevance judgments per question. Only then should we make a final production choice between dense and hybrid retrieval or re-enable a reranker.
+
+### What to learn from this task
+
+1. **Labels define the measurement:** if evidence labels are inaccurate, the metric is inaccurate no matter how sophisticated the formula is.
+2. **Recall and precision pull in different directions:** retrieving more candidates can find more relevant passages but can also increase irrelevant results.
+3. **MRR and nDCG are ranking metrics:** getting relevant text somewhere in the top 10 is not the same as ranking it first.
+4. **Unanswerable is an answerability problem:** retrieval can find nearest passages without proving that an answer exists.
+5. **Latency must be paired with relevance:** BM25 is the fastest option here, but dense retrieval found more labeled evidence. The correct system choice depends on the product's latency budget and evidence requirements.

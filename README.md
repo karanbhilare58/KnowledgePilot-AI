@@ -99,6 +99,7 @@ Run the dense retrieval experiment with Qdrant's in-memory mode:
 ```bash
 python -m experiments.embedding.run_dense_retrieval
 python -m experiments.retrieval.run_hybrid_benchmark
+python -m experiments.retrieval.run_retrieval_evaluation
 python -m experiments.retrieval.run_reranking_benchmark
 ```
 
@@ -165,6 +166,30 @@ python -m experiments.retrieval.run_bm25_scaling_benchmark
 On the current six-document, 15-chunk local corpus, warm Hybrid-RRF averaged about 15.4 ms per query. BGE query embedding accounted for about 14.2 ms, Qdrant for 0.91 ms, BM25 for 0.15 ms, and the RRF/orchestration residual for 0.06 ms. Repeated-query caching reduced the measured mean to about 0.90 ms after warm-up (uncached comparison: about 15.56 ms). Candidate depth 10 retained the same measured Hit@K and MRR as depth 20; depth 5 slightly reduced MRR. Therefore the default hybrid candidate depth is now 10, pending a larger evaluation set.
 
 The synthetic BM25 scaling experiment verified identical top-five results against a full-scan reference while measuring approximately 24.1x, 42.4x, and 50.3x lower median query time at 1,000, 5,000, and 15,000 chunks respectively. The index has a one-time build and memory cost. These measurements are local diagnostics, not production latency guarantees; they do not include a remote Qdrant network hop, concurrent load, API overhead, or cold model startup.
+
+### Expanded retrieval evaluation
+
+The versioned query set is `experiments/retrieval/evaluation_dataset_v2.json`. It contains 30 manually authored questions over the six fixed source files: 26 answerable questions and four unanswerable questions, including two multi-evidence questions that require separate source chunks. Query types include exact identifiers, paraphrases, conceptual questions, multi-evidence questions, and unanswerable prompts. Each answerable query has one or more exact source-text spans with a relevance grade from 1 to 3. The evaluator verifies every span against normalized source text and ensures that separate gold labels for one question do not collapse into the same retrieval chunk.
+
+Run the expanded comparison:
+
+```bash
+python -m experiments.retrieval.run_retrieval_evaluation
+```
+
+The evaluation compares dense-only, BM25-only, and Hybrid-RRF using the same BGE-tokenized 15 chunks, 30 query labels, top-10 result depth, and 10 candidates per hybrid branch. It reports Hit@K, Precision@K, Recall@K, graded nDCG@K, MRR@10, and warm CPU latency. Relevance metrics are macro-averaged over 26 answerable queries; the four unanswerable prompts are reported separately rather than being treated as normal relevance queries.
+
+Latest local results:
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.885 | 1.000 | 0.775 | 0.712 | 30.31 ms | 34.57 ms |
+| BM25 | 0.731 | 0.788 | 0.612 | 0.567 | 0.19 ms | 0.30 ms |
+| Hybrid RRF | 0.808 | 0.962 | 0.693 | 0.625 | 32.16 ms | 39.37 ms |
+
+On this expanded set, dense retrieval has the best measured overall evidence coverage and ranking metrics. BM25 is substantially faster but retrieves less gold evidence. Hybrid-RRF improves over BM25 on overall Recall@10 and nDCG@10, but does not outperform dense retrieval. Do not infer that dense is universally superior: this is still a small development corpus with six documents and 30 manually authored questions. The report and raw per-query results are `experiments/retrieval/evaluation_v2_results.md` and `evaluation_v2_results.json`.
+
+The four unanswerable questions still receive nearest-neighbor candidates from all three retrievers. That is expected: retrieval ranks available passages; it does not decide whether evidence is sufficient. A calibrated answerability/abstention stage must be evaluated separately before the generator is allowed to answer.
 
 Run the controlled comparison:
 
@@ -272,10 +297,11 @@ The service supports document-ID and file-type filters, top-k limits, and an opt
 
 The next retrieval improvements are intentionally separate experiments:
 
-1. **Expanded evaluation:** compare dense, BM25, hybrid, and hybrid-plus-reranker on a larger held-out set using Recall/Hit@K, MRR, nDCG, and latency.
+1. **Representative evaluation corpus:** expand beyond six repository files with independently sourced technical manuals, API docs and troubleshooting guides; add multiple human relevance judgments and a held-out test split.
 2. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
 3. **Deployed latency tests:** profile remote Qdrant, API serialization, concurrency, cache hit rate, and p95/p99 behavior before setting an SLA.
-4. **Reranker suitability:** test a technical-domain fine-tuned cross-encoder only after increasing evaluation coverage; do not assume the generic MS MARCO rerankers generalize to engineering documentation.
+4. **Answerability/abstention:** learn a calibrated evidence-sufficiency decision for unanswerable questions before connecting answer generation.
+5. **Reranker suitability:** reconsider cross-encoders only after the larger evaluation corpus proves quality gains worth the added latency.
 
 Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.
 
@@ -289,6 +315,7 @@ python -m compileall backend tests experiments
 python -m experiments.chunking.run_benchmark
 python -m experiments.embedding.run_dense_retrieval
 python -m experiments.retrieval.run_hybrid_benchmark
+python -m experiments.retrieval.run_retrieval_evaluation
 python -m experiments.retrieval.run_reranking_benchmark
 python -m experiments.retrieval.run_latency_benchmark
 python -m experiments.retrieval.run_bm25_scaling_benchmark

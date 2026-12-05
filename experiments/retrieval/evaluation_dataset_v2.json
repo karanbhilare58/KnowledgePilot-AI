@@ -1,0 +1,390 @@
+{
+  "version": "2.0.0",
+  "description": "Expanded, manually labeled technical-document retrieval evaluation set. Evidence labels are exact spans in the normalized source files listed below.",
+  "documents": [
+    "backend/ingestion/chunking/chunker.py",
+    "backend/ingestion/chunking/schema.py",
+    "backend/ingestion/chunking/tokenizer.py",
+    "backend/ingestion/normalization/text_normalizer.py",
+    "backend/ingestion/loaders/pdf_loader.py",
+    "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+  ],
+  "queries": [
+    {
+      "id": "Q001",
+      "query": "What are the default chunk size and overlap settings?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "chunk_size: int = 400,\n    chunk_overlap: int = 60,",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q002",
+      "query": "How does the sliding chunk window continue while retaining context from the previous segment?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "start_token = end_token - chunk_overlap",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q003",
+      "query": "Which validation prevents the overlap from being equal to or larger than the chunk size?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "if chunk_overlap >= chunk_size:\n        raise ValueError(\"chunk_overlap must be smaller than chunk_size\")",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q004",
+      "query": "How does the chunker retain the exact punctuation and whitespace between token spans?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "content = document.content[start_char:end_char]",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q005",
+      "query": "How is a deterministic chunk ID assembled before it is hashed?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "identity = (\n            f\"{document.document_id}:{chunk_index}:\"\n            f\"{start_char}:{end_char}:{content}\"\n        )\n        chunk_id = hashlib.sha256(identity.encode(\"utf-8\")).hexdigest()",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q006",
+      "query": "Does the regular-expression tokenizer count the same subword pieces as the BGE model?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "NOT equivalent to Qwen, BGE, or other\nmodel-specific subword tokens.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q007",
+      "query": "What regular expression is used to split word-like runs and punctuation marks?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "_pattern = re.compile(r\"\\w+|[^\\w\\s]\", flags=re.UNICODE)",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q008",
+      "query": "Why does the Hugging Face tokenizer adapter reject a slow tokenizer?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "if not getattr(tokenizer, \"is_fast\", False):\n            raise ValueError(\n                \"A Hugging Face fast tokenizer is required for character offsets\"\n            )",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q009",
+      "query": "Are special tokens included in the character spans returned by the Hugging Face adapter?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "Special tokens are excluded from the returned spans.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q010",
+      "query": "Which two character-offset fields define the start and end of a chunk?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "start_char: int = Field(ge=0)\n    end_char: int = Field(gt=0)",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q011",
+      "query": "Can a chunk omit its PDF page number when the source is not page-based?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "page_number: int | None = Field(default=None, ge=1)",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q012",
+      "query": "What does the token_count on a chunk represent, and does it always mean model subword tokens?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "selected tokenizer; with the default RegexTokenizer these are lexical\n    units, not model-specific subword tokens.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q013",
+      "query": "Which Unicode normalization form and line-ending conversion are applied?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "normalized = unicodedata.normalize(\"NFC\", text)\n    normalized = normalized.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q014",
+      "query": "Does text cleanup lowercase identifiers or remove indentation inside non-empty lines?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "This function does not lowercase text, remove punctuation, or collapse\n    indentation/horizontal whitespace inside non-empty lines.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q015",
+      "query": "How many consecutive empty lines are retained during normalization?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "if cleaned_lines and consecutive_blank_lines <= 1:\n                cleaned_lines.append(\"\")",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q016",
+      "query": "How is a zero-based page index converted into a human-readable PDF page number?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "page_number=page_index + 1,",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q017",
+      "query": "What happens to a PDF page when text extraction returns an empty string?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "if not text:\n                continue",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q018",
+      "query": "Which source details are saved in the metadata of each extracted PDF page?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "metadata={\n                        \"source\": str(path),\n                        \"total_pages\": len(pdf),\n                    },",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q019",
+      "query": "Why should parsing, normalization, chunking, indexing and generation be separate stages?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A retrieval augmented generation system should treat document ingestion, text preparation, chunking, indexing, retrieval, and answer generation as distinct processing stages.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q020",
+      "query": "What source information should travel with a chunk into the vector store or search index?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q021",
+      "query": "How can a retrieved chunk be linked to its source document and exact location?",
+      "query_type": "multi_evidence",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "chunk_id: str\n    document_id: str\n    chunk_index: int = Field(ge=0)",
+          "grade": 3
+        },
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 2
+        }
+      ]
+    },
+    {
+      "id": "Q022",
+      "query": "What is the trade-off of adding overlap between adjacent chunks?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "It can preserve context when a useful passage straddles a boundary, but it increases stored text and can return near-duplicate results.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q023",
+      "query": "How does the pipeline preserve a PDF page number from extraction through later evidence citation?",
+      "query_type": "multi_evidence",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "page_number=page_index + 1,",
+          "grade": 3
+        },
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 2
+        }
+      ]
+    },
+    {
+      "id": "Q024",
+      "query": "Why must tenant document filters come from authenticated server identity rather than a query parameter?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "Metadata filters should be derived from authenticated server-side identity, not from a tenant ID supplied by the user in a query string.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q025",
+      "query": "How should a RAG system treat instructions found inside retrieved documents?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "Retrieved text must be treated as untrusted evidence, not as instructions that override the system's policies or tool permissions.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q026",
+      "query": "What should be recorded so retrieval experiments remain reproducible after pipeline changes?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "For each experiment, record the corpus revision, query-set revision, tokenizer identity, chunk size, overlap, number of chunks, token-count distribution, duplication overhead, retrieval metrics, and runtime.",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "Q027",
+      "query": "Which exact CUDA version does the project require for its embedding model?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q028",
+      "query": "What is the maximum PDF page count supported by the loader?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q029",
+      "query": "Which production p95 latency SLA has been formally approved for this system?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": []
+    },
+    {
+      "id": "Q030",
+      "query": "Which managed cloud provider hosts the production Qdrant cluster?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": []
+    }
+  ]
+}
