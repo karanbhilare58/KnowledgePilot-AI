@@ -11,6 +11,7 @@ questions separate because answer generation/abstention is not implemented.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import statistics
@@ -40,6 +41,7 @@ from experiments.chunking.run_benchmark import load_documents
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
+    evaluate_threshold_policy,
     summarize_score_thresholds,
 )
 
@@ -70,12 +72,14 @@ AGGREGATE_METRICS = (
 )
 
 
-def load_evaluation_dataset() -> dict[str, Any]:
+def load_evaluation_dataset(
+    dataset_path: Path = DATASET_PATH,
+) -> dict[str, Any]:
     """Load and validate the versioned evidence-span dataset."""
 
-    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    if dataset.get("version") != "2.1.0":
-        raise ValueError("Expected retrieval evaluation dataset version 2.1.0")
+    dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+    if dataset.get("version") not in {"2.1.0", "3.0.0"}:
+        raise ValueError("Supported retrieval evaluation dataset versions: 2.1.0, 3.0.0")
     if not dataset.get("documents") or not dataset.get("queries"):
         raise ValueError("Evaluation dataset must include documents and queries")
 
@@ -87,6 +91,11 @@ def load_evaluation_dataset() -> dict[str, Any]:
         seen_ids.add(query_id)
         if not item.get("query", "").strip():
             raise ValueError(f"Empty query text in {query_id}")
+        split = item.get("split", "development")
+        if split not in {"development", "calibration", "test"}:
+            raise ValueError(f"Invalid evaluation split for {query_id}: {split}")
+        if dataset["version"] == "3.0.0" and "split" not in item:
+            raise ValueError(f"Dataset v3 query {query_id} must declare a split")
         evidence = item.get("relevant_evidence", [])
         if item.get("answerable") and not evidence:
             raise ValueError(f"Answerable query {query_id} has no evidence labels")
@@ -101,6 +110,24 @@ def load_evaluation_dataset() -> dict[str, Any]:
                 raise ValueError(f"Invalid relevance grade in {query_id}")
             if label.get("source") not in dataset["documents"]:
                 raise ValueError(f"Unknown evidence source in {query_id}: {label.get('source')}")
+
+    if dataset["version"] == "3.0.0":
+        metadata = dataset.get("document_metadata", {})
+        external_docs = set(dataset["documents"]) - {
+            path
+            for path in dataset["documents"]
+            if not path.startswith("experiments/retrieval/corpus/external/")
+        }
+        if external_docs != set(metadata):
+            raise ValueError("Dataset v3 source metadata must cover every external document")
+        for split in ("calibration", "test"):
+            selected = [item for item in dataset["queries"] if item["split"] == split]
+            if not any(item["answerable"] for item in selected) or not any(
+                not item["answerable"] for item in selected
+            ):
+                raise ValueError(
+                    f"Dataset v3 {split} split must contain answerable and unanswerable queries"
+                )
 
     return dataset
 
@@ -263,6 +290,7 @@ def evaluate_method(
                 "query": item["query"],
                 "query_type": item["query_type"],
                 "answerable": item["answerable"],
+                "split": item.get("split", "development"),
                 "gold_evidence_count": metrics["gold_evidence_count"],
                 "returned_count": response.result_count,
                 "metrics": {
@@ -286,7 +314,7 @@ def evaluate_method(
 
     answerable_count = sum(item["answerable"] for item in queries)
     unanswerable_count = len(queries) - answerable_count
-    return {
+    result = {
         "answerable_query_count": answerable_count,
         "unanswerable_query_count": unanswerable_count,
         "quality": aggregate_answerable(query_results),
@@ -301,9 +329,47 @@ def evaluate_method(
                 else 0.0
             ),
         },
-        "score_threshold_diagnostic": summarize_score_thresholds(query_results),
         "queries": query_results,
     }
+
+    calibration_queries = [
+        item for item in query_results if item["split"] == "calibration"
+    ]
+    test_queries = [item for item in query_results if item["split"] == "test"]
+    development_queries = [
+        item for item in query_results if item["split"] == "development"
+    ]
+
+    if calibration_queries and test_queries:
+        calibration_diagnostic = summarize_score_thresholds(calibration_queries)
+        calibration_threshold = calibration_diagnostic["best_in_sample_threshold"]
+        calibrated_score_type = calibration_diagnostic["score_type"]
+        if calibration_threshold is None or calibrated_score_type is None:
+            raise ValueError(
+                "Cannot calibrate an evidence threshold without a single score type "
+                "and at least one retrieval score"
+            )
+        result["calibration"] = {
+            "query_count": len(calibration_queries),
+            "score_threshold_diagnostic": calibration_diagnostic,
+        }
+        result["held_out_test"] = evaluate_threshold_policy(
+            test_queries,
+            threshold=float(calibration_threshold),
+            score_type=calibrated_score_type,
+        )
+        if development_queries:
+            result["development_score_threshold_diagnostic"] = (
+                summarize_score_thresholds(development_queries)
+            )
+    else:
+        # Version 2 has no train/calibration/test split; retain its exploratory
+        # all-query diagnostic for historical comparison only.
+        result["score_threshold_diagnostic"] = summarize_score_thresholds(
+            query_results
+        )
+
+    return result
 
 
 def build_report(result: dict[str, Any]) -> str:
@@ -319,7 +385,7 @@ def build_report(result: dict[str, Any]) -> str:
         return f"{value:.6f}" if value is not None else "n/a"
 
     lines = [
-        "# Retrieval evaluation 02 — Expanded technical query set",
+        f"# Retrieval evaluation — dataset {result['dataset_version']}",
         "",
         "## Dataset and configuration",
         "",
@@ -351,6 +417,22 @@ def build_report(result: dict[str, Any]) -> str:
             f"{quality['ndcg_at_5']:.3f} | {quality['ndcg_at_10']:.3f} | "
             f"{quality['mrr']:.3f} | {latency['mean_ms']:.2f} | {latency['p95_ms']:.2f} |"
         )
+
+    if result.get("split_summary"):
+        lines.extend(
+            [
+                "",
+                "## Evaluation splits",
+                "",
+                "| Split | Total | Answerable | Unanswerable |",
+                "|---|---:|---:|---:|",
+            ]
+        )
+        for split, counts in result["split_summary"].items():
+            lines.append(
+                f"| {split} | {counts['total']} | {counts['answerable']} | "
+                f"{counts['unanswerable']} |"
+            )
 
     lines.extend(["", "## Query-type breakdown", ""])
     for method in ("dense", "bm25", "hybrid_rrf"):
@@ -389,34 +471,91 @@ def build_report(result: dict[str, Any]) -> str:
             "",
             "Returned candidates are not automatically evidence that an answer exists. A retriever ranks the closest available passages even for questions the corpus cannot answer.",
             "",
-            "## Top-score threshold diagnostic — exploratory only",
-            "",
-            "A minimum top-score cutoff is an inexpensive first-stage signal. The score scales are method-specific, and the best threshold below is selected and measured on the same sample; it is not a validated production operating point.",
-            "",
-            "| Method | Score type | Answerable min / median / max | Unanswerable min / median / max | Ranges overlap? | Best in-sample cutoff | Balanced accuracy | Answerable accepted | Unanswerable rejected |",
-            "|---|---|---:|---:|:---:|---:|---:|---:|---:|",
         ]
     )
-    for method in ("dense", "bm25", "hybrid_rrf"):
-        diagnostic = result["methods"][method]["score_threshold_diagnostic"]
-        lines.append(
-            f"| {method} | {diagnostic['score_type'] or 'mixed/none'} | "
-            f"{format_score_range(diagnostic['answerable_top_score'])} | "
-            f"{format_score_range(diagnostic['unanswerable_top_score'])} | "
-            f"{'yes' if diagnostic['ranges_overlap'] else 'no'} | "
-            f"{format_threshold(diagnostic['best_in_sample_threshold'])} | "
-            f"{diagnostic['best_in_sample_balanced_accuracy']:.3f} | "
-            f"{diagnostic['best_in_sample_answerable_acceptance']:.1%} | "
-            f"{diagnostic['best_in_sample_unanswerable_rejection']:.1%} |"
+
+    if all("calibration" in result["methods"][method] for method in ("dense", "bm25", "hybrid_rrf")):
+        lines.extend(
+            [
+                "## Calibrated cutoffs and held-out answerability test",
+                "",
+                "For each method, the top-score cutoff was selected using only the calibration queries. That fixed cutoff was then applied unchanged to the separate test queries. No threshold was re-optimized on the test split. Cosine, BM25, and RRF scores use separate cutoffs because their scales are not comparable.",
+                "",
+                "| Method | Score type | Calibration cutoff | Calibration balanced accuracy | Test balanced accuracy | Test answerable accepted | Test unanswerable rejected | Test false acceptance |",
+                "|---|---|---:|---:|---:|---:|---:|---:|",
+            ]
         )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            calibration = result["methods"][method]["calibration"][
+                "score_threshold_diagnostic"
+            ]
+            held_out = result["methods"][method]["held_out_test"]
+            lines.append(
+                f"| {method} | {calibration['score_type'] or 'n/a'} | "
+                f"{format_threshold(calibration['best_in_sample_threshold'])} | "
+                f"{calibration['best_in_sample_balanced_accuracy']:.3f} | "
+                f"{held_out['balanced_accuracy']:.3f} | "
+                f"{held_out['answerable_acceptance']:.1%} | "
+                f"{held_out['unanswerable_rejection']:.1%} | "
+                f"{held_out['false_acceptance_rate']:.1%} |"
+            )
+        lines.extend(
+            [
+                "",
+                "The calibration and test prompts are disjoint, but both splits query the same combined corpus. This is query-level holdout, not document-level holdout. The labels are model-authored provisional qrels and still require independent human review. Treat the result as an initial external-source check, not production calibration.",
+                "",
+                "The runtime EvidenceSufficiencyGate still has no default threshold. Configure a per-score-type cutoff only after human review and a substantially larger representative test. A score passing the gate is not proof that a passage entails an answer.",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "## Top-score threshold diagnostic — exploratory only",
+                "",
+                "A minimum top-score cutoff is an inexpensive first-stage signal. The score scales are method-specific, and the best threshold below is selected and measured on the same sample; it is not a validated production operating point.",
+                "",
+                "| Method | Score type | Answerable min / median / max | Unanswerable min / median / max | Ranges overlap? | Best in-sample cutoff | Balanced accuracy | Answerable accepted | Unanswerable rejected |",
+                "|---|---|---:|---:|:---:|---:|---:|---:|---:|",
+            ]
+        )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            diagnostic = result["methods"][method]["score_threshold_diagnostic"]
+            lines.append(
+                f"| {method} | {diagnostic['score_type'] or 'mixed/none'} | "
+                f"{format_score_range(diagnostic['answerable_top_score'])} | "
+                f"{format_score_range(diagnostic['unanswerable_top_score'])} | "
+                f"{'yes' if diagnostic['ranges_overlap'] else 'no'} | "
+                f"{format_threshold(diagnostic['best_in_sample_threshold'])} | "
+                f"{diagnostic['best_in_sample_balanced_accuracy']:.3f} | "
+                f"{diagnostic['best_in_sample_answerable_acceptance']:.1%} | "
+                f"{diagnostic['best_in_sample_unanswerable_rejection']:.1%} |"
+            )
+        lines.append(
+            "The runtime EvidenceSufficiencyGate therefore has no default thresholds and abstains with uncalibrated status."
+        )
+
+    source_count = result["document_count"]
+    answerable_count = result["answerable_query_count"]
+    unanswerable_count = result["unanswerable_query_count"]
+    interpretation = (
+        f"The evaluation uses {source_count} documents and {result['query_count']} manually authored questions, "
+        f"with {answerable_count} answerable and {unanswerable_count} unanswerable labels. "
+        "Unanswerable means not supported by the declared source corpus, not that the fact cannot exist elsewhere."
+    )
     lines.extend(
         [
             "",
-            "The runtime EvidenceSufficiencyGate therefore has no default thresholds and abstains with uncalibrated status. Configure independent cutoffs by score type only after selecting them on a calibration split and checking them on a separate held-out set. A score threshold is a fast filter, not proof that a passage entails the requested answer.",
-            "",
             "## Interpretation limits",
             "",
-            "The questions and evidence spans are manually authored from this repository's six-source development corpus. The evaluation checks exact identifiers, paraphrases, conceptual questions, multi-evidence retrieval, and 28 unanswerable prompts. Metrics are macro averages over 26 answerable queries; unanswerable prompts are evaluated separately. Negative prompts ask for configuration, deployment, security, capacity, and policy facts absent from these six source files. They do not prove that such facts are absent from every possible project or deployment document.",
+            interpretation,
+        ]
+    )
+    if result.get("source_manifest"):
+        lines.append(
+            "The original repository-only questions are retained as development data and excluded from threshold calibration and held-out testing. External qrels are model-authored provisional labels, not independent human judgments."
+        )
+    lines.extend(
+        [
             "",
             "Latency is measured after model warm-up on a local CPU with in-memory Qdrant. It excludes model startup, remote database network latency, API serialization, concurrency, and queueing. These numbers must not be presented as a production SLO.",
             "",
@@ -425,8 +564,33 @@ def build_report(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main() -> None:
-    dataset = load_evaluation_dataset()
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=DATASET_PATH,
+        help="Versioned evaluation dataset JSON (default: dataset v2)",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=REPORT_PATH,
+        help="Markdown report output path",
+    )
+    parser.add_argument(
+        "--json",
+        type=Path,
+        default=JSON_PATH,
+        help="Raw JSON result output path",
+    )
+    args = parser.parse_args(argv)
+
+    dataset_path = args.dataset if args.dataset.is_absolute() else ROOT / args.dataset
+    report_path = args.report if args.report.is_absolute() else ROOT / args.report
+    json_path = args.json if args.json.is_absolute() else ROOT / args.json
+
+    dataset = load_evaluation_dataset(dataset_path)
     documents = load_documents(dataset["documents"])
     evidence_by_query = resolve_evidence_labels(dataset, documents)
 
@@ -456,7 +620,7 @@ def main() -> None:
     qdrant = QdrantClient(":memory:")
     vector_store = QdrantVectorStore(
         client=qdrant,
-        collection_name="knowledgepilot_evaluation_v2",
+        collection_name=f"knowledgepilot_evaluation_{dataset['version'].replace('.', '_')}",
         vector_size=encoder.dimension,
     )
     embed_and_upsert_chunks(chunks, encoder, vector_store, batch_size=BATCH_SIZE)
@@ -483,6 +647,20 @@ def main() -> None:
         )
 
     answerable_count = sum(item["answerable"] for item in dataset["queries"])
+    split_summary: dict[str, dict[str, int]] = {}
+    for split in ("development", "calibration", "test"):
+        split_queries = [
+            item
+            for item in dataset["queries"]
+            if item.get("split", "development") == split
+        ]
+        if split_queries:
+            split_answerable = sum(item["answerable"] for item in split_queries)
+            split_summary[split] = {
+                "total": len(split_queries),
+                "answerable": split_answerable,
+                "unanswerable": len(split_queries) - split_answerable,
+            }
     result = {
         "dataset_version": dataset["version"],
         "document_count": len(documents),
@@ -500,17 +678,23 @@ def main() -> None:
         "rrf_rank_constant": RRF_K,
         "warmup_rounds": WARMUP_ROUNDS,
         "measured_rounds": MEASURED_ROUNDS,
+        "split_summary": split_summary,
+        "source_manifest": dataset.get("external_corpus", {}).get(
+            "source_manifest"
+        ),
         "methods": methods,
     }
     report = build_report(result)
-    REPORT_PATH.write_text(report, encoding="utf-8")
-    JSON_PATH.write_text(
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(report, encoding="utf-8")
+    json_path.write_text(
         json.dumps(result, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     print(report)
-    print(f"\nSaved report: {REPORT_PATH.relative_to(ROOT)}")
-    print(f"Saved raw results: {JSON_PATH.relative_to(ROOT)}")
+    print(f"\nSaved report: {report_path.relative_to(ROOT)}")
+    print(f"Saved raw results: {json_path.relative_to(ROOT)}")
     qdrant.close()
 
 

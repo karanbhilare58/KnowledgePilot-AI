@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from backend.ingestion.chunking.schema import Chunk
 from experiments.chunking.run_benchmark import load_documents
 from experiments.retrieval.evaluation_metrics import GoldEvidenceSpan
@@ -6,6 +8,9 @@ from experiments.retrieval.run_retrieval_evaluation import (
     resolve_evidence_labels,
     validate_chunk_label_separation,
 )
+
+ROOT = Path(__file__).resolve().parents[3]
+DATASET_V3_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v3.json"
 
 
 def make_chunk(chunk_id: str, source: str) -> Chunk:
@@ -87,6 +92,56 @@ def test_unanswerable_queries_explain_their_corpus_scope():
     assert "not necessarily that the fact does not exist elsewhere" in dataset[
         "unanswerable_scope"
     ]
+
+
+def test_external_dataset_v3_has_disjoint_calibration_and_test_query_splits():
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+
+    assert dataset["version"] == "3.0.0"
+    assert len(dataset["documents"]) == 10
+    assert len(dataset["queries"]) == 86
+    assert len(dataset["document_metadata"]) == 4
+
+    by_split = {
+        split: [item for item in dataset["queries"] if item["split"] == split]
+        for split in ("development", "calibration", "test")
+    }
+    assert (len(by_split["development"]), len(by_split["calibration"]), len(by_split["test"])) == (54, 16, 16)
+    for split in ("calibration", "test"):
+        assert sum(item["answerable"] for item in by_split[split]) == 8
+        assert sum(not item["answerable"] for item in by_split[split]) == 8
+
+    calibration_ids = {item["id"] for item in by_split["calibration"]}
+    test_ids = {item["id"] for item in by_split["test"]}
+    assert calibration_ids.isdisjoint(test_ids)
+    assert dataset["external_corpus"]["provisional_qrel_status"] == (
+        "model_authored_requires_human_review"
+    )
+
+
+def test_external_dataset_v3_evidence_spans_resolve_exactly():
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    documents = load_documents(dataset["documents"])
+
+    labels = resolve_evidence_labels(dataset, documents)
+
+    assert len(labels) == 86
+    assert sum(len(spans) for spans in labels.values()) == 44
+    external_queries = [
+        item for item in dataset["queries"] if item["id"].startswith("Q0") and int(item["id"][1:]) >= 55
+    ]
+    assert len(external_queries) == 32
+    assert all(item["relevant_evidence"] for item in external_queries if item["answerable"])
+    assert all(not item["relevant_evidence"] for item in external_queries if not item["answerable"])
+
+
+def test_external_source_metadata_records_pinned_revisions_and_licenses():
+    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+
+    for metadata in dataset["document_metadata"].values():
+        assert len(metadata["commit"]) == 40
+        assert metadata["url"].startswith("https://github.com/")
+        assert metadata["license"] in {"MIT", "Apache-2.0", "CC BY 4.0"}
 
 
 def test_multievidence_labels_must_not_collapse_into_the_same_chunk():

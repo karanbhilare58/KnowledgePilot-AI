@@ -4,6 +4,7 @@ from backend.retrieval.schema import RetrievalHit
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
+    evaluate_threshold_policy,
     summarize_score_thresholds,
 )
 
@@ -158,4 +159,45 @@ def test_score_threshold_diagnostic_rejects_non_finite_scores():
     with pytest.raises(ValueError, match="finite"):
         summarize_score_thresholds(
             [{"answerable": True, "top_results": [{"score": float("inf"), "score_type": "cosine"}]}]
+        )
+
+
+def test_held_out_threshold_evaluation_applies_cutoff_without_re_tuning():
+    result = evaluate_threshold_policy(
+        [
+            {"answerable": True, "top_results": [{"score": 0.8, "score_type": "cosine"}]},
+            {"answerable": True, "top_results": [{"score": 0.4, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": [{"score": 0.5, "score_type": "cosine"}]},
+            {"answerable": False, "top_results": []},
+        ],
+        threshold=0.6,
+        score_type="cosine",
+    )
+
+    assert result["threshold_from_calibration"] == 0.6
+    assert result["answerable_acceptance"] == 0.5
+    assert result["unanswerable_rejection"] == 1.0
+    assert result["false_abstention_rate"] == 0.5
+    assert result["false_acceptance_rate"] == 0.0
+    assert result["balanced_accuracy"] == 0.75
+    assert result["no_candidate_count"] == 1
+
+
+def test_held_out_threshold_evaluation_rejects_a_different_score_type():
+    with pytest.raises(ValueError, match="calibrated score type"):
+        evaluate_threshold_policy(
+            [
+                {"answerable": True, "top_results": [{"score": 0.1, "score_type": "rrf"}]}
+            ],
+            threshold=0.03,
+            score_type="cosine",
+        )
+
+
+def test_held_out_threshold_evaluation_rejects_non_finite_values():
+    with pytest.raises(ValueError, match="finite"):
+        evaluate_threshold_policy(
+            [{"answerable": True, "top_results": [{"score": float("nan"), "score_type": "cosine"}]}],
+            threshold=0.5,
+            score_type="cosine",
         )

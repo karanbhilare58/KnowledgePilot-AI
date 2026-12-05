@@ -232,3 +232,73 @@ def summarize_score_thresholds(query_results: Sequence[dict[str, Any]]) -> dict[
         "best_in_sample_answerable_acceptance": best[1] if best else 0.0,
         "best_in_sample_unanswerable_rejection": best[2] if best else 0.0,
     }
+
+
+def evaluate_threshold_policy(
+    query_results: Sequence[dict[str, Any]],
+    *,
+    threshold: float,
+    score_type: str,
+) -> dict[str, Any]:
+    """Evaluate a pre-selected score cutoff without re-tuning it on these rows.
+
+    This function is intended for an untouched evaluation split. Empty result
+    lists fail closed (the system abstains). All returned hits must use the
+    same score type as the calibration policy; raw scores from different
+    retrieval stages are not comparable.
+    """
+
+    if not math.isfinite(threshold):
+        raise ValueError("Threshold must be a finite number")
+    if score_type not in {"cosine", "bm25", "rrf", "reranker"}:
+        raise ValueError(f"Unsupported score type: {score_type}")
+
+    answerable_count = sum(bool(item["answerable"]) for item in query_results)
+    unanswerable_count = len(query_results) - answerable_count
+    answerable_accepted = 0
+    unanswerable_rejected = 0
+    no_candidate_count = 0
+
+    for item in query_results:
+        top_results = item.get("top_results", [])
+        if not top_results:
+            no_candidate_count += 1
+            accepted = False
+        else:
+            result_score_types = {str(hit["score_type"]) for hit in top_results}
+            if result_score_types != {score_type}:
+                raise ValueError(
+                    "Held-out results must contain only the calibrated score type"
+                )
+            top_score = float(top_results[0]["score"])
+            if not math.isfinite(top_score):
+                raise ValueError("Held-out top retrieval scores must be finite")
+            accepted = top_score >= threshold
+
+        if item["answerable"] and accepted:
+            answerable_accepted += 1
+        elif not item["answerable"] and not accepted:
+            unanswerable_rejected += 1
+
+    answerable_acceptance = (
+        answerable_accepted / answerable_count if answerable_count else 0.0
+    )
+    unanswerable_rejection = (
+        unanswerable_rejected / unanswerable_count if unanswerable_count else 0.0
+    )
+
+    return {
+        "score_type": score_type,
+        "threshold_from_calibration": threshold,
+        "query_count": len(query_results),
+        "answerable_count": answerable_count,
+        "unanswerable_count": unanswerable_count,
+        "no_candidate_count": no_candidate_count,
+        "answerable_accepted": answerable_accepted,
+        "unanswerable_rejected": unanswerable_rejected,
+        "answerable_acceptance": answerable_acceptance,
+        "unanswerable_rejection": unanswerable_rejection,
+        "false_abstention_rate": 1.0 - answerable_acceptance,
+        "false_acceptance_rate": 1.0 - unanswerable_rejection,
+        "balanced_accuracy": (answerable_acceptance + unanswerable_rejection) / 2.0,
+    }

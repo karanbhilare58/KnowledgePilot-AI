@@ -613,3 +613,92 @@ Latest verification: 100 unit tests passed; Ruff passed. The 54-query benchmark 
 3. **Calibration needs separate data:** do not select a threshold and report its performance on the same examples as if it generalizes.
 4. **False acceptance and false rejection are different costs:** a conservative threshold may block some answerable questions; a permissive threshold may allow unsupported answers. Pick the trade-off using product risk and held-out data.
 5. **A score gate is not entailment:** answer generation still needs claim-to-evidence verification, especially for multi-evidence questions.
+
+## Task 10 — Independent technical corpus and held-out abstention evaluation
+
+### Objective
+
+The v2.1 dataset was built only from KnowledgePilot's own implementation files. That was a useful regression set, but it did not test whether retrieval worked on unfamiliar technical documentation. This task adds independent official documentation, pins the exact source revisions, and separates threshold selection from held-out threshold evaluation.
+
+### External source corpus
+
+Four external documents were added under `experiments/retrieval/corpus/external/`:
+
+| Source | Topic | License |
+|---|---|---|
+| FastAPI dependency tutorial | Dependency injection, `Depends`, reusable `Annotated` dependencies, OpenAPI integration | MIT |
+| Sentence Transformers usage guide | Bi-encoder embeddings, cross-encoder reranking, query/document prompts | Apache-2.0 |
+| Kubernetes ConfigMaps documentation | Configuration objects, key-value data, size limit, environment variables, immutability | CC BY 4.0 |
+| Qdrant project README | Vector types, payload filtering, hybrid search, RRF/DBSF, REST/gRPC | Apache-2.0 |
+
+These files are pinned to the upstream Git commit hashes recorded in `experiments/retrieval/corpus/SOURCES.md`. Their license texts are retained under `experiments/retrieval/corpus/licenses/`. The source files themselves retain their upstream text and format; the evaluation applies KnowledgePilot's existing text normalization and BGE-token-aware chunker in memory.
+
+The external questions cover documented behavior and deliberately request operational facts that the selected pages do not specify. An unanswerable label means only that the answer is unsupported by this declared 10-document evaluation corpus; it does not imply that the fact cannot be present in some other version or deployment document.
+
+### Dataset v3 and split policy
+
+`experiments/retrieval/evaluation_dataset_v3.json` contains 86 queries over 10 source documents and produces 51 BGE-tokenized chunks with the current 400/60 chunk configuration:
+
+| Split | Questions | Answerable | Unanswerable | Purpose |
+|---|---:|---:|---:|---|
+| Development | 54 | 26 | 28 | Original repository-derived regression set; not used for threshold selection |
+| Calibration | 16 | 8 | 8 | Select one cutoff per score type |
+| Test | 16 | 8 | 8 | Apply the selected cutoff unchanged |
+
+There are 44 exact evidence spans across 42 answerable queries. Every evidence string must be present in the normalized source and fully contained in a generated chunk. Dataset tests also verify unique question IDs, source metadata, the split sizes, and disjoint calibration/test question IDs.
+
+The split is **query-level, not document-level**: calibration and test questions are disjoint, but both sets retrieve from the same 10-document corpus. A future stronger test should hold out entire source documents or product families, not just prompts.
+
+### Provisional qrels and human review
+
+The 32 external prompts and their provisional labels are also exported to `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`. Those initial judgments are model-authored from the source files; they are not independent human relevance judgments. A reviewer should check whether each question is answerable from its cited source, whether the selected evidence really supports it, and whether its grade is appropriate. The blank reviewer fields are intentionally left unfilled. Do not describe these qrels as human-reviewed until a reviewer has completed that worksheet.
+
+### Calibration and held-out results
+
+Run the v3 experiment with:
+
+```bash
+.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation \
+  --dataset experiments/retrieval/evaluation_dataset_v3.json \
+  --report experiments/retrieval/evaluation_v3_results.md \
+  --json experiments/retrieval/evaluation_v3_results.json
+```
+
+The retrieval relevance metrics below are macro-averaged over all 42 answerable queries, including development, calibration, and test prompts. They are useful for comparing methods on this mixed dataset, but the threshold table below is the separate held-out answerability check.
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.929 | 0.976 | 0.762 | 0.698 | 16.44 ms | 18.04 ms |
+| BM25 | 0.857 | 0.869 | 0.745 | 0.712 | 0.15 ms | 0.19 ms |
+| Hybrid RRF | 0.881 | 0.952 | 0.761 | 0.707 | 16.55 ms | 17.53 ms |
+
+Thresholds were selected from the 16 calibration prompts only and applied unchanged to the 16 held-out test prompts:
+
+| Method | Score type | Calibration cutoff | Calibration balanced accuracy | Test balanced accuracy | Test answerable accepted | Test unanswerable rejected |
+|---|---|---:|---:|---:|---:|---:|
+| Dense | cosine | 0.800920 | 0.812 | 0.750 | 50.0% | 100.0% |
+| BM25 | bm25 | 17.010754 | 0.812 | 0.750 | 50.0% | 100.0% |
+| Hybrid RRF | rrf | 0.032270 | 0.688 | 0.688 | 75.0% | 62.5% |
+
+Dense/BM25 cutoffs rejected all eight unsupported test prompts but also rejected four of the eight answerable prompts. Hybrid accepted six of eight answerable prompts but incorrectly passed three unsupported prompts. With only eight positives and eight negatives in the test split, these proportions are highly uncertain and must not be treated as stable production error rates.
+
+The runtime `EvidenceSufficiencyGate` remains unconfigured by default. These results demonstrate the false-acceptance versus false-abstention trade-off; they do not yet justify a production cutoff. Human-reviewed qrels, a larger calibration set, a larger untouched test set, and preferably a document-level holdout are still required.
+
+### Implementation and validation
+
+- `experiments/retrieval/corpus/external/`: four pinned official upstream source documents.
+- `experiments/retrieval/corpus/licenses/`: the corresponding MIT, Apache-2.0, and CC BY 4.0 license texts.
+- `experiments/retrieval/corpus/SOURCES.md`: source URLs, commit hashes, attribution, and corpus/split notes.
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`: blank human-review fields for the 32 external queries.
+- `experiments/retrieval/evaluation_dataset_v3.json`: 86-query dataset with development/calibration/test split labels and exact gold evidence spans.
+- `experiments/retrieval/evaluation_metrics.py`: `evaluate_threshold_policy` applies a pre-selected cutoff without re-optimizing on held-out rows; empty retrieval results fail closed.
+- `experiments/retrieval/run_retrieval_evaluation.py`: accepts `--dataset`, `--report`, and `--json` arguments; it selects cutoffs on calibration prompts and reports held-out test performance separately.
+- `experiments/retrieval/evaluation_v3_results.md` and `evaluation_v3_results.json`: summary report and per-query scores.
+
+### What to learn from this task
+
+1. **External documents matter:** a system can perform well on code written by its own developers and still struggle with unfamiliar manuals or API documentation.
+2. **Calibration and test are different jobs:** choose the threshold on calibration data, freeze it, and measure on test data exactly once.
+3. **Query holdout is not document holdout:** unseen questions from familiar sources are a weaker test than unseen documents.
+4. **Human labels are separate from model labels:** an exact text match proves the span exists; it does not prove the span is the best evidence or that the question's answerability label is correct.
+5. **False acceptance and false abstention must both be measured:** blocking unsupported answers is not useful if the system also blocks too many answerable requests.
