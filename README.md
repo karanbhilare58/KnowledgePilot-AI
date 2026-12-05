@@ -17,7 +17,7 @@ KnowledgePilot AI is a technical knowledge assistant built around a retrieval-au
 
 Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and the tokenizer-aware chunker emits provenance-aware `Chunk` records. A BGE embedding adapter and Qdrant vector-store adapter now provide the first dense indexing and search path.
 
-The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, Qdrant indexing, citation-ready dense retrieval, an in-process BM25 lexical index, and Reciprocal Rank Fusion (RRF) hybrid retrieval are implemented. Cross-encoder reranking, answer generation, persistent lexical indexing, and production authorization are not yet implemented.
+The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, Qdrant indexing, citation-ready dense retrieval, an in-process BM25 lexical index, Reciprocal Rank Fusion (RRF) hybrid retrieval, and optional FlashRank/BGE cross-encoder reranking stages are implemented. Answer generation, persistent lexical indexing, and production authorization are not yet implemented.
 
 ## Repository structure
 
@@ -99,6 +99,7 @@ Run the dense retrieval experiment with Qdrant's in-memory mode:
 ```bash
 python -m experiments.embedding.run_dense_retrieval
 python -m experiments.retrieval.run_hybrid_benchmark
+python -m experiments.retrieval.run_reranking_benchmark
 ```
 
 To use a local Qdrant server instead:
@@ -135,6 +136,71 @@ python -m experiments.retrieval.run_hybrid_benchmark
 
 This experiment uses the same six source documents, 15 BGE-tokenized chunks, and nine labeled questions for Dense-only, BM25-only, and Hybrid-RRF. The latest local run is recorded in `experiments/retrieval/hybrid_results.md` and `hybrid_results.json`. It produced Hit@5 of 0.556 for all three methods; MRR@5 was 0.233 for dense, 0.417 for BM25, and 0.343 for hybrid. On this tiny corpus, hybrid improves ranking over dense but does not beat BM25. Treat the figures as an integration comparison, not a production benchmark.
 
+## Cross-encoder reranking
+
+Reranking is an optional second-stage step after candidate retrieval. `RerankingRetriever` accepts any retriever that follows the shared request/response contract (for example, `HybridRetriever`), requests a bounded candidate pool, scores each `(query, passage)` pair through a cross-encoder, and returns the highest-scoring passages. Two interchangeable scorer adapters are available: `FlashRankReranker` for lightweight ONNX CPU models, and `BGEReranker` for `BAAI/bge-reranker-base` using the existing PyTorch/Transformers stack. FlashRank's `ms-marco-MiniLM-L-12-v2` is a larger and more precise baseline than its smaller `ms-marco-TinyBERT-L-2-v2` model; BGE is a substantially larger cross-encoder.
+
+```python
+from backend.retrieval import (
+    FlashRankReranker,
+    RerankingRetriever,
+    RetrievalRequest,
+)
+
+# `hybrid` is the configured HybridRetriever from the earlier example.
+cross_encoder = FlashRankReranker(
+    model_name="ms-marco-MiniLM-L-12-v2",
+    max_length=512,
+)
+reranked_retriever = RerankingRetriever(
+    base_retriever=hybrid,
+    reranker=cross_encoder,
+    candidate_k=20,
+)
+request = RetrievalRequest(
+    query="How does the service refresh an expired access token?",
+    top_k=5,
+    document_ids=authorized_document_ids,
+)
+response = reranked_retriever.retrieve(request)
+```
+
+Install the pinned CPU-friendly dependency with `pip install -r requirements.txt`. FlashRank/ONNX Runtime loads its model when `FlashRankReranker` is constructed; the first use downloads the model into its cache. `max_length` is the combined query/passage input length, not a guarantee that every passage is fully read. Choose it based on real tokenized query/passage sizes: a value that is too large increases inference time, while a value that is too small can truncate relevant passage content.
+
+The reranker replaces `RetrievalHit.score` with its own model score and sets `score_type="reranker"`; that score is not a probability and must not be compared directly with cosine, BM25, or RRF scores. `retrieval_score` preserves the pre-reranking value for debugging. Reranking increases latency because every candidate is scored against the query, so keep the candidate pool bounded.
+
+For the BGE cross-encoder, use the same `RerankingRetriever` with the BGE scorer:
+
+```python
+from backend.retrieval import BGEReranker, RerankingRetriever
+
+cross_encoder = BGEReranker(
+    model_name="BAAI/bge-reranker-base",
+    device="cpu",
+    batch_size=8,
+    max_length=512,
+)
+reranked_retriever = RerankingRetriever(hybrid, cross_encoder, candidate_k=20)
+```
+
+The BGE adapter loads `AutoTokenizer` and `AutoModelForSequenceClassification`, batches query/passage pairs, and returns raw relevance logits. It does not require the separate `FlagEmbedding` package; it uses the Transformers and PyTorch dependencies already installed for the embedding stack.
+
+Run the before/after experiment:
+
+```bash
+python -m experiments.retrieval.run_reranking_benchmark
+# Optional smaller CPU reranker:
+RERANKER_MODEL_NAME=ms-marco-TinyBERT-L-2-v2 \
+  python -m experiments.retrieval.run_reranking_benchmark
+# BGE cross-encoder alternative:
+RERANKER_BACKEND=bge RERANKER_DEVICE=cpu BGE_RERANKER_BATCH_SIZE=8 \
+  python -m experiments.retrieval.run_reranking_benchmark
+```
+
+Set `RERANKER_MODEL_NAME` to select a FlashRank model. Set `RERANKER_BACKEND=bge` to use `BGEReranker`; `RERANKER_MODEL_NAME` then defaults to `BAAI/bge-reranker-base`. Each run saves a backend/model-specific Markdown and JSON report under `experiments/retrieval/`.
+
+On the current six-document, nine-query smoke set, no reranker improved every metric. Hybrid RRF had MRR@5 0.343 and Hit@5 0.556. MiniLM-L-12 produced MRR@5 0.269 and Hit@5 0.556 at about 1,876 ms mean query latency. TinyBERT-L-2 produced MRR@5 0.241 and Hit@5 0.444 at about 82 ms. BGE reranker-base improved Hit@1 to 0.333 and MRR@5 to 0.389, but reduced Hit@5 to 0.444 and took about 8,701 ms mean query latency. These tiny-sample results mean reranking stays optional and is not selected as the default production path. Expand the technical evaluation set before adopting a reranker. The per-model reports are under `experiments/retrieval/` and use the `reranking_results_{backend}_{model}.md` naming pattern.
+
 ## Dense retrieval service
 
 `backend/retrieval/` provides a dense retrieval service that connects the query encoder to Qdrant and converts raw vector results into validated, citation-ready `RetrievalHit` records. It returns evidence only; LLM answer generation is deliberately a separate stage.
@@ -168,9 +234,9 @@ The service supports document-ID and file-type filters, top-k limits, and an opt
 
 The next retrieval improvements are intentionally separate experiments:
 
-1. **Cross-encoder reranking:** re-score a bounded hybrid candidate set with FlashRank or a BGE reranker.
-2. **Expanded evaluation:** compare dense, BM25, hybrid, and hybrid-plus-reranker on a larger held-out set using Recall/Hit@K, MRR, nDCG, and latency.
-3. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
+1. **Expanded evaluation:** compare dense, BM25, hybrid, and hybrid-plus-reranker on a larger held-out set using Recall/Hit@K, MRR, nDCG, and latency.
+2. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
+3. **Reranker suitability:** test BGE reranker or a technical-domain fine-tuned cross-encoder only after increasing evaluation coverage; do not assume the generic MS MARCO rerankers generalize to engineering documentation.
 
 Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.
 

@@ -70,7 +70,19 @@ class RetrievalHit(BaseModel):
     page_number: int | None = Field(default=None, ge=1)
     chunk_index: int = Field(ge=0)
     score: float
-    score_type: Literal["cosine", "bm25", "rrf"] = "cosine"
+    score_type: Literal["cosine", "bm25", "rrf", "reranker"] = "cosine"
+    retrieval_score: float | None = Field(
+        default=None,
+        description=(
+            "Score assigned by the retrieval/fusion stage before reranking. "
+            "Preserved when score contains the cross-encoder relevance score."
+        ),
+    )
+    retrieval_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description="Original rank from the retrieval/fusion stage before reranking.",
+    )
     citation: str
     start_char: int = Field(ge=0)
     end_char: int = Field(gt=0)

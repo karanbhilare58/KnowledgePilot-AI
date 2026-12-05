@@ -333,4 +333,57 @@ Unit tests cover BM25 term ranking, case-insensitive technical identifiers, no-o
 
 ### Next retrieval experiment
 
-Add a cross-encoder reranker after RRF and compare pre-rerank vs. post-rerank MRR/nDCG and latency. Keep the candidate pool bounded. Before choosing production defaults, expand the labeled corpus well beyond six documents and nine questions and add unanswerable, multi-hop, and exact-identifier cases.
+Expand the labeled corpus well beyond six documents and nine questions. Include paraphrases, exact technical identifiers, multi-document questions, unanswerable questions, and human relevance judgments. Then compare dense, BM25, hybrid, and reranked retrieval using the same labels, and evaluate persistent lexical indexing before production deployment.
+
+## Task 06 — Cross-encoder reranking
+
+### Objective
+
+Add a second-stage relevance model after candidate retrieval. Dense search and BM25 are efficient first-stage methods: they search a large collection and return a short candidate list. RRF combines the independent rankings, but it still only uses rank positions. A cross-encoder can then inspect the query and each candidate passage together and produce a more direct query-passage relevance score.
+
+### Why it is a separate stage
+
+An embedding retriever encodes the query and passage separately. Their vectors can be compared quickly against a large index. A cross-encoder instead receives the pair `(query, passage)` together and attends across both texts. This gives it richer pair-specific relevance information, but it must execute once per candidate, so using it across the entire corpus would be expensive. The intended pattern is retrieve many candidates cheaply, then rerank a bounded shortlist.
+
+### Implementation
+
+- `backend/retrieval/reranker.py` provides `FlashRankReranker`, a lazy adapter around FlashRank's CPU/ONNX cross-encoder interface.
+- `backend/retrieval/bge_reranker.py` provides `BGEReranker`, a batched Hugging Face adapter around `AutoModelForSequenceClassification` for `BAAI/bge-reranker-base`.
+- `backend/retrieval/reranking.py` provides `RerankingRetriever`, which wraps any retriever implementing the shared request/response contract.
+- The default model is `ms-marco-MiniLM-L-12-v2`; `ms-marco-TinyBERT-L-2-v2` is a smaller alternative.
+- `RERANKER_BACKEND=bge` selects the BGE adapter. It uses the existing PyTorch/Transformers stack and defaults to CPU with batches of eight query-passage pairs.
+- The default candidate pool is 20. The reranker receives the original query and the text of every candidate, scores them, sorts by score, and returns the final requested `top_k`.
+- The model is loaded when `FlashRankReranker` is constructed, not for every query. FlashRank's Python package is pinned in `requirements.txt` as `flashrank==0.2.10`.
+- `max_length=512` is the combined query/passage token limit passed to the reranker. If a passage exceeds the model input length, the backend may truncate it. A much larger value can increase latency; choose a limit based on the actual reranker tokenizer and representative passages.
+
+### Score contract
+
+The reranker's score replaces `RetrievalHit.score` and sets `score_type="reranker"`. It is a model-specific relevance score, not a probability, and must not be compared numerically with cosine similarity, BM25, or RRF scores. `retrieval_score` and `retrieval_rank` preserve the pre-reranking score and rank so the original fusion result remains available for debugging and evaluation. Filename, page, chunk ID, character offsets, and metadata are preserved unchanged.
+
+### Controlled benchmark
+
+Run `.venv/bin/python -m experiments.retrieval.run_reranking_benchmark`. Set `RERANKER_MODEL_NAME=ms-marco-TinyBERT-L-2-v2` to use the smaller FlashRank model, or set `RERANKER_BACKEND=bge RERANKER_DEVICE=cpu BGE_RERANKER_BATCH_SIZE=8` to use BGE. The script uses the same six documents, 15 chunks, nine evidence labels, hybrid branch, and final top-k for before/after comparison. It records a backend/model-specific Markdown and JSON report under `experiments/retrieval/`.
+
+| Method | Hit@1 | Hit@3 | Hit@5 | MRR@5 | Mean latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| Hybrid RRF (MiniLM comparison run) | 0.222 | 0.444 | 0.556 | 0.343 | 16.82 |
+| Hybrid + MiniLM-L-12 | 0.111 | 0.444 | 0.556 | 0.269 | 1,875.53 |
+| Hybrid RRF (TinyBERT comparison run) | 0.222 | 0.444 | 0.556 | 0.343 | 16.71 |
+| Hybrid + TinyBERT-L-2 | 0.111 | 0.444 | 0.444 | 0.241 | 81.96 |
+| Hybrid RRF (BGE comparison run) | 0.222 | 0.444 | 0.556 | 0.343 | 32.43 |
+| Hybrid + BGE reranker-base | 0.333 | 0.444 | 0.444 | 0.389 | 8,701.18 |
+
+The FlashRank runs show the expected latency/size trade-off: TinyBERT is much faster than MiniLM-L-12 on this CPU. Neither FlashRank model improves MRR@5 over Hybrid RRF. The BGE reranker improves Hit@1 (0.333 vs. 0.222) and MRR@5 (0.389 vs. 0.343), but Hit@5 falls (0.444 vs. 0.556) and mean query latency rises to about 8.7 seconds. This is a mixed result, not a universal improvement. The first BGE model load and smoke-inference command took about 169 seconds including its initial setup/cache work.
+
+There are important caveats. The corpus contains only six small source documents, and nine manually authored questions make each query worth 0.111 Hit@K. The strict label requires the retrieved chunk to fully contain a particular evidence span. The benchmark is an integration and model-comparison smoke test, not a representative estimate of production quality. The MS MARCO rerankers are general web-search models, and their behavior on code-heavy engineering documents may not match a domain-specific reranker.
+
+### Design decision
+
+Keep reranking optional and behind `RerankingRetriever`. Do not enable it as the default production path until a substantially larger technical-document evaluation set shows a quality improvement worth the latency. The original RRF score and rank are preserved in `retrieval_score` and `retrieval_rank`, so experiments can inspect both the first-stage and cross-encoder rankings. The BGE reranker is more expensive on this CPU, so it remains an optional research comparison rather than the default.
+
+### What to learn from this task
+
+1. **Candidate generation:** dense and lexical retrievers try to keep relevant evidence somewhere in the candidate pool. A reranker cannot recover a passage that neither branch retrieved.
+2. **Reordering:** the cross-encoder's job is to move the best candidates toward the top, not increase corpus recall by itself.
+3. **Latency budget:** every candidate adds a query-passage scoring operation. Candidate pool size and maximum input length are operational parameters.
+4. **Evaluation discipline:** a more sophisticated model is not automatically a better system. Keep the base retriever as a baseline and compare using identical questions, labels, and corpus.

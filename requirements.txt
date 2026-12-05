@@ -13,3 +13,6 @@ torch==2.15.0+cpu
 # Dense embeddings and vector search.
 sentence-transformers==6.3.0
 qdrant-client==1.20.0
+
+# CPU cross-encoder reranking (ONNX Runtime; no additional PyTorch model loader).
+flashrank==0.2.10
