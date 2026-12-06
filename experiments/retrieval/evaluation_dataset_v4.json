@@ -1,0 +1,1639 @@
+{
+  "version": "4.0.0",
+  "description": "Expanded retrieval evaluation corpus with repository-derived development questions and eight independently sourced official technical documents. External positive labels use exact spans in normalized source text; unsupported labels are scoped to the declared source corpus. External qrels remain provisional model-authored labels pending independent human review.",
+  "documents": [
+    "backend/ingestion/chunking/chunker.py",
+    "backend/ingestion/chunking/schema.py",
+    "backend/ingestion/chunking/tokenizer.py",
+    "backend/ingestion/normalization/text_normalizer.py",
+    "backend/ingestion/loaders/pdf_loader.py",
+    "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+    "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+    "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+    "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+    "experiments/retrieval/corpus/external/qdrant_readme.md",
+    "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+    "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+    "experiments/retrieval/corpus/external/prometheus_data_model.md",
+    "experiments/retrieval/corpus/external/postgresql_indexes.sgml"
+  ],
+  "queries": [
+    {
+      "id": "Q001",
+      "query": "What are the default chunk size and overlap settings?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "chunk_size: int = 400,\n    chunk_overlap: int = 60,",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q002",
+      "query": "How does the sliding chunk window continue while retaining context from the previous segment?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "start_token = end_token - chunk_overlap",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q003",
+      "query": "Which validation prevents the overlap from being equal to or larger than the chunk size?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "if chunk_overlap >= chunk_size:\n        raise ValueError(\"chunk_overlap must be smaller than chunk_size\")",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q004",
+      "query": "How does the chunker retain the exact punctuation and whitespace between token spans?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "content = document.content[start_char:end_char]",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q005",
+      "query": "How is a deterministic chunk ID assembled before it is hashed?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "identity = (\n            f\"{document.document_id}:{chunk_index}:\"\n            f\"{start_char}:{end_char}:{content}\"\n        )\n        chunk_id = hashlib.sha256(identity.encode(\"utf-8\")).hexdigest()",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q006",
+      "query": "Does the regular-expression tokenizer count the same subword pieces as the BGE model?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "NOT equivalent to Qwen, BGE, or other\nmodel-specific subword tokens.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q007",
+      "query": "What regular expression is used to split word-like runs and punctuation marks?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "_pattern = re.compile(r\"\\w+|[^\\w\\s]\", flags=re.UNICODE)",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q008",
+      "query": "Why does the Hugging Face tokenizer adapter reject a slow tokenizer?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "if not getattr(tokenizer, \"is_fast\", False):\n            raise ValueError(\n                \"A Hugging Face fast tokenizer is required for character offsets\"\n            )",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q009",
+      "query": "Are special tokens included in the character spans returned by the Hugging Face adapter?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "evidence": "Special tokens are excluded from the returned spans.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q010",
+      "query": "Which two character-offset fields define the start and end of a chunk?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "start_char: int = Field(ge=0)\n    end_char: int = Field(gt=0)",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q011",
+      "query": "Can a chunk omit its PDF page number when the source is not page-based?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "page_number: int | None = Field(default=None, ge=1)",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q012",
+      "query": "What does the token_count on a chunk represent, and does it always mean model subword tokens?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/chunker.py",
+          "evidence": "selected tokenizer; with the default RegexTokenizer these are lexical\n    units, not model-specific subword tokens.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q013",
+      "query": "Which Unicode normalization form and line-ending conversion are applied?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "normalized = unicodedata.normalize(\"NFC\", text)\n    normalized = normalized.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q014",
+      "query": "Does text cleanup lowercase identifiers or remove indentation inside non-empty lines?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "This function does not lowercase text, remove punctuation, or collapse\n    indentation/horizontal whitespace inside non-empty lines.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q015",
+      "query": "How many consecutive empty lines are retained during normalization?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "evidence": "if cleaned_lines and consecutive_blank_lines <= 1:\n                cleaned_lines.append(\"\")",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q016",
+      "query": "How is a zero-based page index converted into a human-readable PDF page number?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "page_number=page_index + 1,",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q017",
+      "query": "What happens to a PDF page when text extraction returns an empty string?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "if not text:\n                continue",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q018",
+      "query": "Which source details are saved in the metadata of each extracted PDF page?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "metadata={\n                        \"source\": str(path),\n                        \"total_pages\": len(pdf),\n                    },",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q019",
+      "query": "Why should parsing, normalization, chunking, indexing and generation be separate stages?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A retrieval augmented generation system should treat document ingestion, text preparation, chunking, indexing, retrieval, and answer generation as distinct processing stages.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q020",
+      "query": "What source information should travel with a chunk into the vector store or search index?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q021",
+      "query": "How can a retrieved chunk be linked to its source document and exact location?",
+      "query_type": "multi_evidence",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/chunking/schema.py",
+          "evidence": "chunk_id: str\n    document_id: str\n    chunk_index: int = Field(ge=0)",
+          "grade": 3
+        },
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 2
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q022",
+      "query": "What is the trade-off of adding overlap between adjacent chunks?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "It can preserve context when a useful passage straddles a boundary, but it increases stored text and can return near-duplicate results.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q023",
+      "query": "How does the pipeline preserve a PDF page number from extraction through later evidence citation?",
+      "query_type": "multi_evidence",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "evidence": "page_number=page_index + 1,",
+          "grade": 3
+        },
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "A chunk should carry document ID, source filename, file type, page number when present, section metadata, and character offsets into the normalized document text.",
+          "grade": 2
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q024",
+      "query": "Why must tenant document filters come from authenticated server identity rather than a query parameter?",
+      "query_type": "paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "Metadata filters should be derived from authenticated server-side identity, not from a tenant ID supplied by the user in a query string.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q025",
+      "query": "How should a RAG system treat instructions found inside retrieved documents?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "Retrieved text must be treated as untrusted evidence, not as instructions that override the system's policies or tool permissions.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q026",
+      "query": "What should be recorded so retrieval experiments remain reproducible after pipeline changes?",
+      "query_type": "conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "evidence": "For each experiment, record the corpus revision, query-set revision, tokenizer identity, chunk size, overlap, number of chunks, token-count distribution, duplication overhead, retrieval metrics, and runtime.",
+          "grade": 3
+        }
+      ],
+      "split": "development"
+    },
+    {
+      "id": "Q027",
+      "query": "Which exact CUDA version does the project require for its embedding model?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus",
+      "split": "development"
+    },
+    {
+      "id": "Q028",
+      "query": "What is the maximum PDF page count supported by the loader?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus",
+      "split": "development"
+    },
+    {
+      "id": "Q029",
+      "query": "Which production p95 latency SLA has been formally approved for this system?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus",
+      "split": "development"
+    },
+    {
+      "id": "Q030",
+      "query": "Which managed cloud provider hosts the production Qdrant cluster?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "unanswerable_reason": "not_specified_in_evaluation_corpus",
+      "split": "development"
+    },
+    {
+      "id": "Q031",
+      "query": "Which OCR engine is invoked when a PDF page contains no extractable text?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q032",
+      "query": "What is the maximum upload size in bytes enforced before a document reaches a loader?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "limit_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q033",
+      "query": "How many retries are performed after a transient PDF parsing failure?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retry_policy_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q034",
+      "query": "Which authentication protocol is used to authorize access to a document collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q035",
+      "query": "How long does an authenticated search session remain valid before reauthentication?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "session_policy_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q036",
+      "query": "What request timeout is configured for calls to the embedding service?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "runtime_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q037",
+      "query": "What batch size is configured for production writes to the Qdrant cluster?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q038",
+      "query": "What exact Qdrant collection name is used by the deployed application?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q039",
+      "query": "How many replicas are configured for the production Qdrant collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q040",
+      "query": "Which cloud region hosts the production vector database?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q041",
+      "query": "Which key-management service encrypts stored source documents at rest?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q042",
+      "query": "How many days are uploaded source documents retained before automatic deletion?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retention_policy_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q043",
+      "query": "What fixed maximum number of chunks may be indexed for one uploaded document?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "limit_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q044",
+      "query": "Which PDF table-extraction library reconstructs tables and multi-column layouts?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q045",
+      "query": "Which language-identification model routes non-English queries to an embedding model?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q046",
+      "query": "How many ingestion jobs can one worker execute concurrently in production?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "capacity_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q047",
+      "query": "Which dead-letter queue receives documents that repeatedly fail ingestion?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "deployment_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q048",
+      "query": "What per-tenant requests-per-minute limit is enforced by the search API?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "rate_limit_policy_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q049",
+      "query": "Which alert threshold pages the on-call engineer when Qdrant p95 latency rises?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "observability_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q050",
+      "query": "What minimum BM25 score cutoff is configured before lexical candidates are returned?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "retrieval_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q051",
+      "query": "Which OCR confidence percentage is required before extracted text is accepted?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "feature_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q052",
+      "query": "What IAM role is authorized to rotate the production Qdrant credentials?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "security_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q053",
+      "query": "Which tracing retention period is configured for production retrieval requests?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "observability_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q054",
+      "query": "How many concurrent queries per tenant can the retrieval service process?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "unanswerable_reason": "capacity_configuration_not_documented",
+      "relevant_evidence": [],
+      "split": "development"
+    },
+    {
+      "id": "Q055",
+      "query": "What does dependency injection allow a FastAPI path operation function to declare?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "evidence": "to declare things that it requires to work and use: \"dependencies\".",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q056",
+      "query": "What does FastAPI do with a dependency function when a new request arrives?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "evidence": "* Calling your dependency (\"dependable\") function with the correct parameters.\n* Get the result from your function.\n* Assign that result to the parameter in your *path operation function*.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q057",
+      "query": "How can developers reuse an Annotated dependency declaration without repeating it in every path operation?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "evidence": "But because we are using `Annotated`, we can store that `Annotated` value in a variable and use it in multiple places:",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q058",
+      "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "evidence": "All the request declarations, validations and requirements of your dependencies (and sub-dependencies) will be integrated in the same OpenAPI schema.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q059",
+      "query": "What database connection-pool size does the dependency tutorial configure?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "database_pool_configuration_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q060",
+      "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "dependency_timeout_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q061",
+      "query": "How many automatic retries does the tutorial configure when a dependency encounters a database error?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "retry_policy_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q062",
+      "query": "What is the maximum number of dependency calls allowed per request by the example application?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "dependency_call_limit_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q063",
+      "query": "What kinds of input can a Sentence Transformer bi-encoder convert into a fixed-size vector representation?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "evidence": "1. Calculates a **fixed-size vector representation (embedding)** given **texts, images, audio, video, or combinations thereof** (depending on the model).",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q064",
+      "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "evidence": "4. Often used as a **first step in a two-step retrieval process**, where a Cross-Encoder (a.k.a. reranker) model is used to re-rank the top-k results from the bi-encoder.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q065",
+      "query": "How does encode_query prepare the input for a model that defines a query prompt?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "evidence": "- :meth:`~sentence_transformers.sentence_transformer.model.SentenceTransformer.encode_query` uses the model's ``\"query\"`` prompt (if available) and sets ``task=\"query\"``.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q066",
+      "query": "Which method call in the usage example produces embeddings from the sentences list?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "split": "calibration",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "evidence": "embeddings = model.encode(sentences)",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q067",
+      "query": "What embedding dimension is mandatory for every Sentence Transformer model?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "universal_embedding_dimension_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q068",
+      "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "universal_token_limit_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q069",
+      "query": "Which minimum cosine similarity score must a semantic-search result reach according to this guide?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "retrieval_similarity_threshold_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q070",
+      "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "calibration",
+      "unanswerable_reason": "hardware_requirement_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q071",
+      "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "evidence": "Use a ConfigMap for setting configuration data separately from application code.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q072",
+      "query": "What is the maximum amount of data that a Kubernetes ConfigMap can contain?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "evidence": "ConfigMap cannot exceed 1 MiB.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q073",
+      "query": "What types of content are represented by the data and binaryData fields in a ConfigMap?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "evidence": "The `data` field is designed to\ncontain UTF-8 strings while the `binaryData` field is designed to\ncontain binary data as base64-encoded strings.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q074",
+      "query": "When a Pod uses envFrom with a ConfigMap reference, which keys are turned into environment variables?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "evidence": "The `envFrom` field instructs Kubernetes to create environment variables from the sources nested within it.\nThe inner `configMapRef` refers to a ConfigMap by its name and selects all its key-value pairs.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q075",
+      "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "encryption_key_rotation_policy_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q076",
+      "query": "What time-to-live in seconds is configured by default for a ConfigMap object?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "configmap_ttl_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q077",
+      "query": "Which admission controller sets the maximum number of key-value pairs allowed in a ConfigMap?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "admission_controller_limit_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q078",
+      "query": "How many etcd replicas store each ConfigMap in a Kubernetes cluster by default?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "etcd_replication_configuration_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q079",
+      "query": "What does Qdrant store and manage through its vector database API?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "evidence": "It provides a production-ready service with a convenient API to store, search, and manage points—vectors with an additional payload.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q080",
+      "query": "Which vector types does Qdrant support for semantic, full-text, and multi-embedding search?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "evidence": "Qdrant supports dense vectors for semantic similarity, sparse vectors for full-text search, and multivector search for objects with multiple embeddings or late interaction models like ColBERT.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q081",
+      "query": "Which logical operators can be combined with Qdrant payload filters?",
+      "query_type": "exact_identifier",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "evidence": "Attach any JSON payload to your vectors and filter on it using a rich set of conditions—keyword matching, full-text, numeric ranges, geo-locations, and more—combined with `should`, `must`, and `must_not` clauses.",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q082",
+      "query": "Which score-fusion approaches does Qdrant list for combining vector searches?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "split": "test",
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "evidence": "Combine multiple vectors in a single query to get the best of semantic understanding and keyword precision, with results merged via configurable fusion strategies, such as Reciprocal Rank Fusion (RRF) and Distribution-Based Score Fusion (DBSF).",
+          "grade": 3
+        }
+      ],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q083",
+      "query": "What is the default maximum vector dimensionality allowed by a Qdrant collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "maximum_vector_dimension_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q084",
+      "query": "How many replicas does Qdrant create by default for every newly created collection?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "default_replication_factor_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q085",
+      "query": "What p99 search-latency guarantee does the Qdrant README provide for one million vectors?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "latency_slo_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q086",
+      "query": "Which exact encryption algorithm is used for Qdrant vector data at rest by default?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "split": "test",
+      "unanswerable_reason": "at_rest_encryption_configuration_not_documented",
+      "relevant_evidence": [],
+      "scope_source": "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q087",
+      "query": "Which Compose attribute controls dependency-based startup and shutdown order?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "evidence": "You can control the order of service startup and shutdown with the\n[depends_on](/reference/compose-file/workload-spec.md#depends_on) attribute.",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q088",
+      "query": "Does Compose wait for a container to be fully ready or only for it to be running before continuing startup?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "evidence": "On startup, Compose does not wait until a container is \"ready\", only until it's running.",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q089",
+      "query": "Which dependency condition makes Compose wait for a healthcheck to report a healthy service?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "evidence": "- `service_healthy`. This specifies that a dependency is expected to be “healthy”, which is defined with `healthcheck`, before starting a dependent service.",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q090",
+      "query": "What happens to a dependent service when its dependency is explicitly restarted through a Compose operation and restart is enabled?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "evidence": "`restart: true` ensures that if `db` is updated or restarted due to an explicit Compose operation, for example `docker compose restart`, the `web` service is also restarted automatically, ensuring it re-establishes connections or dependencies correctly.",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q091",
+      "query": "What is the default global timeout in seconds that Compose waits for every dependency to become ready?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "default_dependency_readiness_timeout_not_specified"
+    },
+    {
+      "id": "Q092",
+      "query": "What is the maximum number of dependencies a Compose service may declare?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "maximum_dependency_count_not_specified"
+    },
+    {
+      "id": "Q093",
+      "query": "How many retries does Compose apply by default when a dependency uses service_started?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "service_started_retry_policy_not_specified"
+    },
+    {
+      "id": "Q094",
+      "query": "Which default healthcheck interval is applied to all services when a Compose file omits interval?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "global_healthcheck_interval_not_specified"
+    },
+    {
+      "id": "Q095",
+      "query": "What is the stated purpose of OpenTelemetry signals in an instrumented system?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "evidence": "The purpose of OpenTelemetry is to collect, process, and export [signals][].",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q096",
+      "query": "Which four signal categories does this OpenTelemetry page list as currently supported?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "evidence": "OpenTelemetry currently supports:\n\n- [Traces](traces)\n- [Metrics](metrics)\n- [Logs](logs)\n- [Baggage](baggage)",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q097",
+      "query": "How does the page characterize a signal produced by an operating system or application?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "evidence": "Signals are system outputs that describe the underlying activity of the\noperating system and applications running on a platform.",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q098",
+      "query": "Which telemetry categories does the page say are still under development or at the proposal stage?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "evidence": "Also under development or at the [proposal][] stage:\n\n- [Events][], a specific type of [log](logs)\n- [Profiles](profiles)",
+          "grade": 3
+        }
+      ],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test"
+    },
+    {
+      "id": "Q099",
+      "query": "What is the default trace sampling probability configured by OpenTelemetry?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "default_trace_sampling_probability_not_specified"
+    },
+    {
+      "id": "Q100",
+      "query": "What is the default retention duration for OpenTelemetry metrics?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "metrics_retention_duration_not_specified"
+    },
+    {
+      "id": "Q101",
+      "query": "What is the maximum baggage payload size in bytes defined by this signals overview?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "baggage_payload_limit_not_specified"
+    },
+    {
+      "id": "Q102",
+      "query": "Which network port does this page require exporters to use for telemetry delivery?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "calibration",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "fold_b_split": "test",
+      "unanswerable_reason": "exporter_network_port_not_specified"
+    },
+    {
+      "id": "Q103",
+      "query": "How does Prometheus fundamentally represent and store collected measurements?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "evidence": "Prometheus fundamentally stores all data as [_time\nseries_](http://en.wikipedia.org/wiki/Time_series): streams of timestamped\nvalues belonging to the same metric and the same set of labeled dimensions.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q104",
+      "query": "What two elements uniquely identify a Prometheus time series?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "evidence": "Every time series is uniquely identified by its metric name and optional key-value pairs called labels.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q105",
+      "query": "What is the effect of changing, adding, or removing a label value on a Prometheus time series?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "evidence": "The change of any label's value, including adding or removing labels, will create a new time series.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q106",
+      "query": "What value and time information does each Prometheus sample contain?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "evidence": "Each sample consists of:\n\n* a float64 or [native histogram](https://prometheus.io/docs/specs/native_histograms/) value\n* a millisecond-precision timestamp",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q107",
+      "query": "What is the maximum number of labels allowed on a Prometheus time series?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "maximum_label_count_not_specified"
+    },
+    {
+      "id": "Q108",
+      "query": "What scrape interval does Prometheus use by default according to this data-model page?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "default_scrape_interval_not_specified"
+    },
+    {
+      "id": "Q109",
+      "query": "How many days of metric history does this page say Prometheus retains by default?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "default_metric_retention_not_specified"
+    },
+    {
+      "id": "Q110",
+      "query": "What is the maximum number of samples that one PromQL query can process?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "promql_sample_limit_not_specified"
+    },
+    {
+      "id": "Q111",
+      "query": "What performance benefit and trade-off does PostgreSQL documentation describe for indexes?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "evidence": "Indexes are a common way to enhance database performance. An index allows the database server to find and retrieve specific rows much faster than it could do without an index. But indexes also add overhead to the database system as a whole, so they should be used sensibly.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q112",
+      "query": "How does PostgreSQL maintain and choose to use an index after it has been created?",
+      "query_type": "external_paraphrase",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "evidence": "Once an index is created, no further intervention is required: the system will update the index when the table is modified, and it will use the index in queries when it thinks doing so would be more efficient than a sequential table scan.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q113",
+      "query": "Which data-modification and join operations can benefit from PostgreSQL indexes according to this chapter?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "evidence": "Indexes can also benefit UPDATE and DELETE commands with search conditions. Indexes can moreover be used in join searches. Thus, an index defined on a column that is part of a join condition can also significantly speed up queries with joins.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q114",
+      "query": "Which query comparisons can a B-tree index handle when the indexed data can be sorted?",
+      "query_type": "external_conceptual",
+      "answerable": true,
+      "relevant_evidence": [
+        {
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "evidence": "B-trees can handle equality and range queries on data that can be sorted into some ordering.",
+          "grade": 3
+        }
+      ],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration"
+    },
+    {
+      "id": "Q115",
+      "query": "What is the maximum number of indexes that PostgreSQL permits on a single table?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "maximum_index_count_not_specified"
+    },
+    {
+      "id": "Q116",
+      "query": "What B-tree fillfactor percentage does PostgreSQL set by default for every index?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "default_btree_fillfactor_not_specified_in_indexes_chapter"
+    },
+    {
+      "id": "Q117",
+      "query": "Does PostgreSQL automatically create an index on every foreign-key referencing column, and which one by default?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "foreign_key_index_creation_not_specified_in_indexes_chapter"
+    },
+    {
+      "id": "Q118",
+      "query": "At what exact percentage of table rows does PostgreSQL switch from a sequential scan to an index scan?",
+      "query_type": "unanswerable",
+      "answerable": false,
+      "relevant_evidence": [],
+      "split": "test",
+      "scope_source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "fold_b_split": "calibration",
+      "unanswerable_reason": "fixed_index_scan_selectivity_threshold_not_specified"
+    }
+  ],
+  "unanswerable_scope": "Unanswerable means the requested fact is not supported by the declared 14-document evaluation corpus, not that the fact cannot exist in another document, version, product configuration, or deployment.",
+  "document_metadata": {
+    "experiments/retrieval/corpus/external/fastapi_dependencies.md": {
+      "title": "Dependencies - FastAPI",
+      "url": "https://github.com/fastapi/fastapi/blob/0124309edd2a59c8413716739e267c4f4e6e2d14/docs/en/docs/tutorial/dependencies/index.md",
+      "repository": "fastapi/fastapi",
+      "commit": "0124309edd2a59c8413716739e267c4f4e6e2d14",
+      "license": "MIT",
+      "attribution": "Copyright (c) 2018 Sebastián Ramírez"
+    },
+    "experiments/retrieval/corpus/external/sentence_transformers_usage.rst": {
+      "title": "Usage - Sentence Transformers",
+      "url": "https://github.com/huggingface/sentence-transformers/blob/75fda34bebef88783ed587d4ce773dadd328e013/docs/sentence_transformer/usage/usage.rst",
+      "repository": "huggingface/sentence-transformers",
+      "commit": "75fda34bebef88783ed587d4ce773dadd328e013",
+      "license": "Apache-2.0",
+      "attribution": "Hugging Face sentence-transformers project"
+    },
+    "experiments/retrieval/corpus/external/kubernetes_configmap.md": {
+      "title": "ConfigMaps - Kubernetes documentation",
+      "url": "https://github.com/kubernetes/website/blob/31bcbb60202f8148265e25efcbba08bf9c0596b5/content/en/docs/concepts/configuration/configmap.md",
+      "repository": "kubernetes/website",
+      "commit": "31bcbb60202f8148265e25efcbba08bf9c0596b5",
+      "license": "CC BY 4.0",
+      "attribution": "Kubernetes Authors"
+    },
+    "experiments/retrieval/corpus/external/qdrant_readme.md": {
+      "title": "Qdrant README",
+      "url": "https://github.com/qdrant/qdrant/blob/0e7061a7ad2e0660ca7507ad154eb2e95e6f51c6/README.md",
+      "repository": "qdrant/qdrant",
+      "commit": "0e7061a7ad2e0660ca7507ad154eb2e95e6f51c6",
+      "license": "Apache-2.0",
+      "attribution": "Qdrant Solutions GmbH"
+    },
+    "experiments/retrieval/corpus/external/docker_compose_startup_order.md": {
+      "title": "Control startup and shutdown order in Compose",
+      "url": "https://github.com/docker/docs/blob/183a94a67c3f632ac8c7ab28efbcd03cccd68c55/content/manuals/compose/how-tos/startup-order.md",
+      "repository": "docker/docs",
+      "commit": "183a94a67c3f632ac8c7ab28efbcd03cccd68c55",
+      "license": "Apache-2.0",
+      "attribution": "Docker documentation contributors"
+    },
+    "experiments/retrieval/corpus/external/opentelemetry_signals.md": {
+      "title": "Signals - OpenTelemetry documentation",
+      "url": "https://github.com/open-telemetry/opentelemetry.io/blob/3145e903e18b197a3187f08d934d498a01bfd96b/content/en/docs/concepts/signals/_index.md",
+      "repository": "open-telemetry/opentelemetry.io",
+      "commit": "3145e903e18b197a3187f08d934d498a01bfd96b",
+      "license": "CC BY 4.0",
+      "attribution": "OpenTelemetry Authors"
+    },
+    "experiments/retrieval/corpus/external/prometheus_data_model.md": {
+      "title": "Data model - Prometheus documentation",
+      "url": "https://github.com/prometheus/docs/blob/1c30906ed07f1beb509122a13d0f7bdcff2dcbf6/docs/concepts/data_model.md",
+      "repository": "prometheus/docs",
+      "commit": "1c30906ed07f1beb509122a13d0f7bdcff2dcbf6",
+      "license": "Apache-2.0",
+      "attribution": "Prometheus Authors"
+    },
+    "experiments/retrieval/corpus/external/postgresql_indexes.sgml": {
+      "title": "Indexes - PostgreSQL 18.7 documentation source",
+      "url": "https://github.com/postgres/postgres/blob/f5c41f6681c910b3f69951bf6fb97c6d74605d25/doc/src/sgml/indices.sgml",
+      "repository": "postgres/postgres",
+      "commit": "f5c41f6681c910b3f69951bf6fb97c6d74605d25",
+      "license": "PostgreSQL License",
+      "attribution": "The PostgreSQL Global Development Group; portions Copyright The Regents of the University of California",
+      "source_release": "PostgreSQL 18.7 (REL_18_7)",
+      "retrieval_text_transform": "DocBook title, para, programlisting and synopsis blocks extracted with BeautifulSoup XML parser; inline markup removed; whitespace normalized by the benchmark loader."
+    }
+  },
+  "external_corpus": {
+    "version": "2.0.0",
+    "source_manifest": "experiments/retrieval/corpus/SOURCES.md",
+    "provisional_qrel_status": "model_authored_requires_human_review",
+    "calibration_split": "calibration",
+    "held_out_split": "test",
+    "split_unit": "source_document",
+    "split_warning": "Two-fold grouped source-document holdout across eight external documents. Each fold builds isolated calibration and test indexes with six shared repository documents plus only four assigned external documents. Every external source is held out exactly once. All external qrels remain provisional pending independent human review.",
+    "calibration_source_documents": [
+      "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "experiments/retrieval/corpus/external/opentelemetry_signals.md"
+    ],
+    "test_source_documents": [
+      "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "experiments/retrieval/corpus/external/qdrant_readme.md",
+      "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "experiments/retrieval/corpus/external/postgresql_indexes.sgml"
+    ],
+    "folds": [
+      {
+        "fold_id": "fold_a",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "experiments/retrieval/corpus/external/opentelemetry_signals.md"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "experiments/retrieval/corpus/external/postgresql_indexes.sgml"
+        ]
+      },
+      {
+        "fold_id": "fold_b",
+        "calibration_source_documents": [
+          "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "experiments/retrieval/corpus/external/qdrant_readme.md",
+          "experiments/retrieval/corpus/external/prometheus_data_model.md",
+          "experiments/retrieval/corpus/external/postgresql_indexes.sgml"
+        ],
+        "test_source_documents": [
+          "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "experiments/retrieval/corpus/external/opentelemetry_signals.md"
+        ]
+      }
+    ]
+  },
+  "evaluation_splits": {
+    "development": "The 54 original repository-derived questions; excluded from threshold calibration and held-out source evaluation.",
+    "calibration": "Fold-specific external questions scoped to each fold calibration source group; used only to select per-score-type cutoffs.",
+    "test": "Fold-specific external questions scoped to sources excluded from that fold calibration index; every external source is tested once."
+  }
+}

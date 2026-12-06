@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 
 from backend.ingestion.chunking.schema import Chunk
-from experiments.chunking.run_benchmark import load_documents
 from experiments.retrieval.evaluation_metrics import GoldEvidenceSpan
 from experiments.retrieval.run_retrieval_evaluation import (
     build_source_split_document_paths,
+    load_documents,
     load_evaluation_dataset,
     resolve_evidence_labels,
     validate_chunk_label_separation,
@@ -15,6 +15,7 @@ from experiments.retrieval.run_retrieval_evaluation import (
 
 ROOT = Path(__file__).resolve().parents[3]
 DATASET_V3_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v3.json"
+DATASET_V4_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v4.json"
 
 
 def make_chunk(chunk_id: str, source: str) -> Chunk:
@@ -191,12 +192,12 @@ def test_external_source_metadata_records_pinned_revisions_and_licenses():
 
 
 def test_external_human_review_worksheet_tracks_scope_and_pending_status():
-    dataset = load_evaluation_dataset(DATASET_V3_PATH)
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
     worksheet_path = ROOT / "experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv"
     with worksheet_path.open(encoding="utf-8", newline="") as source:
         rows = list(csv.DictReader(source))
 
-    assert len(rows) == 32
+    assert len(rows) == 64
     query_by_id = {item["id"]: item for item in dataset["queries"]}
     for row in rows:
         query = query_by_id[row["query_id"]]
@@ -208,6 +209,107 @@ def test_external_human_review_worksheet_tracks_scope_and_pending_status():
         assert row["review_status"] == "pending"
         assert not row["reviewer_answerability"]
         assert not row["reviewer_evidence_or_reason"]
+
+
+def test_external_dataset_v4_has_eight_sources_and_balanced_grouped_folds():
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
+
+    assert dataset["version"] == "4.0.0"
+    assert len(dataset["documents"]) == 14
+    assert len(dataset["document_metadata"]) == 8
+    assert len(dataset["queries"]) == 118
+    assert sum(item["answerable"] for item in dataset["queries"]) == 58
+    assert sum(not item["answerable"] for item in dataset["queries"]) == 60
+
+    external = [item for item in dataset["queries"] if item.get("scope_source")]
+    assert len(external) == 64
+    assert sum(item["answerable"] for item in external) == 32
+    assert sum(not item["answerable"] for item in external) == 32
+
+    source_counts = {}
+    for source in dataset["document_metadata"]:
+        selected = [item for item in external if item["scope_source"] == source]
+        source_counts[source] = (
+            sum(item["answerable"] for item in selected),
+            sum(not item["answerable"] for item in selected),
+        )
+    assert set(source_counts.values()) == {(4, 4)}
+
+    folds = dataset["external_corpus"]["folds"]
+    assert len(folds) == 2
+    assert [fold["fold_id"] for fold in folds] == ["fold_a", "fold_b"]
+    all_external_sources = set(dataset["document_metadata"])
+    for fold in folds:
+        calibration_sources = set(fold["calibration_source_documents"])
+        test_sources = set(fold["test_source_documents"])
+        assert len(calibration_sources) == len(test_sources) == 4
+        assert calibration_sources.isdisjoint(test_sources)
+        assert calibration_sources | test_sources == all_external_sources
+        for source_group in (calibration_sources, test_sources):
+            selected = [item for item in external if item["scope_source"] in source_group]
+            assert len(selected) == 32
+            assert sum(item["answerable"] for item in selected) == 16
+            assert sum(not item["answerable"] for item in selected) == 16
+
+    for item in external:
+        held_out_count = sum(
+            item["scope_source"] in set(fold["test_source_documents"])
+            for fold in folds
+        )
+        assert held_out_count == 1
+        assert item["fold_b_split"] == (
+            "test" if item["split"] == "calibration" else "calibration"
+        )
+
+
+def test_external_dataset_v4_all_positive_evidence_spans_resolve_uniquely():
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
+    documents = load_documents(dataset["documents"])
+    labels = resolve_evidence_labels(dataset, documents)
+
+    assert len(labels) == 118
+    assert sum(len(spans) for spans in labels.values()) == 60
+    assert sum(
+        len(item["relevant_evidence"])
+        for item in dataset["queries"]
+        if item.get("scope_source")
+    ) == 32
+
+
+def test_external_dataset_v4_metadata_is_pinned_and_licensed():
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
+    allowed_licenses = {
+        "MIT",
+        "Apache-2.0",
+        "CC BY 4.0",
+        "PostgreSQL License",
+    }
+    for path, metadata in dataset["document_metadata"].items():
+        assert len(metadata["commit"]) == 40
+        assert metadata["url"].startswith("https://github.com/")
+        assert metadata["license"] in allowed_licenses
+        assert path.endswith(".sgml") == (metadata["license"] == "PostgreSQL License")
+    postgres = next(
+        item
+        for path, item in dataset["document_metadata"].items()
+        if path.endswith("postgresql_indexes.sgml")
+    )
+    assert postgres["source_release"] == "PostgreSQL 18.7 (REL_18_7)"
+
+
+def test_external_dataset_v4_split_indexes_exclude_opposite_source_documents():
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
+    all_docs = dataset["documents"]
+    for fold in dataset["external_corpus"]["folds"]:
+        common, calibration, test = build_source_split_document_paths(all_docs, fold)
+        calibration_sources = set(fold["calibration_source_documents"])
+        test_sources = set(fold["test_source_documents"])
+        assert len(common) == 6
+        assert len(calibration) == len(test) == 10
+        assert set(calibration) == set(common) | calibration_sources
+        assert set(test) == set(common) | test_sources
+        assert set(calibration).isdisjoint(test_sources)
+        assert set(test).isdisjoint(calibration_sources)
 
 
 def test_external_dataset_v3_rejects_source_document_leakage(tmp_path):

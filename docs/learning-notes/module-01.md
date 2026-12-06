@@ -775,3 +775,97 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured by default. Do not mo
 3. **Grouped cross-validation reduces dependence on one arbitrary split:** each source is held out once, but four documents are still far too few to claim broad generalization.
 4. **Report error types separately:** BM25's 87.5% acceptance of answerable prompts is useful only when considered alongside its 25% false-acceptance rate.
 5. **Automated qrel checks are not human annotation:** exact evidence presence is necessary, but independent reviewers must still validate support and answerability.
+
+
+## Task 12 — Expanded official technical corpus and v4 grouped holdout
+
+### Objective
+
+The v3 set had only four external technical sources. This task expands it to eight external source documents, adds more answerability questions, and tests whether a threshold learned from one set of source families transfers to a different set. The goal is broader evaluation—not to declare the gate production-ready.
+
+### Four additional official documents
+
+| New source | Main technical topics | Pinned source / license |
+|---|---|---|
+| Docker Compose startup order | Dependency ordering, service readiness, healthchecks, restart behavior | `docker/docs` pinned commit; Apache-2.0 |
+| OpenTelemetry signals | Traces, metrics, logs, baggage, proposal-stage signals | `open-telemetry/opentelemetry.io` pinned commit; CC BY 4.0 |
+| Prometheus data model | Time series, metric names, labels, samples, timestamps | `prometheus/docs` pinned commit; Apache-2.0 |
+| PostgreSQL 18.7 indexes | Index trade-offs, B-tree behavior, index maintenance and planner use | `postgres/postgres` release `REL_18_7`; PostgreSQL License |
+
+The exact 40-character Git revisions, source URLs, retained license texts, and attribution are in `experiments/retrieval/corpus/SOURCES.md`. The original upstream source files remain unmodified. PostgreSQL's file is DocBook SGML, not Markdown. For retrieval, the benchmark loader extracts `title`, `para`, `programlisting`, and `synopsis` blocks using BeautifulSoup's XML parser, removes inline DocBook markup, and normalizes whitespace. It keeps the original SGML file and source path for provenance; it does not index the raw tags as ordinary prose.
+
+### Dataset v4 composition
+
+`experiments/retrieval/evaluation_dataset_v4.json` contains:
+
+| Component | Documents | Questions | Answerable | Unsupported |
+|---|---:|---:|---:|---:|
+| Repository-derived development | 6 | 54 | 26 | 28 |
+| External technical sources | 8 | 64 | 32 | 32 |
+| **Total** | **14** | **118** | **58** | **60** |
+
+The BGE 400/60 tokenizer configuration generated 97 chunks. The 60 positive evidence spans are exact strings in normalized source content and are checked for unique occurrence and chunk containment before retrieval evaluation. Each external source has four positive and four corpus-scoped unsupported questions. “Unsupported” means the requested information is not supported by this declared corpus; it does not mean that the information cannot exist in another page, version, or deployment guide.
+
+### Two-fold grouped source holdout
+
+| Fold | Calibration documents | Held-out test documents |
+|---|---|---|
+| Fold A | FastAPI; Sentence Transformers; Docker Compose; OpenTelemetry | Kubernetes; Qdrant; Prometheus; PostgreSQL |
+| Fold B | Kubernetes; Qdrant; Prometheus; PostgreSQL | FastAPI; Sentence Transformers; Docker Compose; OpenTelemetry |
+
+Every fold builds separate calibration and test indexes. Each index includes the six shared repository-derived documents plus only that side's four external documents; the opposite external group is excluded. Each fold has 32 calibration and 32 test prompts, with 16 answerable and 16 unsupported prompts in each split. Reversing the source groups means every external source is held out once.
+
+This design fixes a key evaluation mistake: changing a query's split label is not enough. The held-out queries must retrieve against an index that does not contain the calibration-only external documents. The evaluator now enforces that isolation and validates fold metadata before it runs.
+
+### Retrieval quality and latency
+
+All-corpus relevance metrics are macro-averaged over the 58 answerable queries. Latency is measured after warm-up on a local CPU with in-memory Qdrant.
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.948 | 0.966 | 0.799 | 0.748 | 26.23 ms | 30.06 ms |
+| BM25 | 0.879 | 0.888 | 0.796 | 0.772 | 0.35 ms | 0.51 ms |
+| Hybrid RRF | 0.897 | 0.966 | 0.811 | 0.769 | 27.08 ms | 30.81 ms |
+
+BM25 is still about two orders of magnitude faster in this small local benchmark. Dense and hybrid have higher Recall@10 (0.966 versus 0.888), meaning they find a larger share of labeled evidence in their top ten. Hybrid has the highest nDCG@10, while BM25 has the highest MRR@10. These differences should be interpreted on this 14-document sample only. The measurements omit model startup, network/remote Qdrant, API serialization, concurrency and queueing; they are not service-level objectives.
+
+### Out-of-fold answerability / abstention results
+
+Each fold's threshold is selected only from that fold's calibration indexes and is applied unchanged to its held-out indexes. The table aggregates the 64 external predictions, with each external source held out once.
+
+| Method | Answerable accepted | Unsupported rejected | False abstention | False acceptance | Balanced accuracy |
+|---|---:|---:|---:|---:|---:|
+| Dense / cosine | 65.6% (21/32) | 78.1% (25/32) | 34.4% | 21.9% | 0.719 |
+| BM25 | 71.9% (23/32) | 84.4% (27/32) | 28.1% | 15.6% | 0.781 |
+| Hybrid / RRF | 93.8% (30/32) | 40.6% (13/32) | 6.2% | 59.4% | 0.672 |
+
+BM25 has the best combined balance on this version and is much faster, but it still incorrectly accepts 5 of 32 unsupported prompts and falsely abstains on 9 of 32 answerable prompts. Dense rejects more unsupported prompts than hybrid, but falsely abstains on 11 answerable prompts. Hybrid is permissive: it accepts 30/32 answerable prompts, but also passes 19/32 unsupported prompts. It therefore cannot be selected by looking only at answerable acceptance or retrieval recall.
+
+The two folds use separate thresholds. The out-of-fold aggregate is therefore not a single calibrated cutoff. There are only four external documents per side and 16 prompts per class in each fold. These sample sizes remain too small for stable production error estimates. Do not move any reported threshold into runtime configuration.
+
+### Human qrel review status
+
+`experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv` now contains 64 external questions, each with Fold A and Fold B assignments. All 64 `review_status` cells remain `pending`; reviewer answerability, grade, evidence/reason, and notes are blank. `PROVISIONAL_QREL_AUDIT.md` contains a model-only source consistency audit. It is not independent human annotation, reviewer agreement, or evidence that the qrels are authoritative.
+
+An independent reviewer must verify whether each question is answerable from the scoped source, whether the selected evidence is sufficient and correctly graded, and whether an unsupported prompt is really unsupported in the page version being evaluated. Update reviewer fields rather than overwriting model labels without traceability.
+
+### Implementation and validation
+
+- `experiments/retrieval/evaluation_dataset_v4.json`: 14 documents, 118 questions, 8 external sources, 2 grouped source folds.
+- `experiments/retrieval/run_retrieval_evaluation.py`: supports dataset v4 and DocBook SGML text extraction; builds isolated calibration/test indexes for each fold.
+- `experiments/retrieval/corpus/external/`: four added official technical documents (the original four retained).
+- `experiments/retrieval/corpus/licenses/`: corresponding license texts.
+- `experiments/retrieval/corpus/SOURCES.md`: immutable source revisions, attribution, license, and text transformation descriptions.
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`: 64 pending reviewer rows; no fields marked reviewed.
+- `experiments/retrieval/corpus/PROVISIONAL_QREL_AUDIT.md`: model-only consistency audit; not a human review substitute.
+- `experiments/retrieval/evaluation_v4_results.md` and `.json`: retrieval metrics, fold-specific thresholds, and out-of-fold answerability results.
+
+The runtime `EvidenceSufficiencyGate` remains unconfigured. The next meaningful step is independent review of the 64 provisional qrels and, ideally, adding more manuals from additional source families before selecting a production policy. A retrieval score passing the fast threshold gate would still not prove that the passage entails every part of a generated answer.
+
+### What to learn from this task
+
+1. **Wider source coverage reveals distribution shift:** the threshold and score behavior can change across documentation families and writing styles.
+2. **Retrieval quality and abstention quality are different metrics:** high Recall@10 does not automatically mean unsupported prompts are safely rejected.
+3. **The fastest method may be a useful first-stage filter:** BM25 is very cheap locally, but it still makes false accepts and false abstentions.
+4. **Hybrid retrieval has a permissiveness trade-off:** it recovered most answerable prompts but allowed many unsupported prompts through its current score policy.
+5. **A model audit is not human annotation:** exact substring and source-scope checks reduce mechanical qrel errors, but human relevance review is still required.

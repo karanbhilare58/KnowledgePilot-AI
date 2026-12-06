@@ -224,7 +224,7 @@ python -m experiments.retrieval.run_retrieval_evaluation \
   --json experiments/retrieval/evaluation_v3_results.json
 ```
 
-Latest local retrieval comparison (all answerable development, calibration, and test prompts):
+Dataset v3 baseline retrieval comparison (all answerable development, calibration, and test prompts):
 
 | Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
 |---|---:|---:|---:|---:|---:|---:|
@@ -244,7 +244,48 @@ The two-fold out-of-fold answerability results (each external query is tested on
 
 BM25 is the strongest of these small out-of-fold results: it accepted 14/16 answerable prompts and rejected 12/16 unsupported prompts. It also has much lower measured local latency than dense or hybrid retrieval. However, four of 16 unsupported questions still pass its threshold, each fold uses a different cutoff, and the entire external qrel set contains only 16 positive and 16 negative prompts. This does not establish a production operating point or a universal cutoff. The fold-by-fold thresholds and results are in `experiments/retrieval/evaluation_v3_results.md`.
 
-The 32 external prompts and provisional labels are in `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`. They are **model-authored provisional qrels, not human judgments**. `experiments/retrieval/corpus/PROVISIONAL_QREL_AUDIT.md` records a separate model-only check of each source/evidence pair. All 32 human-review statuses remain pending. Reviewers should verify answerability and evidence spans against the pinned upstream documents before these labels are treated as authoritative. The runtime gate remains uncalibrated by default.
+Dataset v3 originally contained 32 external prompts. Its versioned labels remain in `evaluation_dataset_v3.json`; the current reviewer worksheet was expanded under dataset v4 and now contains 64 external prompts. All current review statuses remain pending. The labels are **model-authored provisional qrels, not human judgments**; `experiments/retrieval/corpus/PROVISIONAL_QREL_AUDIT.md` documents a model-only source/evidence check. The runtime gate remains uncalibrated by default.
+
+
+### Dataset v4 — expanded official technical corpus
+
+Dataset v4 is `experiments/retrieval/evaluation_dataset_v4.json`. It adds four more official sources to the original four: Docker Compose startup/shutdown order, OpenTelemetry signals, the Prometheus data model, and PostgreSQL 18.7 indexes. Exact upstream commits, license texts, attribution, and the PostgreSQL DocBook extraction method are recorded in `experiments/retrieval/corpus/SOURCES.md`.
+
+The expanded benchmark contains **14 documents, 97 chunks, 118 questions, and 60 positive evidence spans**. The 54 original repository-derived questions remain development-only. The 64 external prompts are balanced: 32 answerable and 32 unsupported (four positive and four negative prompts per external document).
+
+The two-fold grouped source holdout now has four external source documents on each side. Fold A calibrates on FastAPI, Sentence Transformers, Docker Compose, and OpenTelemetry; it tests on Kubernetes, Qdrant, Prometheus, and PostgreSQL. Fold B reverses those groups. Every fold-side index includes the six shared repository documents plus only its four assigned external documents. The opposite external source group is excluded from that index. Each fold has 32 calibration and 32 test questions (16 positive and 16 negative on each side), and every external source is held out exactly once.
+
+Run dataset v4 with:
+
+```bash
+.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation \
+  --dataset experiments/retrieval/evaluation_dataset_v4.json \
+  --report experiments/retrieval/evaluation_v4_results.md \
+  --json experiments/retrieval/evaluation_v4_results.json
+```
+
+Full-corpus retrieval and warm local latency results (macro-averaged over all 58 answerable prompts):
+
+| Method | Hit@5 | Recall@10 | nDCG@10 | MRR@10 | Mean latency | p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 0.948 | 0.966 | 0.799 | 0.748 | 26.23 ms | 30.06 ms |
+| BM25 | 0.879 | 0.888 | 0.796 | 0.772 | 0.35 ms | 0.51 ms |
+| Hybrid RRF | 0.897 | 0.966 | 0.811 | 0.769 | 27.08 ms | 30.81 ms |
+
+BM25 remains dramatically faster on this local CPU test. Dense and hybrid retrieve more gold evidence at Recall@10, while hybrid has the highest nDCG@10 in this run. These are small-corpus, warm in-memory measurements—not production latency or quality guarantees.
+
+The grouped out-of-fold answerability results aggregate all 64 external questions; each source's questions are tested once using a threshold calibrated on the other four sources:
+
+| Method | Answerable accepted | Unsupported rejected | False abstention | False acceptance | Balanced accuracy |
+|---|---:|---:|---:|---:|---:|
+| Dense / cosine | 65.6% | 78.1% | 34.4% | 21.9% | 0.719 |
+| BM25 | 71.9% | 84.4% | 28.1% | 15.6% | 0.781 |
+| Hybrid / RRF | 93.8% | 40.6% | 6.2% | 59.4% | 0.672 |
+
+BM25 has the best measured balance and lowest false-acceptance rate in this provisional evaluation, but it still accepts 5 of 32 unsupported prompts and rejects 9 of 32 answerable prompts. Hybrid accepts 30 of 32 answerable prompts but also accepts 19 of 32 unsupported prompts. Dense rejects 25 of 32 unsupported prompts but falsely abstains on 11 of 32 answerable prompts. There is no universally safe operating point here; each fold has a different cutoff, so the aggregate is a grouped cross-validation diagnostic, not one production threshold.
+
+The reviewer worksheet now contains 64 external qrels. **All 64 remain pending**, with reviewer fields blank. The audit is model-only and does not count as independent annotation. Keep `EvidenceSufficiencyGate` thresholds empty until independent review, broader source coverage, and a suitably large untouched evaluation set are available.
+
 
 Run the controlled comparison:
 

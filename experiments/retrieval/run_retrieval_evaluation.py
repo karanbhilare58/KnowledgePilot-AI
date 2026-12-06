@@ -14,12 +14,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
 import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from bs4 import BeautifulSoup
 from qdrant_client import QdrantClient
 
 from backend.ingestion.chunking import chunk_document
@@ -29,6 +31,8 @@ from backend.ingestion.embedding import (
     SentenceTransformerEncoder,
     embed_and_upsert_chunks,
 )
+from backend.ingestion.normalization import normalize_document
+from backend.ingestion.schema import Document
 from backend.retrieval import (
     BM25Retriever,
     DenseRetriever,
@@ -37,7 +41,7 @@ from backend.retrieval import (
 )
 from backend.retrieval.hybrid import RetrievalComponent
 from backend.vectorstore import QdrantVectorStore
-from experiments.chunking.run_benchmark import load_documents
+from experiments.chunking.run_benchmark import load_documents as load_plain_documents
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
@@ -78,8 +82,10 @@ def load_evaluation_dataset(
     """Load and validate the versioned evidence-span dataset."""
 
     dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
-    if dataset.get("version") not in {"2.1.0", "3.0.0"}:
-        raise ValueError("Supported retrieval evaluation dataset versions: 2.1.0, 3.0.0")
+    if dataset.get("version") not in {"2.1.0", "3.0.0", "4.0.0"}:
+        raise ValueError(
+            "Supported retrieval evaluation dataset versions: 2.1.0, 3.0.0, 4.0.0"
+        )
     if not dataset.get("documents") or not dataset.get("queries"):
         raise ValueError("Evaluation dataset must include documents and queries")
 
@@ -94,8 +100,8 @@ def load_evaluation_dataset(
         split = item.get("split", "development")
         if split not in {"development", "calibration", "test"}:
             raise ValueError(f"Invalid evaluation split for {query_id}: {split}")
-        if dataset["version"] == "3.0.0" and "split" not in item:
-            raise ValueError(f"Dataset v3 query {query_id} must declare a split")
+        if dataset["version"] in {"3.0.0", "4.0.0"} and "split" not in item:
+            raise ValueError(f"Dataset {dataset['version']} query {query_id} must declare a split")
         evidence = item.get("relevant_evidence", [])
         if item.get("answerable") and not evidence:
             raise ValueError(f"Answerable query {query_id} has no evidence labels")
@@ -111,7 +117,7 @@ def load_evaluation_dataset(
             if label.get("source") not in dataset["documents"]:
                 raise ValueError(f"Unknown evidence source in {query_id}: {label.get('source')}")
 
-    if dataset["version"] == "3.0.0":
+    if dataset["version"] in {"3.0.0", "4.0.0"}:
         metadata = dataset.get("document_metadata", {})
         external_docs = set(dataset["documents"]) - {
             path
@@ -219,6 +225,46 @@ def load_evaluation_dataset(
                 )
 
     return dataset
+
+
+def load_documents(document_paths: list[str]) -> dict[str, Document]:
+    """Load benchmark documents, extracting DocBook SGML into readable text.
+
+    The PostgreSQL manual source is retained in its original SGML form. For
+    retrieval only, block-level DocBook elements are extracted, inline markup
+    is removed, and whitespace is normalized before chunking.
+    """
+
+    sgml_paths = [path for path in document_paths if Path(path).suffix.lower() == ".sgml"]
+    plain_paths = [path for path in document_paths if path not in sgml_paths]
+    documents = load_plain_documents(plain_paths)
+
+    for relative_path in sgml_paths:
+        path = ROOT / relative_path
+        if not path.is_file():
+            raise FileNotFoundError(f"Benchmark source not found: {relative_path}")
+        soup = BeautifulSoup(path.read_text(encoding="utf-8"), "xml")
+        blocks: list[str] = []
+        for node in soup.find_all(["title", "para", "programlisting", "synopsis"]):
+            separator = "\n" if node.name in {"programlisting", "synopsis"} else " "
+            content = node.get_text(separator=separator, strip=True)
+            if node.name not in {"programlisting", "synopsis"}:
+                content = re.sub(r"\s+", " ", content)
+            else:
+                content = "\n".join(line.rstrip() for line in content.splitlines()).strip()
+            if content:
+                blocks.append(content)
+        extracted = "\n\n".join(blocks)
+        source = path.relative_to(ROOT).as_posix()
+        document = Document(
+            filename=path.name,
+            file_type="sgml",
+            content=extracted,
+            metadata={"source_path": source, "content_transform": "docbook_block_text_v1"},
+        )
+        documents[source] = normalize_document(document)
+
+    return documents
 
 
 def resolve_evidence_labels(
@@ -834,10 +880,14 @@ def build_report(result: dict[str, Any]) -> str:
                     f"{held_out['answerable_acceptance']:.1%} | "
                     f"{held_out['unanswerable_rejection']:.1%} |"
                 )
+        external_query_count = sum(
+            fold["held_out_test"]["query_count"]
+            for fold in result["methods"]["dense"]["document_holdout"]["folds"]
+        )
         lines.extend(
             [
                 "",
-                "### Out-of-fold results (all 32 external queries)",
+                f"### Out-of-fold results (all {external_query_count} external queries)",
                 "",
                 "| Method | Answerable accepted | Unanswerable rejected | False abstention | False acceptance | Balanced accuracy |",
                 "|---|---:|---:|---:|---:|---:|",
@@ -992,7 +1042,7 @@ def main(argv: list[str] | None = None) -> None:
             evidence_by_query,
         )
 
-    if dataset["version"] == "3.0.0":
+    if dataset["version"] in {"3.0.0", "4.0.0"}:
         document_holdout = evaluate_document_holdout_folds(
             dataset,
             documents,
