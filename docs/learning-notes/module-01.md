@@ -4,6 +4,12 @@
 
 Convert supported source files into one shared representation so downstream normalization, chunking, embedding, and retrieval stages do not need format-specific logic.
 
+## Module task tracking
+
+- Task sections 01–12 are recorded as completed.
+- Task 13 (independent human qrel review) is in progress and has not been completed; human reviewers must fill the two blinded v4 worksheets.
+- This learning note does not define a fixed total task count or formal module exit checklist. Therefore, Task 13 is the only explicitly open task in the recorded sequence, but the number of tasks after it is not yet specified.
+
 ## Data contract
 
 `backend/ingestion/schema.py` defines a Pydantic `Document` model with:
@@ -869,3 +875,71 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured. The next meaningful 
 3. **The fastest method may be a useful first-stage filter:** BM25 is very cheap locally, but it still makes false accepts and false abstentions.
 4. **Hybrid retrieval has a permissiveness trade-off:** it recovered most answerable prompts but allowed many unsupported prompts through its current score policy.
 5. **A model audit is not human annotation:** exact substring and source-scope checks reduce mechanical qrel errors, but human relevance review is still required.
+
+## Task 13 — Independent human qrel review workflow (in progress)
+
+### Why this task cannot be completed by an automated audit
+
+Dataset v4 has 64 provisional external questions. Exact evidence-span matching proves that a quotation exists in the normalized source text; it does not prove the question is correctly classified, that the selected passage completely answers it, or that independent reviewers agree. An AI re-check is still an automated/model judgment, not an independent human annotation. The runtime evidence gate must remain unconfigured until the human review and subsequent evaluation are complete.
+
+### Blinded reviewer worksheets
+
+Two separate worksheets have been prepared:
+
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_1.csv`
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_2.csv`
+
+Each contains all 64 questions, the pinned upstream source URL and commit, the source file path, and the review fields. Neither file reveals the model's provisional answerability or evidence, reducing the risk that reviewers simply agree with the model. Both contain 64 `pending` rows and blank reviewer fields at creation.
+
+`HUMAN_QREL_REVIEW.csv` is retained as the earlier unblinded audit ledger. It is not the primary independent review form. `HUMAN_QREL_REVIEW_GUIDE.md` defines the rubric, evidence quotation format, and adjudication procedure.
+
+### Review rubric
+
+| Reviewer answerability | Meaning | Allowed grade |
+|---|---|---:|
+| `supported` | The pinned source completely answers the question | 2 or 3 |
+| `partial` | The source supports only part of the question or leaves a material ambiguity | 1 or 2 |
+| `unsupported` | The pinned page/chapter does not provide evidence for the answer | 0 |
+
+Grade 3 means direct and complete evidence; grade 2 means clear support through synthesis; grade 1 means weak or partial evidence; grade 0 means no support. Supported/partial rows must include exact source quotation(s), separated with `---` if there are multiple passages. Unsupported rows must include a concise reason. A reviewer may use `needs_adjudication` when the question/source scope is ambiguous.
+
+### Validation and disagreement detection
+
+`experiments/retrieval/validate_human_qrels.py` validates that:
+
+- Both reviewers supplied exactly the 64 expected IDs without duplicates or omissions.
+- Pinned URL, commit, source path, query text, query type, and fold metadata were not changed.
+- Answerability, grade, and status values follow the review schema.
+- Supported/partial quotations exist in the corresponding normalized source text.
+- Answerability and grade disagreements between reviewers are reported for adjudication.
+
+Run the review validator after both reviewers return their files:
+
+```bash
+.venv/bin/python -m experiments.retrieval.validate_human_qrels
+.venv/bin/python -m experiments.retrieval.validate_human_qrels --require-complete
+```
+
+The first command reports progress and issues. The second exits non-zero while there are pending rows, unresolved adjudication flags, invalid records, or disagreements. Exact text validation is a mechanical check; it does not decide whether the human interpretation is correct.
+
+### Current status and dependency
+
+**Status: In progress — awaiting independent reviewers**
+
+| Worksheet | Reviewed | Pending | Adjudication flags |
+|---|---:|---:|---:|
+| Reviewer 1 | 0 | 64 | 0 |
+| Reviewer 2 | 0 | 64 | 0 |
+
+No human labels have been fabricated or inferred. The next action is for two people to independently complete the worksheets, then resolve disagreements and update the canonical dataset labels. Only after that should we re-run grouped evaluation and reconsider threshold calibration.
+
+### What to learn from this task
+
+1. **Blind review reduces anchoring:** reviewers should not see the model's provisional evidence or answerability before making their own judgment.
+2. **Agreement is measurable:** two independent reviews make disagreements visible instead of hiding them in a single annotation.
+3. **Evidence needs source verification:** a quotation must come from the exact pinned page and support the whole answer, not merely share keywords.
+4. **Automation validates structure, not truth:** the validator can check exact spans and consistency rules but cannot replace a human reading the source.
+
+### Module 01 completion count
+
+The current module notes document completed Tasks 01–12 and this one open Task 13. They do not declare a fixed total task count or exit checklist, so the only exact count supported by the current plan is **one explicitly open task: Task 13**. Any additional close-out tasks (for example, claim-level answer generation and citation verification) must be added to the plan rather than assumed to already exist.

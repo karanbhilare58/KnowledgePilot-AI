@@ -18,7 +18,7 @@ The original four official source documents were downloaded on 2026-12-05. Four 
 - Upstream Markdown, reStructuredText, and DocBook SGML source files are retained locally. The PostgreSQL SGML is not indexed as markup: the evaluation loader extracts block-level `title`, `para`, `programlisting`, and `synopsis` content with BeautifulSoup's XML parser, removes inline DocBook tags, and normalizes whitespace before chunking. The original SGML remains unchanged for provenance.
 - The evaluation loader applies the repository's conservative text normalization and BGE-token-aware chunking. Derived in-memory representations do not replace the upstream source files.
 - Each positive query's evidence label is an exact span from its cited normalized local source. Evidence is checked for unique occurrence and chunk containment before evaluation.
-- The 64 external questions and relevance labels in `HUMAN_QREL_REVIEW.csv` are provisional model-authored qrels, not independent human judgments. Reviewer fields remain blank. Suggested `reviewer_answerability` values are `supported`, `unsupported`, or `partial`; reviewers should replace evidence/grade where needed and set `review_status=reviewed` only after checking the source.
+- The 64 external questions and relevance labels in `evaluation_dataset_v4.json` are provisional model-authored qrels, not independent human judgments. `HUMAN_QREL_REVIEWER_1.csv` and `HUMAN_QREL_REVIEWER_2.csv` are separate blinded worksheets: each contains the same pinned source and query but omits provisional labels/evidence to reduce reviewer anchoring. `HUMAN_QREL_REVIEW.csv` is retained as the earlier unblinded audit ledger and is not the primary independent review form.
 - Dataset v4 has 14 documents (six repository-derived and eight external), 118 questions (54 development plus 64 external), and 60 positive evidence spans. Each external source has four positive and four corpus-scoped unsupported prompts.
 
 ## Two-fold grouped source-document holdout
@@ -29,4 +29,4 @@ Fold A calibrates on FastAPI, Sentence Transformers, Docker Compose, and OpenTel
 
 ## Human review status
 
-All 64 rows in `HUMAN_QREL_REVIEW.csv` remain `pending`. Exact-span validation, the source-scope audit, and model-generated provisional labels do not constitute human relevance review or reviewer agreement. `PROVISIONAL_QREL_AUDIT.md` records a model-only consistency pass and must not be described as human review.
+All 64 rows in each blinded reviewer worksheet remain `pending`. Exact-span validation, the source-scope audit, and model-generated provisional labels do not constitute human relevance review or reviewer agreement. `HUMAN_QREL_REVIEW_GUIDE.md` defines the independent two-reviewer process and adjudication rules. `validate_human_qrels.py` checks reviewer files and compares answerability/grade disagreements. `PROVISIONAL_QREL_AUDIT.md` records a model-only consistency pass and must not be described as human review.

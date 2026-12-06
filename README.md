@@ -284,7 +284,21 @@ The grouped out-of-fold answerability results aggregate all 64 external question
 
 BM25 has the best measured balance and lowest false-acceptance rate in this provisional evaluation, but it still accepts 5 of 32 unsupported prompts and rejects 9 of 32 answerable prompts. Hybrid accepts 30 of 32 answerable prompts but also accepts 19 of 32 unsupported prompts. Dense rejects 25 of 32 unsupported prompts but falsely abstains on 11 of 32 answerable prompts. There is no universally safe operating point here; each fold has a different cutoff, so the aggregate is a grouped cross-validation diagnostic, not one production threshold.
 
-The reviewer worksheet now contains 64 external qrels. **All 64 remain pending**, with reviewer fields blank. The audit is model-only and does not count as independent annotation. Keep `EvidenceSufficiencyGate` thresholds empty until independent review, broader source coverage, and a suitably large untouched evaluation set are available.
+The two blinded reviewer worksheets now contain 64 external qrels each. **All 64 remain pending for both reviewers.** The audit is model-only and does not count as independent annotation. `HUMAN_QREL_REVIEW_GUIDE.md` explains the review rubric; `validate_human_qrels.py` validates both completed files and reports disagreements. `HUMAN_QREL_REVIEW.csv` is retained as an unblinded provisional-label audit ledger, not the primary review form. Keep `EvidenceSufficiencyGate` thresholds empty until independent review, disagreement adjudication, broader source coverage, and a suitably large untouched evaluation set are available.
+
+Begin Task 13 by giving each reviewer only their own file:
+
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_1.csv`
+- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_2.csv`
+
+After both files are completed, run:
+
+```bash
+.venv/bin/python -m experiments.retrieval.validate_human_qrels
+.venv/bin/python -m experiments.retrieval.validate_human_qrels --require-complete
+```
+
+The second command should pass only when every row is reviewed, source quotes validate, and no disagreement or adjudication flag remains.
 
 
 Run the controlled comparison:

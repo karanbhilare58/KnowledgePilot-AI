@@ -55,4 +55,5 @@ Fold A calibration sources: FastAPI, Sentence Transformers, Docker Compose, Open
 2. Positive labels each use one grade-3 span. A single span may not capture every valid evidence passage or multi-part answer requirement.
 3. Exact substring validation does not prove that independent reviewers agree the span is best or that a generated answer would be fully entailed.
 4. The corpus now has eight external documents, but four documents per fold side and 16 examples per class remain small. Confidence intervals and further source-family replication are still needed.
-5. All 64 `review_status` cells in `HUMAN_QREL_REVIEW.csv` remain `pending`. A human reviewer must complete the worksheet before these qrels are promoted.
+5. All 64 rows in both blinded worksheets (`HUMAN_QREL_REVIEWER_1.csv` and `HUMAN_QREL_REVIEWER_2.csv`) remain `pending`. A human reviewer must complete the worksheets before these qrels are promoted.
+6. The blinded reviewer files intentionally omit provisional labels and evidence to reduce anchoring. `HUMAN_QREL_REVIEW.csv` remains as an unblinded model-qrel audit ledger only; it is not the primary human-review form.
