@@ -29,4 +29,6 @@ Fold A calibrates on FastAPI, Sentence Transformers, Docker Compose, and OpenTel
 
 ## Human review status
 
+AI_QREL_REVIEW.csv and AI_QREL_REVIEW.md record a separate AI-only source-grounded audit performed at the user's request. It agrees with all 64 provisional labels and validates all 32 positive evidence quotes against normalized source text. This is not human annotation or inter-annotator agreement; the two blinded human worksheets remain untouched and pending.
+
 All 64 rows in each blinded reviewer worksheet remain `pending`. Exact-span validation, the source-scope audit, and model-generated provisional labels do not constitute human relevance review or reviewer agreement. `HUMAN_QREL_REVIEW_GUIDE.md` defines the independent two-reviewer process and adjudication rules. `validate_human_qrels.py` checks reviewer files and compares answerability/grade disagreements. `PROVISIONAL_QREL_AUDIT.md` records a model-only consistency pass and must not be described as human review.

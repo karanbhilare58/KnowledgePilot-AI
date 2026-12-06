@@ -4,6 +4,11 @@ Audit date: 2026-12-06
 Auditor: model-only source consistency review
 Status: provisional; independent human review remains pending
 
+Follow-up: a second, item-level AI source-grounded audit is recorded in
+AI_QREL_REVIEW.md and AI_QREL_REVIEW.csv. It agrees with all 64 provisional
+labels and validates all 32 positive quotes against normalized source text.
+This remains AI-only review, not independent human annotation.
+
 ## Scope and limits
 
 This audit checks that each positive label points to a direct passage in its declared upstream source and that each unsupported prompt asks for a value, limit, default, or guarantee not stated on its scoped page. It is a model-only consistency pass, not an independent annotator, does not establish inter-annotator agreement, and must not be described as human review.

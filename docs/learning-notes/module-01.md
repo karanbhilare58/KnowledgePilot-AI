@@ -7,8 +7,8 @@ Convert supported source files into one shared representation so downstream norm
 ## Module task tracking
 
 - Task sections 01–12 are recorded as completed.
-- Task 13 (independent human qrel review) is in progress and has not been completed; human reviewers must fill the two blinded v4 worksheets.
-- This learning note does not define a fixed total task count or formal module exit checklist. Therefore, Task 13 is the only explicitly open task in the recorded sequence, but the number of tasks after it is not yet specified.
+- Task 13's AI source-grounded audit alternative is complete at the user's request. The separate two-human-reviewer process has not been performed; see the methodology caveat in the Task 13 record.
+- This learning note does not define a fixed total task count or formal module exit checklist. The AI-only alternative completes the recorded Task 13 deliverable; human annotation remains a separate follow-up only if required by the project's research or mentor standards.
 
 ## Data contract
 
@@ -876,9 +876,11 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured. The next meaningful 
 4. **Hybrid retrieval has a permissiveness trade-off:** it recovered most answerable prompts but allowed many unsupported prompts through its current score policy.
 5. **A model audit is not human annotation:** exact substring and source-scope checks reduce mechanical qrel errors, but human relevance review is still required.
 
-## Task 13 — Independent human qrel review workflow (in progress)
+## Task 13 — AI source-grounded qrel audit (completed with methodology deviation)
 
-### Why this task cannot be completed by an automated audit
+At the user's request, an AI-only source audit was performed instead of waiting for two human reviewers. The audit covers all 64 external questions, agrees with all 64 provisional labels, and validates all 32 supported evidence quotations as exact spans in their pinned local sources. The item-level record is in experiments/retrieval/corpus/AI_QREL_REVIEW.csv; the report is AI_QREL_REVIEW.md. This is a completed AI audit, not completed human annotation or inter-annotator agreement.
+
+### Methodological boundary: AI review is not human annotation
 
 Dataset v4 has 64 provisional external questions. Exact evidence-span matching proves that a quotation exists in the normalized source text; it does not prove the question is correctly classified, that the selected passage completely answers it, or that independent reviewers agree. An AI re-check is still an automated/model judgment, not an independent human annotation. The runtime evidence gate must remain unconfigured until the human review and subsequent evaluation are complete.
 
@@ -924,14 +926,16 @@ The first command reports progress and issues. The second exits non-zero while t
 
 ### Current status and dependency
 
-**Status: In progress — awaiting independent reviewers**
+**AI audit status: Complete — 64/64 rows checked, 0 provisional-label disagreements, 0 validator issues.**
+
+**Human review status: Not performed — both blinded worksheets remain untouched, with 64 pending rows each.**
 
 | Worksheet | Reviewed | Pending | Adjudication flags |
 |---|---:|---:|---:|
 | Reviewer 1 | 0 | 64 | 0 |
 | Reviewer 2 | 0 | 64 | 0 |
 
-No human labels have been fabricated or inferred. The next action is for two people to independently complete the worksheets, then resolve disagreements and update the canonical dataset labels. Only after that should we re-run grouped evaluation and reconsider threshold calibration.
+No human labels have been fabricated or inferred. The AI audit did not promote the provisional labels to human-validated ground truth or change the canonical dataset. If the project deliverable requires human annotation, two people must still independently complete the worksheets, disagreements must be adjudicated, and grouped evaluation must be re-run. The evidence gate remains unconfigured.
 
 ### What to learn from this task
 
@@ -942,4 +946,4 @@ No human labels have been fabricated or inferred. The next action is for two peo
 
 ### Module 01 completion count
 
-The current module notes document completed Tasks 01–12 and this one open Task 13. They do not declare a fixed total task count or exit checklist, so the only exact count supported by the current plan is **one explicitly open task: Task 13**. Any additional close-out tasks (for example, claim-level answer generation and citation verification) must be added to the plan rather than assumed to already exist.
+Tasks 01–12 and the AI-only Task 13 alternative are recorded complete. The original independent human-review method remains unperformed and is a separate follow-up only if human-annotated qrels are required. The module notes do not declare a fixed total task count or formal exit checklist, so no larger remaining-task total can be stated.

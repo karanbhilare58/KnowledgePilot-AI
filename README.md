@@ -301,6 +301,12 @@ After both files are completed, run:
 The second command should pass only when every row is reviewed, source quotes validate, and no disagreement or adjudication flag remains.
 
 
+### AI source-grounded qrel audit
+
+At the user's request, an AI-only source audit was completed for all 64 v4 external questions. It found 32 supported and 32 unsupported questions, matched all 64 provisional labels, and passed exact-span validation for all 32 positive evidence quotations. The row-level output is experiments/retrieval/corpus/AI_QREL_REVIEW.csv; the report is experiments/retrieval/corpus/AI_QREL_REVIEW.md. Re-run it with .venv/bin/python -m experiments.retrieval.create_ai_qrel_review and validate it with .venv/bin/python -m experiments.retrieval.validate_ai_qrel_review.
+
+This is not two independent human reviews and does not establish inter-annotator agreement. The blinded human worksheets remain pending. The provisional qrels have not been promoted to human-validated ground truth, and the runtime EvidenceSufficiencyGate remains unconfigured. Complete independent human review only if the project's research or mentor requirements call for human-annotated labels.
+
 Run the controlled comparison:
 
 ```bash
