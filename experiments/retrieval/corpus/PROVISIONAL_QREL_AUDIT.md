@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-06
 Auditor: model-only source consistency review
-Status: provisional; independent human review remains pending
+Status: provisional; AI source-grounded follow-up audit complete; human annotation is not required for the agreed project scope
 
 Follow-up: a second, item-level AI source-grounded audit is recorded in
 AI_QREL_REVIEW.md and AI_QREL_REVIEW.csv. It agrees with all 64 provisional

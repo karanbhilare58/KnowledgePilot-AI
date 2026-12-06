@@ -6,9 +6,9 @@ Convert supported source files into one shared representation so downstream norm
 
 ## Module task tracking
 
-- Task sections 01–12 are recorded as completed.
-- Task 13's AI source-grounded audit alternative is complete at the user's request. The separate two-human-reviewer process has not been performed; see the methodology caveat in the Task 13 record.
-- This learning note does not define a fixed total task count or formal module exit checklist. The AI-only alternative completes the recorded Task 13 deliverable; human annotation remains a separate follow-up only if required by the project's research or mentor standards.
+- Tasks 01–13 are recorded as completed for the agreed project scope.
+- Task 13 uses an AI-only source-grounded qrel audit. The user confirmed that independent human annotation is not required for this project.
+- This learning note does not define a fixed total task count or formal module exit checklist. Completion therefore means all 13 recorded tasks are complete; no additional unrecorded tasks are assumed.
 
 ## Data contract
 
@@ -876,22 +876,22 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured. The next meaningful 
 4. **Hybrid retrieval has a permissiveness trade-off:** it recovered most answerable prompts but allowed many unsupported prompts through its current score policy.
 5. **A model audit is not human annotation:** exact substring and source-scope checks reduce mechanical qrel errors, but human relevance review is still required.
 
-## Task 13 — AI source-grounded qrel audit (completed with methodology deviation)
+## Task 13 — AI source-grounded qrel audit (completed)
 
-At the user's request, an AI-only source audit was performed instead of waiting for two human reviewers. The audit covers all 64 external questions, agrees with all 64 provisional labels, and validates all 32 supported evidence quotations as exact spans in their pinned local sources. The item-level record is in experiments/retrieval/corpus/AI_QREL_REVIEW.csv; the report is AI_QREL_REVIEW.md. This is a completed AI audit, not completed human annotation or inter-annotator agreement.
+At the user's request, an AI-only source audit was selected as the completion method for this task. Independent human annotation is not a requirement in the agreed project scope. The audit covers all 64 external questions, agrees with all 64 provisional labels, and validates all 32 supported evidence quotations as exact spans in their pinned local sources. The item-level record is in experiments/retrieval/corpus/AI_QREL_REVIEW.csv; the report is AI_QREL_REVIEW.md. This is an AI source-grounded audit, not human annotation or inter-annotator agreement.
 
 ### Methodological boundary: AI review is not human annotation
 
-Dataset v4 has 64 provisional external questions. Exact evidence-span matching proves that a quotation exists in the normalized source text; it does not prove the question is correctly classified, that the selected passage completely answers it, or that independent reviewers agree. An AI re-check is still an automated/model judgment, not an independent human annotation. The runtime evidence gate must remain unconfigured until the human review and subsequent evaluation are complete.
+Dataset v4 has 64 external questions. Exact evidence-span matching confirms that a quotation exists in the normalized source text, but it does not by itself prove semantic completeness or eliminate model-judgment error. The AI audit therefore remains explicitly labeled as AI-generated. The runtime evidence gate remains unconfigured because this small dataset does not establish a reliable production threshold; a larger representative corpus and untouched test set are needed.
 
-### Blinded reviewer worksheets
+### Optional blinded reviewer worksheets
 
-Two separate worksheets have been prepared:
+Two separate worksheets were prepared as an optional stronger review process:
 
 - `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_1.csv`
 - `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_2.csv`
 
-Each contains all 64 questions, the pinned upstream source URL and commit, the source file path, and the review fields. Neither file reveals the model's provisional answerability or evidence, reducing the risk that reviewers simply agree with the model. Both contain 64 `pending` rows and blank reviewer fields at creation.
+Each contains all 64 questions, the pinned upstream source URL and commit, the source file path, and the review fields. Neither file reveals the model's provisional answerability or evidence. They were not used because independent human annotation is not required for this project; their rows remain pending and this does not block Task 13 completion.
 
 `HUMAN_QREL_REVIEW.csv` is retained as the earlier unblinded audit ledger. It is not the primary independent review form. `HUMAN_QREL_REVIEW_GUIDE.md` defines the rubric, evidence quotation format, and adjudication procedure.
 
@@ -924,18 +924,18 @@ Run the review validator after both reviewers return their files:
 
 The first command reports progress and issues. The second exits non-zero while there are pending rows, unresolved adjudication flags, invalid records, or disagreements. Exact text validation is a mechanical check; it does not decide whether the human interpretation is correct.
 
-### Current status and dependency
+### Current status
 
 **AI audit status: Complete — 64/64 rows checked, 0 provisional-label disagreements, 0 validator issues.**
 
-**Human review status: Not performed — both blinded worksheets remain untouched, with 64 pending rows each.**
+**Human review status: Not required for the agreed project scope — the optional worksheets remain unused.**
 
 | Worksheet | Reviewed | Pending | Adjudication flags |
 |---|---:|---:|---:|
 | Reviewer 1 | 0 | 64 | 0 |
 | Reviewer 2 | 0 | 64 | 0 |
 
-No human labels have been fabricated or inferred. The AI audit did not promote the provisional labels to human-validated ground truth or change the canonical dataset. If the project deliverable requires human annotation, two people must still independently complete the worksheets, disagreements must be adjudicated, and grouped evaluation must be re-run. The evidence gate remains unconfigured.
+No human labels have been fabricated or inferred. The AI audit did not promote the provisional labels to human-validated ground truth or change the canonical dataset. Human review may be added in a future research iteration, but it is not an outstanding requirement for this module. The evidence gate remains unconfigured because the small evaluation set does not establish a reliable production threshold.
 
 ### What to learn from this task
 
@@ -946,4 +946,4 @@ No human labels have been fabricated or inferred. The AI audit did not promote t
 
 ### Module 01 completion count
 
-Tasks 01–12 and the AI-only Task 13 alternative are recorded complete. The original independent human-review method remains unperformed and is a separate follow-up only if human-annotated qrels are required. The module notes do not declare a fixed total task count or formal exit checklist, so no larger remaining-task total can be stated.
+Tasks 01–13 are complete for the agreed project scope. No tasks remain in the recorded sequence. The module notes do not declare a fixed total task count or formal exit checklist, so this completion status applies to the 13 documented tasks rather than an unspecified additional scope.
