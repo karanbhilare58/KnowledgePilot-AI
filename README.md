@@ -21,7 +21,7 @@ The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical
 
 **Module 2 — Agentic RAG answer generation: in progress.**
 
-The initial provider-neutral generation contracts are implemented: bounded evidence-context construction, claim-level evidence references, explicit abstention states, and structural citation-reference validation. LLM provider integration, semantic claim verification, bounded agentic refinement, persistent lexical indexing, and production authorization are not yet implemented. The evidence sufficiency gate remains uncalibrated and fail-closed. See `docs/learning-notes/module-02.md`.
+Tasks 01 and 02 are implemented: bounded evidence-context construction, claim-level evidence references, explicit abstention states, citation-reference validation, a provider-neutral chat contract, a Groq Chat Completions adapter, an untrusted-evidence prompt policy, and strict Pydantic parsing of model JSON. The provider uses JSON Object Mode for broad model compatibility; schema conformance is enforced locally and invalid output is rejected rather than repaired. Semantic claim verification, evidence-gate orchestration, bounded agentic refinement, persistent lexical indexing, and production authorization are not yet implemented. The evidence sufficiency gate remains uncalibrated and fail-closed. See `docs/learning-notes/module-02.md`.
 
 ## Repository structure
 
@@ -36,7 +36,13 @@ backend/
     pipeline.py     # File-type router
   vectorstore/      # Qdrant collection, upsert, and search adapter
   retrieval/        # Dense, BM25, RRF, and hybrid retrieval components
-  generation/       # Evidence context, answer contracts, and citation validation
+  generation/
+    providers/       # Provider protocol and Groq Chat Completions adapter
+    prompts.py       # Grounding and untrusted-evidence prompt policy
+    parsing.py       # Strict JSON and Pydantic response validation
+    schema.py        # Evidence, claim, and answer contracts
+    context.py       # Bounded evidence-context construction
+    citations.py     # Citation-reference integrity validation
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)
@@ -50,7 +56,7 @@ docs/
 tests/
   unit/ingestion/   # Ingestion and indexing unit tests
   unit/retrieval/   # Retrieval service unit tests
-  unit/generation/  # Evidence context and answer-contract tests
+  unit/generation/  # Prompt, provider, parsing, and answer-contract tests
 requirements.txt
 ```
 

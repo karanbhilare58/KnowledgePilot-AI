@@ -1,0 +1,228 @@
+"""Groq Chat Completions adapter using the documented HTTP API."""
+
+from __future__ import annotations
+
+import math
+import os
+import time
+from collections.abc import Callable
+from typing import Any, Self
+
+import httpx
+
+from backend.generation.providers.base import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
+
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+_RETRYABLE_STATUS_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
+
+
+class GroqProviderError(RuntimeError):
+    """Base exception for Groq API failures."""
+
+
+class GroqAuthenticationError(GroqProviderError):
+    """The API rejected the supplied credentials."""
+
+
+class GroqRateLimitError(GroqProviderError):
+    """The API rate limit was reached after the configured retries."""
+
+
+class GroqRequestError(GroqProviderError):
+    """The API rejected the request for a non-retryable reason."""
+
+
+class GroqAvailabilityError(GroqProviderError):
+    """The API or network remained unavailable after retries."""
+
+
+class GroqResponseError(GroqProviderError):
+    """The API returned a malformed or incomplete response envelope."""
+
+
+class GroqChatCompletionProvider:
+    """Synchronous Groq adapter with explicit timeouts and bounded retries.
+
+    The adapter uses JSON Object Mode for broad model compatibility. The
+    caller must still validate the returned JSON against its application
+    schema; valid JSON does not imply schema compliance.
+    """
+
+    def __init__(
+        self,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        timeout_seconds: float = 30.0,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.25,
+        client: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        selected_model = (model or os.getenv("GROQ_MODEL") or "").strip()
+        selected_key = (api_key or os.getenv("GROQ_API_KEY") or "").strip()
+
+        if not selected_model:
+            raise ValueError("Set model or provide the GROQ_MODEL environment variable")
+        if not selected_key:
+            raise ValueError(
+                "Set api_key or provide the GROQ_API_KEY environment variable"
+            )
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be a finite positive number")
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int):
+            raise TypeError("max_retries must be an integer")
+        if max_retries < 0:
+            raise ValueError("max_retries cannot be negative")
+        if (
+            not math.isfinite(retry_backoff_seconds)
+            or retry_backoff_seconds < 0
+        ):
+            raise ValueError("retry_backoff_seconds must be finite and non-negative")
+
+        self.model = selected_model
+        self._api_key = selected_key
+        self._timeout_seconds = timeout_seconds
+        self._max_retries = max_retries
+        self._retry_backoff_seconds = retry_backoff_seconds
+        self._sleep = sleep
+        self._owns_client = client is None
+        self._client = client or httpx.Client(timeout=timeout_seconds)
+
+    def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+        """Send one JSON-mode chat completion request to Groq."""
+
+        payload = {
+            "model": self.model,
+            "messages": [message.model_dump() for message in request.messages],
+            "temperature": request.temperature,
+            "max_completion_tokens": request.max_completion_tokens,
+            "response_format": {"type": "json_object"},
+            "stream": False,
+            "n": 1,
+        }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = self._client.post(
+                    GROQ_CHAT_COMPLETIONS_URL,
+                    headers=headers,
+                    json=payload,
+                    timeout=self._timeout_seconds,
+                )
+            except httpx.TransportError as exc:
+                if attempt >= self._max_retries:
+                    raise GroqAvailabilityError(
+                        "Groq request failed after network retries"
+                    ) from exc
+                self._sleep(self._backoff_delay(attempt))
+                continue
+
+            if (
+                response.status_code in _RETRYABLE_STATUS_CODES
+                and attempt < self._max_retries
+            ):
+                self._sleep(self._backoff_delay(attempt, response))
+                continue
+
+            if not response.is_success:
+                self._raise_http_error(response)
+
+            return self._parse_response(response)
+
+        raise GroqAvailabilityError("Groq request exhausted its retry budget")
+
+    def close(self) -> None:
+        """Close the HTTP client only when this adapter created it."""
+
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _backoff_delay(
+        self,
+        attempt: int,
+        response: httpx.Response | None = None,
+    ) -> float:
+        if response is not None:
+            retry_after = response.headers.get("Retry-After")
+            if retry_after:
+                try:
+                    delay = float(retry_after)
+                    if math.isfinite(delay) and delay > 0:
+                        return min(delay, 5.0)
+                except ValueError:
+                    pass
+        return min(self._retry_backoff_seconds * (2**attempt), 5.0)
+
+    @staticmethod
+    def _raise_http_error(response: httpx.Response) -> None:
+        detail = f"HTTP {response.status_code}"
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict) and isinstance(error.get("message"), str):
+                detail = error["message"][:500]
+
+        status = response.status_code
+        if status in {401, 403}:
+            raise GroqAuthenticationError(f"Groq authentication failed: {detail}")
+        if status == 429:
+            raise GroqRateLimitError(f"Groq rate limit exceeded: {detail}")
+        if status >= 500 or status in _RETRYABLE_STATUS_CODES:
+            raise GroqAvailabilityError(f"Groq service unavailable: {detail}")
+        raise GroqRequestError(f"Groq rejected the request: {detail}")
+
+    def _parse_response(self, response: httpx.Response) -> ChatCompletionResponse:
+        try:
+            payload: Any = response.json()
+        except ValueError as exc:
+            raise GroqResponseError("Groq returned a non-JSON response body") from exc
+
+        if not isinstance(payload, dict):
+            raise GroqResponseError("Groq response must be a JSON object")
+
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1:
+            raise GroqResponseError("Groq response must contain exactly one choice")
+
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise GroqResponseError("Groq response choice must be an object")
+
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise GroqResponseError("Groq response is missing its message object")
+
+        content = message.get("content")
+        finish_reason = choice.get("finish_reason")
+        response_model = payload.get("model") or self.model
+        if not isinstance(content, str) or not content.strip():
+            raise GroqResponseError("Groq response has empty or non-text content")
+        if not isinstance(finish_reason, str) or not finish_reason:
+            raise GroqResponseError("Groq response is missing finish_reason")
+        if not isinstance(response_model, str) or not response_model:
+            raise GroqResponseError("Groq response is missing the model identifier")
+
+        return ChatCompletionResponse(
+            content=content,
+            model=response_model,
+            finish_reason=finish_reason,
+            provider="groq",
+        )

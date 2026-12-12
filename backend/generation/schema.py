@@ -45,6 +45,8 @@ class EvidenceContext(BaseModel):
 class AnswerClaim(BaseModel):
     """One factual statement and the retrieved passages cited for it."""
 
+    model_config = ConfigDict(extra="forbid")
+
     text: str = Field(min_length=1, max_length=4_000)
     evidence_ids: list[str] = Field(min_length=1, max_length=20)
 
@@ -68,7 +70,7 @@ class AnswerClaim(BaseModel):
 class GeneratedAnswer(BaseModel):
     """Structured answer output; abstention is an explicit first-class state."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     status: Literal["answered", "abstained"]
     claims: list[AnswerClaim] = Field(default_factory=list, max_length=50)
