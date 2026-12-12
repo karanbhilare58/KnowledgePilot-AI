@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,13 +23,18 @@ from backend.generation.semantic_verification import (
 )
 
 LABELS = ("supported", "contradicted", "insufficient")
-DEFAULT_DATASET = Path("experiments/generation/claim_verification_v1.json")
+DEFAULT_DATASET = Path("experiments/generation/claim_verification_v2.json")
 
 
 def load_cases(path: Path) -> tuple[dict, list[dict]]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("version") != "claim-verification-v1" or not data.get("cases"):
-        raise ValueError("Expected a non-empty claim-verification-v1 dataset")
+    version = data.get("version")
+    if (
+        not isinstance(version, str)
+        or re.fullmatch(r"claim-verification-v\d+", version) is None
+        or not data.get("cases")
+    ):
+        raise ValueError("Expected a non-empty versioned claim-verification dataset")
     cases = data["cases"]
     if len(cases) > 50:
         raise ValueError("Current verifier contract supports at most 50 claims")
@@ -108,12 +114,19 @@ def metrics(rows: list[dict]) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
-    parser.add_argument("--output-json", type=Path, default=Path("experiments/generation/claim_verification_v1_results.json"))
-    parser.add_argument("--output-md", type=Path, default=Path("experiments/generation/claim_verification_v1_results.md"))
+    parser.add_argument("--output-json", type=Path)
+    parser.add_argument("--output-md", type=Path)
     parser.add_argument("--max-completion-tokens", type=int, default=6000)
     args = parser.parse_args()
 
     dataset, cases = load_cases(args.dataset)
+    version_slug = dataset["version"].replace("-", "_")
+    output_json = args.output_json or Path(
+        f"experiments/generation/{version_slug}_results.json"
+    )
+    output_md = args.output_md or Path(
+        f"experiments/generation/{version_slug}_results.md"
+    )
     answer, context = build_inputs(cases)
     model = os.getenv("GROQ_VERIFIER_MODEL") or os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL
     provider = GroqChatCompletionProvider(model=model)
@@ -152,9 +165,9 @@ def main() -> None:
         "results": rows,
         "label_limitations": dataset["label_policy"]["limitations"],
     }
-    args.output_json.parent.mkdir(parents=True, exist_ok=True)
-    args.output_md.parent.mkdir(parents=True, exist_ok=True)
-    args.output_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     summary = report["metrics"]
     lines = [
@@ -190,13 +203,13 @@ def main() -> None:
         ))
     if not errors:
         lines.append("No incorrect cases.")
-    args.output_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    output_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("Dataset: {} ({} cases)".format(dataset["version"], len(cases)))
     print(f"Model: {model}")
     print("Accuracy: {:.3f}".format(summary["accuracy"]))
     print("Macro F1: {:.3f}".format(summary["macro_f1"]))
-    print(f"JSON report: {args.output_json}")
-    print(f"Markdown report: {args.output_md}")
+    print(f"JSON report: {output_json}")
+    print(f"Markdown report: {output_md}")
 
 
 if __name__ == "__main__":

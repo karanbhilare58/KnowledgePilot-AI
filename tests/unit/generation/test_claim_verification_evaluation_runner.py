@@ -6,26 +6,30 @@ from experiments.generation.run_claim_verification_evaluation import (
     metrics,
 )
 
-DATASET = Path("experiments/generation/claim_verification_v1.json")
+DATASETS = [
+    Path("experiments/generation/claim_verification_v1.json"),
+    Path("experiments/generation/claim_verification_v2.json"),
+]
 
 
 def test_evaluation_runner_builds_aligned_claims_and_passages():
-    _, cases = load_cases(DATASET)
-    answer, context = build_inputs(cases)
+    for dataset_path in DATASETS:
+        _, cases = load_cases(dataset_path)
+        answer, context = build_inputs(cases)
 
-    assert len(answer.claims) == len(cases)
-    assert len(context.passages) == sum(
-        len(case["evidence"]) for case in cases
-    )
-    assert context.included_characters == sum(
-        len(passage.text) for passage in context.passages
-    )
-    assert all(
-        set(claim.evidence_ids).issubset(
-            {passage.evidence_id for passage in context.passages}
+        assert len(answer.claims) == len(cases)
+        assert len(context.passages) == sum(
+            len(case["evidence"]) for case in cases
         )
-        for claim in answer.claims
-    )
+        assert context.included_characters == sum(
+            len(passage.text) for passage in context.passages
+        )
+        assert all(
+            set(claim.evidence_ids).issubset(
+                {passage.evidence_id for passage in context.passages}
+            )
+            for claim in answer.claims
+        )
 
 
 def test_metrics_calculation_reports_accuracy_and_per_class_scores():

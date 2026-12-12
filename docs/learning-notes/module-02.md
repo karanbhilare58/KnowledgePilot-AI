@@ -33,16 +33,17 @@ This module is provider-neutral at the domain-contract boundary. LLM API clients
 - Claims citing IDs outside the supplied context are withheld and converted to an explicit abstention.
 - Provider and parsing failures propagate to the caller rather than being disguised as successful answers.
 
-**Task 04 — Claim-to-evidence semantic verification: implemented and offline-verified (76 generation tests; 198 repository tests passing); live model evaluation pending.**
+**Task 04 — Claim-to-evidence semantic verification: implemented, offline-tested, and live-evaluated on two versioned diagnostic datasets.**
 
 - Added the `ClaimEvidenceVerifier` Protocol and `LLMClaimEvidenceVerifier`.
 - The verifier checks each claim against the combined text of only its cited passages and emits `supported`, `contradicted`, or `insufficient`.
 - Supporting evidence IDs must be a subset of the claim's original citations; local validation rejects unknown claims, missing checks, duplicate checks, and fabricated support IDs.
 - The answer service withholds the complete answer if any claim is contradicted or insufficient. Accepted claims retain only the IDs the verifier marked as materially supporting.
 - A missing semantic verifier also withholds factual claims. No answer is returned solely because its citation IDs exist.
-- Added 37 source-grounded evaluation cases in `experiments/generation/claim_verification_v1.json`, an evaluation runner, and exact source-excerpt integrity tests.
+- Added the original 37-case dataset (`claim_verification_v1.json`) and a revised 37-case dataset (`claim_verification_v2.json`). The v2 dataset expands incomplete evidence for CV021, re-adjudicates CV004 and CV033 against their pinned source text, and preserves v1 unchanged for reproducibility.
+- Added an evaluation runner that supports both dataset versions and writes version-specific JSON/Markdown reports by default.
 
-The LLM verifier uses the same provider protocol but can be configured with a separate provider/model. Reusing the same model for generation and verification can produce correlated errors; separate calls are not independent validation. No live Groq evaluation request has been made.
+The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL`. The v1 run scored 0.919 accuracy / 0.882 macro F1. The v2 run scored 0.973 accuracy / 0.957 macro F1 (36/37 correct); CV020 remains the only disagreement (expected `contradicted`, predicted `insufficient`). These are diagnostic results on project-authored provisional labels, not independent human validation or production reliability evidence. Reusing the same model for generation and verification can still produce correlated errors.
 
 ## Architectural boundaries
 
@@ -318,23 +319,24 @@ Using the same model for answer generation and verification can produce correlat
 
 ### Versioned evaluation set
 
-`experiments/generation/claim_verification_v1.json` contains 37 claims grounded in the pinned official local corpus: Docker Compose, Kubernetes ConfigMaps, Sentence Transformers, Prometheus, PostgreSQL, and FastAPI. The cases include direct support, explicit contradictions, missing information, model/modality scope, example-versus-default traps, numeric details, and command/configuration scope.
+`experiments/generation/claim_verification_v1.json` and `claim_verification_v2.json` each contain 37 claims grounded in the pinned official local corpus: Docker Compose, Kubernetes ConfigMaps, Sentence Transformers, Prometheus, PostgreSQL, and FastAPI. V1 is retained as the original evaluation snapshot. V2 expands the cited text for claims whose initial evidence did not cover the full assertion and records source-based label adjudications; its source excerpts are still checked against the pinned files. The cases include direct support, explicit contradictions, missing information, model/modality scope, example-versus-default traps, numeric details, and command/configuration scope.
 
-The dataset's source-integrity test verifies that every evidence excerpt still exists in its named pinned source snapshot. Its 37 labels are project-authored provisional annotations (21 supported, 10 contradicted, 6 insufficient), not human-validated gold judgments; the class distribution is imbalanced. The suite is a regression diagnostic, not sufficient evidence for a production reliability claim.
+The dataset source-integrity tests verify that every evidence excerpt still exists in its named pinned source snapshot. V2 labels are project-authored provisional annotations (21 supported, 10 contradicted, 6 insufficient), not human-validated gold judgments; the class distribution is imbalanced. CV020 remains a boundary case: the source says some Sentence Transformer models support non-text modalities, while the claim says every model supports audio and video. The current provisional label is `contradicted`, but a stricter reading may classify the excerpt as `insufficient` because it does not explicitly state that other models lack those modalities. Keep this case visible for future adjudication rather than treating the 0.973 score as definitive.
 
-Run one batched verifier evaluation after loading local credentials:
+Run one batched verifier evaluation after loading local credentials. Use the tested verifier override explicitly; this avoids the Qwen model selected by the current `GROQ_MODEL` in the local `.env`:
 
 ```bash
 set -a && source .env && set +a
+GROQ_VERIFIER_MODEL=openai/gpt-oss-120b \
 .venv/bin/python -m experiments.generation.run_claim_verification_evaluation
 ```
 
-The runner sends one strict-schema verifier request for all cases, matches returned checks by `claim_index` (not model output order), and writes:
+The runner sends one strict-schema verifier request for all cases, matches returned checks by `claim_index` (not model output order), and selects the dataset version from `DEFAULT_DATASET` (currently v2). It writes versioned outputs automatically:
 
-- `experiments/generation/claim_verification_v1_results.json`
-- `experiments/generation/claim_verification_v1_results.md`
+- `experiments/generation/claim_verification_v2_results.json`
+- `experiments/generation/claim_verification_v2_results.md`
 
-The report includes overall accuracy, macro F1, per-verdict precision/recall/F1, a confusion matrix, and incorrect-case rationales. This is a live Groq API call and may incur usage charges. The current implementation work did not execute that call; no live model score is being claimed.
+Pass `--dataset experiments/generation/claim_verification_v1.json` to reproduce the original run; the runner derives v1 output filenames unless explicit output paths are supplied. Reports include overall accuracy, macro F1, per-verdict precision/recall/F1, a confusion matrix, and incorrect-case rationales. Live Groq requests may incur usage charges.
 
 ### Task 04 verification
 
@@ -347,7 +349,7 @@ The offline tests cover:
 - Prompt handling of injected instructions inside evidence passages.
 - Strict-schema provider requests and parsing of verifier results.
 - Service behavior when the verifier is missing, succeeds, fails, or returns invalid data.
-- All 37 evaluation excerpts against their pinned source snapshots.
+- All v1 and v2 evaluation excerpts against their pinned source snapshots, plus explicit regression checks for the three v2 case corrections.
 - Dataset input construction, confusion metrics, and evaluation runner CLI.
 
 Full checks:

@@ -1,0 +1,498 @@
+{
+  "dataset_version": "claim-verification-v1",
+  "model": "openai/gpt-oss-120b",
+  "provider": "groq",
+  "run_timestamp_utc": "2026-12-12T09:49:10.459981+00:00",
+  "metrics": {
+    "case_count": 37,
+    "accuracy": 0.918918918918919,
+    "macro_f1": 0.8816135084427766,
+    "confusion_matrix": {
+      "supported": {
+        "supported": 20,
+        "contradicted": 0,
+        "insufficient": 1
+      },
+      "contradicted": {
+        "supported": 0,
+        "contradicted": 9,
+        "insufficient": 1
+      },
+      "insufficient": {
+        "supported": 0,
+        "contradicted": 1,
+        "insufficient": 5
+      }
+    },
+    "per_label": {
+      "supported": {
+        "support": 21,
+        "precision": 1.0,
+        "recall": 0.9523809523809523,
+        "f1": 0.975609756097561
+      },
+      "contradicted": {
+        "support": 10,
+        "precision": 0.9,
+        "recall": 0.9,
+        "f1": 0.9
+      },
+      "insufficient": {
+        "support": 6,
+        "precision": 0.7142857142857143,
+        "recall": 0.8333333333333334,
+        "f1": 0.7692307692307692
+      }
+    }
+  },
+  "results": [
+    {
+      "case_id": "CV001",
+      "category": "direct",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "Compose does not wait for a container to be ready by default; it waits only until the container is running.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV001-E1"
+      ],
+      "rationale": "Passage explicitly states Compose does not wait until a container is \"ready\", only until it's running, matching the claim.",
+      "correct": true
+    },
+    {
+      "case_id": "CV002",
+      "category": "negation",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "Compose waits until a container is ready by default before starting dependent services.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage says Compose does NOT wait until a container is ready, contradicting the claim that it does.",
+      "correct": true
+    },
+    {
+      "case_id": "CV003",
+      "category": "configuration-condition",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "The service_healthy condition waits for a dependency to be healthy, as defined by its healthcheck, before starting the dependent service.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV003-E1"
+      ],
+      "rationale": "Passage defines `service_healthy` as waiting for a dependency to be healthy via healthcheck before starting the dependent service.",
+      "correct": true
+    },
+    {
+      "case_id": "CV004",
+      "category": "configuration-condition",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "The service_started condition waits until the dependency has passed its healthcheck.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage does not mention the `service_started` condition; no evidence to support or contradict the claim.",
+      "correct": false
+    },
+    {
+      "case_id": "CV005",
+      "category": "ordering",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "In the example, db and redis are created before web.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV005-E1"
+      ],
+      "rationale": "Passage states `db` and `redis` are created before `web`.",
+      "correct": true
+    },
+    {
+      "case_id": "CV006",
+      "category": "ordering",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "Compose removes web before db and redis in the example.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV006-E1"
+      ],
+      "rationale": "Passage states `web` is removed before `db` and `redis`.",
+      "correct": true
+    },
+    {
+      "case_id": "CV007",
+      "category": "ordering",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "Compose removes db before web in the example.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage says `web` is removed before `db` and `redis`, contradicting the claim that `db` is removed before `web`.",
+      "correct": true
+    },
+    {
+      "case_id": "CV008",
+      "category": "scope",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "The Compose documentation establishes a universal ten-second startup timeout for every dependency.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage mentions a retry interval of 10 seconds, not a universal startup timeout for every dependency.",
+      "correct": true
+    },
+    {
+      "case_id": "CV009",
+      "category": "numeric",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "The example db healthcheck has a start_period of 10 seconds.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage shows `start_period: 30s`, not 10 seconds as claimed.",
+      "correct": true
+    },
+    {
+      "case_id": "CV010",
+      "category": "scope",
+      "source_path": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "claim": "The example configures the db healthcheck to retry every ten seconds, up to five times.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV010-E1"
+      ],
+      "rationale": "Passage confirms the service is retried every 10 seconds, up to 5 times.",
+      "correct": true
+    },
+    {
+      "case_id": "CV011",
+      "category": "numeric",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "A ConfigMap can contain up to 2 MiB of data.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage limits ConfigMap data to 1 MiB, contradicting the 2 MiB claim.",
+      "correct": true
+    },
+    {
+      "case_id": "CV012",
+      "category": "security",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "A ConfigMap does not provide secrecy or encryption.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV012-E1"
+      ],
+      "rationale": "Passage explicitly says ConfigMap does not provide secrecy or encryption.",
+      "correct": true
+    },
+    {
+      "case_id": "CV013",
+      "category": "security",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "Kubernetes ConfigMaps automatically encrypt confidential values.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage states ConfigMap does not provide secrecy or encryption, opposite of the claim.",
+      "correct": true
+    },
+    {
+      "case_id": "CV014",
+      "category": "namespace",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "A Pod and the ConfigMap it refers to must be in the same namespace.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV014-E1"
+      ],
+      "rationale": "Passage requires the Pod and ConfigMap to be in the same namespace.",
+      "correct": true
+    },
+    {
+      "case_id": "CV015",
+      "category": "namespace",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "A Pod can directly refer to a ConfigMap in a different namespace using its Pod spec.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage says Pod and ConfigMap must be in the same namespace, contradicting the claim of cross‑namespace reference.",
+      "correct": true
+    },
+    {
+      "case_id": "CV016",
+      "category": "data-format",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "ConfigMap data stores UTF-8 strings, while binaryData stores base64-encoded binary data.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV016-E1"
+      ],
+      "rationale": "Passage describes `data` as UTF‑8 strings and `binaryData` as base64‑encoded binary data.",
+      "correct": true
+    },
+    {
+      "case_id": "CV017",
+      "category": "updates",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "An application using the Kubernetes API directly can subscribe to ConfigMap updates and react when the ConfigMap changes.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV017-E1"
+      ],
+      "rationale": "Passage notes that using the Kubernetes API directly allows subscribing to ConfigMap updates.",
+      "correct": true
+    },
+    {
+      "case_id": "CV018",
+      "category": "scope",
+      "source_path": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "claim": "Every ConfigMap is automatically mounted as a read-only volume in every Pod that references it.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage mentions common usage but does not state that every ConfigMap is automatically mounted as a read‑only volume in every referencing Pod.",
+      "correct": true
+    },
+    {
+      "case_id": "CV019",
+      "category": "modality",
+      "source_path": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "claim": "A Sentence Transformer bi-encoder can produce fixed-size embeddings for text, images, audio, video, or combinations, depending on the model.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV019-E1"
+      ],
+      "rationale": "Passage says the bi‑encoder calculates a fixed‑size embedding for texts, images, audio, video, or combinations, depending on the model.",
+      "correct": true
+    },
+    {
+      "case_id": "CV020",
+      "category": "scope",
+      "source_path": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "claim": "Every Sentence Transformer model supports audio and video inputs.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage says only some Sentence Transformer models support inputs beyond text, contradicting the claim that every model supports audio and video.",
+      "correct": true
+    },
+    {
+      "case_id": "CV021",
+      "category": "retrieval-method",
+      "source_path": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "claim": "For retrieval tasks, encode_query and encode_document are recommended methods that can apply query/document prompts and task settings.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage confirms the methods are recommended for retrieval but does not mention their ability to apply query/document prompts or task settings.",
+      "correct": false
+    },
+    {
+      "case_id": "CV022",
+      "category": "numeric-scope",
+      "source_path": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "claim": "Every Sentence Transformer model always produces 384-dimensional embeddings.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage shows a dimension example [3, 384] but does not state that all models always produce 384‑dimensional embeddings.",
+      "correct": true
+    },
+    {
+      "case_id": "CV023",
+      "category": "time-series",
+      "source_path": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "claim": "A Prometheus time series is uniquely identified by its metric name and optional key-value labels.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV023-E1"
+      ],
+      "rationale": "Passage defines time series identification by metric name and optional labels.",
+      "correct": true
+    },
+    {
+      "case_id": "CV024",
+      "category": "label-semantics",
+      "source_path": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "claim": "A label with an empty value is considered equivalent to the label not existing.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV024-E1"
+      ],
+      "rationale": "Passage states labels with empty values are equivalent to missing labels.",
+      "correct": true
+    },
+    {
+      "case_id": "CV025",
+      "category": "label-semantics",
+      "source_path": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "claim": "A label with an empty value is always a distinct time-series dimension from a missing label.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage says empty label values are equivalent to non‑existent labels, contradicting the claim of distinctness.",
+      "correct": true
+    },
+    {
+      "case_id": "CV026",
+      "category": "samples",
+      "source_path": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "claim": "A Prometheus sample consists of a float64 or native histogram value and a millisecond-precision timestamp.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV026-E1"
+      ],
+      "rationale": "Passage lists a float64 or native histogram value and a millisecond‑precision timestamp as components of a sample.",
+      "correct": true
+    },
+    {
+      "case_id": "CV027",
+      "category": "reserved-labels",
+      "source_path": "experiments/retrieval/corpus/external/prometheus_data_model.md",
+      "claim": "Label names beginning with two underscores are reserved for internal Prometheus use.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV027-E1"
+      ],
+      "rationale": "Passage mandates that label names starting with `__` are reserved for internal use.",
+      "correct": true
+    },
+    {
+      "case_id": "CV028",
+      "category": "index-planner",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "PostgreSQL maintains an index when a table is modified and uses it only when the planner estimates it is more efficient than a sequential scan.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV028-E1"
+      ],
+      "rationale": "Passage explains indexes are updated on table modification and used when more efficient than a sequential scan.",
+      "correct": true
+    },
+    {
+      "case_id": "CV029",
+      "category": "index-planner",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "PostgreSQL always uses an available index for every query that has a WHERE clause.",
+      "expected_verdict": "contradicted",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage indicates indexes are used only when the planner deems them more efficient, not always for every WHERE query.",
+      "correct": true
+    },
+    {
+      "case_id": "CV030",
+      "category": "command-scope",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "Indexes can benefit UPDATE and DELETE commands with search conditions and can be used in join searches.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV030-E1"
+      ],
+      "rationale": "Passage states indexes benefit UPDATE and DELETE with search conditions and can be used in join searches.",
+      "correct": true
+    },
+    {
+      "case_id": "CV031",
+      "category": "default-index",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "PostgreSQL creates B-tree indexes by default when CREATE INDEX is used without a type.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV031-E1"
+      ],
+      "rationale": "Passage says CREATE INDEX defaults to B‑tree indexes.",
+      "correct": true
+    },
+    {
+      "case_id": "CV032",
+      "category": "concurrency",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "By default, INSERT, UPDATE, and DELETE writes are blocked until an index build finishes.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV032-E1"
+      ],
+      "rationale": "Passage notes that INSERT, UPDATE, DELETE writes are blocked until index build finishes.",
+      "correct": true
+    },
+    {
+      "case_id": "CV033",
+      "category": "performance-scope",
+      "source_path": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+      "claim": "Creating an index guarantees that every INSERT becomes faster.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "contradicted",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage warns that indexes add overhead and do not guarantee faster INSERTs, contradicting the claim.",
+      "correct": false
+    },
+    {
+      "case_id": "CV034",
+      "category": "dependency-injection",
+      "source_path": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "claim": "FastAPI dependency injection lets path operation functions declare what they require, and FastAPI provides those dependencies.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV034-E1"
+      ],
+      "rationale": "Passage describes FastAPI allowing path operation functions to declare required dependencies.",
+      "correct": true
+    },
+    {
+      "case_id": "CV035",
+      "category": "dependency-execution",
+      "source_path": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "claim": "For each new request, FastAPI calls the dependency with the correct parameters, obtains its result, and assigns that result to the path operation parameter.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "supporting_evidence_ids": [
+        "CV035-E1"
+      ],
+      "rationale": "Passage outlines calling the dependency, getting its result, and assigning it to the path operation parameter for each request.",
+      "correct": true
+    },
+    {
+      "case_id": "CV036",
+      "category": "unanswerable-detail",
+      "source_path": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "claim": "The FastAPI dependency tutorial configures a database connection pool size of ten.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage does not mention any database connection pool size configuration.",
+      "correct": true
+    },
+    {
+      "case_id": "CV037",
+      "category": "unanswerable-detail",
+      "source_path": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "claim": "The FastAPI dependency tutorial configures automatic retries for database failures.",
+      "expected_verdict": "insufficient",
+      "predicted_verdict": "insufficient",
+      "supporting_evidence_ids": [],
+      "rationale": "Passage does not discuss automatic retries for database failures.",
+      "correct": true
+    }
+  ],
+  "label_limitations": "Labels are project-authored provisional evaluation annotations. They are not independent human judgments or production gold labels. This small suite is intended for regression diagnostics, not as proof that an LLM judge is reliable."
+}
