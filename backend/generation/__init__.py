@@ -1,9 +1,12 @@
-"""Grounded answer-generation contracts, prompts, and provider interfaces."""
+"""Grounded answer-generation contracts, services, and provider interfaces."""
 
 from backend.generation.citations import validate_answer_citations
 from backend.generation.context import build_evidence_context
 from backend.generation.parsing import StructuredOutputError, parse_generated_answer
-from backend.generation.prompts import build_generation_messages
+from backend.generation.prompts import (
+    GENERATED_ANSWER_JSON_SCHEMA,
+    build_generation_messages,
+)
 from backend.generation.providers import (
     ChatCompletionProvider,
     ChatCompletionRequest,
@@ -17,9 +20,16 @@ from backend.generation.schema import (
     EvidencePassage,
     GeneratedAnswer,
 )
+from backend.generation.service import (
+    AnswerGenerationResponse,
+    AnswerGenerationService,
+)
 
 __all__ = [
+    "GENERATED_ANSWER_JSON_SCHEMA",
     "AnswerClaim",
+    "AnswerGenerationResponse",
+    "AnswerGenerationService",
     "ChatCompletionProvider",
     "ChatCompletionRequest",
     "ChatCompletionResponse",

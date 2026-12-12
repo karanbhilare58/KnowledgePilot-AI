@@ -1,0 +1,257 @@
+import pytest
+
+from backend.generation.providers.base import (
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+)
+from backend.generation.service import AnswerGenerationService
+from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
+from backend.retrieval.schema import RetrievalHit, RetrievalRequest, RetrievalResponse
+
+
+class FakeRetriever:
+    def __init__(self, response: RetrievalResponse) -> None:
+        self.response = response
+        self.requests: list[RetrievalRequest] = []
+
+    def retrieve(self, request: RetrievalRequest) -> RetrievalResponse:
+        self.requests.append(request)
+        return self.response
+
+
+class FakeProvider:
+    def __init__(self, content: str | None = None, error: Exception | None = None):
+        self.content = content or (
+            '{"status":"answered","claims":[{"text":"The token TTL is 60 minutes.",'
+            '"evidence_ids":["chunk-1"]}],"abstention_reason":null}'
+        )
+        self.error = error
+        self.requests: list[ChatCompletionRequest] = []
+
+    def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+        self.requests.append(request)
+        if self.error:
+            raise self.error
+        return ChatCompletionResponse(
+            content=self.content,
+            model="fake-model",
+            finish_reason="stop",
+            provider="fake",
+        )
+
+
+def make_hit(
+    *,
+    chunk_id: str = "chunk-1",
+    text: str = "The token TTL is 60 minutes.",
+    score: float = 0.95,
+) -> RetrievalHit:
+    return RetrievalHit(
+        rank=1,
+        chunk_id=chunk_id,
+        document_id="doc-1",
+        filename="auth-manual.pdf",
+        file_type="pdf",
+        text=text,
+        page_number=3,
+        chunk_index=0,
+        score=score,
+        score_type="cosine",
+        citation="auth-manual.pdf, p. 3",
+        start_char=0,
+        end_char=len(text),
+    )
+
+
+def make_retrieval(*hits: RetrievalHit) -> RetrievalResponse:
+    return RetrievalResponse(
+        query="What is the token TTL?",
+        result_count=len(hits),
+        results=list(hits),
+    )
+
+
+def make_request() -> RetrievalRequest:
+    return RetrievalRequest(
+        query="What is the token TTL?",
+        top_k=5,
+        document_ids=["doc-1"],
+    )
+
+
+def test_default_uncalibrated_gate_abstains_without_calling_provider():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(retriever, provider)
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "not calibrated" in result.answer.abstention_reason
+    assert result.evidence_decision.status == "uncalibrated"
+    assert result.provider is None
+    assert result.model is None
+    assert provider.requests == []
+
+
+def test_empty_retrieval_abstains_without_calling_provider():
+    retriever = FakeRetriever(make_retrieval())
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert result.evidence_decision.reason == "no_candidates"
+    assert provider.requests == []
+
+
+def test_below_threshold_abstains_without_calling_provider():
+    retriever = FakeRetriever(make_retrieval(make_hit(score=0.4)))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert result.evidence_decision.reason == "below_minimum_score"
+    assert provider.requests == []
+
+
+def test_calibrated_test_gate_allows_generation_and_uses_strict_json_schema():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+    request = make_request()
+
+    result = service.answer(request)
+
+    assert retriever.requests == [request]
+    assert result.answer.status == "answered"
+    assert result.answer.claims[0].evidence_ids == ["chunk-1"]
+    assert result.citation_validation is not None
+    assert result.citation_validation.valid is True
+    assert result.provider == "fake"
+    assert result.model == "fake-model"
+    assert len(provider.requests) == 1
+    provider_request = provider.requests[0]
+    assert provider_request.response_schema is not None
+    assert provider_request.strict_json_schema is True
+    assert provider_request.response_schema_name == "knowledgepilot_answer"
+    assert provider_request.response_schema["additionalProperties"] is False
+    assert set(provider_request.response_schema["required"]) == {
+        "status",
+        "claims",
+        "abstention_reason",
+    }
+
+
+def test_model_cannot_cite_an_id_outside_the_context():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider(
+        '{"status":"answered","claims":[{"text":"Invented claim.",'
+        '"evidence_ids":["not-in-context"]}],"abstention_reason":null}'
+    )
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "was withheld" in result.answer.abstention_reason
+    assert result.citation_validation is not None
+    assert result.citation_validation.valid is False
+    assert "not-in-context" in result.citation_validation.errors[0]
+
+
+def test_provider_generated_abstention_is_preserved():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider(
+        '{"status":"abstained","claims":[],"abstention_reason":'
+        '"The manual does not specify that setting."}'
+    )
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert result.answer.abstention_reason == "The manual does not specify that setting."
+    assert result.citation_validation is not None
+    assert result.citation_validation.valid is True
+
+
+def test_no_usable_passages_abstains_before_provider_call():
+    retriever = FakeRetriever(make_retrieval(make_hit(text="   ")))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "no usable evidence" in result.answer.abstention_reason
+    assert provider.requests == []
+
+
+def test_passage_over_context_budget_abstains_before_provider_call():
+    retriever = FakeRetriever(make_retrieval(make_hit(text="x" * 20)))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+        max_characters=10,
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert provider.requests == []
+
+
+def test_provider_failure_is_not_silently_converted_into_an_answer():
+    provider_error = RuntimeError("provider offline")
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider(error=provider_error)
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    with pytest.raises(RuntimeError, match="provider offline"):
+        service.answer(make_request())
+
+
+def test_service_rejects_invalid_context_limits():
+    retriever = FakeRetriever(make_retrieval())
+    provider = FakeProvider()
+
+    with pytest.raises(ValueError, match="max_characters"):
+        AnswerGenerationService(
+            retriever,
+            provider,
+            max_characters=0,
+        )

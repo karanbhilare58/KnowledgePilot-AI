@@ -1,6 +1,6 @@
 """Provider-neutral chat-completion contracts."""
 
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,13 +15,21 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    """Validated settings and messages for one non-streaming completion."""
+    """Validated settings and optional JSON Schema for one completion."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=20)
     temperature: float = Field(default=0.1, ge=0.0, le=2.0, allow_inf_nan=False)
     max_completion_tokens: int = Field(default=1_200, ge=1, le=32_768)
+    response_schema: dict[str, Any] | None = None
+    response_schema_name: str = Field(
+        default="knowledgepilot_answer",
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+    )
+    strict_json_schema: bool = True
 
 
 class ChatCompletionResponse(BaseModel):

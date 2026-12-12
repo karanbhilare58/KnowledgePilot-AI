@@ -232,12 +232,15 @@ def test_provider_rejects_malformed_response_envelopes(payload):
         client.close()
 
 
-def test_provider_requires_api_key_and_model_configuration(monkeypatch):
+def test_provider_uses_production_default_model_and_requires_api_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_MODEL", raising=False)
 
-    with pytest.raises(ValueError, match="GROQ_MODEL"):
-        GroqChatCompletionProvider(api_key="test-secret")
+    provider = GroqChatCompletionProvider(api_key="test-secret")
+    try:
+        assert provider.model == "openai/gpt-oss-120b"
+    finally:
+        provider.close()
 
     with pytest.raises(ValueError, match="GROQ_API_KEY"):
         GroqChatCompletionProvider(model="test-model")

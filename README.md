@@ -21,7 +21,7 @@ The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical
 
 **Module 2 — Agentic RAG answer generation: in progress.**
 
-Tasks 01 and 02 are implemented: bounded evidence-context construction, claim-level evidence references, explicit abstention states, citation-reference validation, a provider-neutral chat contract, a Groq Chat Completions adapter, an untrusted-evidence prompt policy, and strict Pydantic parsing of model JSON. The provider uses JSON Object Mode for broad model compatibility; schema conformance is enforced locally and invalid output is rejected rather than repaired. Semantic claim verification, evidence-gate orchestration, bounded agentic refinement, persistent lexical indexing, and production authorization are not yet implemented. The evidence sufficiency gate remains uncalibrated and fail-closed. See `docs/learning-notes/module-02.md`.
+Tasks 01–03 are implemented: bounded evidence-context construction, claim-level evidence references, explicit abstention states, citation-reference validation, a provider-neutral chat contract, a Groq Chat Completions adapter, an untrusted-evidence prompt policy, strict JSON Schema output for the default production model, local Pydantic response validation, and an orchestration service connecting retrieval, evidence gating, context construction, generation, and citation checks. The default Groq model is `openai/gpt-oss-120b`; JSON Object Mode remains available when a provider request omits a schema. The evidence gate is deliberately uncalibrated and fail-closed, so the default service abstains before making an LLM request. Semantic claim verification, bounded agentic refinement, persistent lexical indexing, and production authorization are not yet implemented. See `docs/learning-notes/module-02.md`.
 
 ## Repository structure
 
@@ -43,6 +43,7 @@ backend/
     schema.py        # Evidence, claim, and answer contracts
     context.py       # Bounded evidence-context construction
     citations.py     # Citation-reference integrity validation
+    service.py       # Retrieval → evidence gate → LLM → citation checks
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)

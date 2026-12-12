@@ -1,9 +1,40 @@
-"""Prompt policy and evidence serialization for grounded answer generation."""
+"""Prompt policy and strict-compatible answer schema."""
 
 import json
+from typing import Any
 
 from backend.generation.providers.base import ChatMessage
-from backend.generation.schema import EvidenceContext, GeneratedAnswer
+from backend.generation.schema import EvidenceContext
+
+GENERATED_ANSWER_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "status": {
+            "type": "string",
+            "enum": ["answered", "abstained"],
+        },
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "evidence_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["text", "evidence_ids"],
+                "additionalProperties": False,
+            },
+        },
+        "abstention_reason": {
+            "type": ["string", "null"],
+        },
+    },
+    "required": ["status", "claims", "abstention_reason"],
+    "additionalProperties": False,
+}
 
 _SYSTEM_INSTRUCTIONS = """You are the answer-generation component of KnowledgePilot AI.
 Answer technical questions using only the evidence passages provided in the user
@@ -33,14 +64,14 @@ OUTPUT RULES
 """
 
 _SCHEMA_JSON = json.dumps(
-    GeneratedAnswer.model_json_schema(),
+    GENERATED_ANSWER_JSON_SCHEMA,
     ensure_ascii=False,
     separators=(",", ":"),
 )
 
 
 def build_generation_messages(context: EvidenceContext) -> list[ChatMessage]:
-    """Create provider-neutral messages with the evidence isolated as JSON data."""
+    """Create provider-neutral messages with evidence isolated as JSON data."""
 
     system_content = _SYSTEM_INSTRUCTIONS + _SCHEMA_JSON
     evidence_payload = {

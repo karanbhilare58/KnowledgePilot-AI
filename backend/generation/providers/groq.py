@@ -16,6 +16,7 @@ from backend.generation.providers.base import (
 )
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 _RETRYABLE_STATUS_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
 
 
@@ -46,9 +47,9 @@ class GroqResponseError(GroqProviderError):
 class GroqChatCompletionProvider:
     """Synchronous Groq adapter with explicit timeouts and bounded retries.
 
-    The adapter uses JSON Object Mode for broad model compatibility. The
-    caller must still validate the returned JSON against its application
-    schema; valid JSON does not imply schema compliance.
+    When a response schema is supplied, the adapter uses Groq Strict JSON
+    Schema mode. Requests without a schema use JSON Object Mode. Application
+    parsing and validation remain enabled in both cases.
     """
 
     def __init__(
@@ -62,11 +63,10 @@ class GroqChatCompletionProvider:
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        selected_model = (model or os.getenv("GROQ_MODEL") or "").strip()
+        selected_model = (
+            model or os.getenv("GROQ_MODEL") or ""
+        ).strip() or DEFAULT_GROQ_MODEL
         selected_key = (api_key or os.getenv("GROQ_API_KEY") or "").strip()
-
-        if not selected_model:
-            raise ValueError("Set model or provide the GROQ_MODEL environment variable")
         if not selected_key:
             raise ValueError(
                 "Set api_key or provide the GROQ_API_KEY environment variable"
@@ -93,17 +93,27 @@ class GroqChatCompletionProvider:
         self._client = client or httpx.Client(timeout=timeout_seconds)
 
     def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
-        """Send one JSON-mode chat completion request to Groq."""
+        """Send one JSON or strict JSON Schema chat completion request to Groq."""
 
         payload = {
             "model": self.model,
             "messages": [message.model_dump() for message in request.messages],
             "temperature": request.temperature,
             "max_completion_tokens": request.max_completion_tokens,
-            "response_format": {"type": "json_object"},
             "stream": False,
             "n": 1,
         }
+        if request.response_schema is None:
+            payload["response_format"] = {"type": "json_object"}
+        else:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.response_schema_name,
+                    "strict": request.strict_json_schema,
+                    "schema": request.response_schema,
+                },
+            }
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",

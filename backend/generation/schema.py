@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class EvidencePassage(BaseModel):
     """An immutable source passage made available to an answer generator."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     evidence_id: str = Field(min_length=1)
     rank: int = Field(ge=1)
@@ -21,7 +21,7 @@ class EvidencePassage(BaseModel):
 class EvidenceContext(BaseModel):
     """Bounded evidence supplied to one generation attempt."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     question: str = Field(min_length=1, max_length=2_000)
     passages: list[EvidencePassage] = Field(default_factory=list)
@@ -104,7 +104,7 @@ class GeneratedAnswer(BaseModel):
 class CitationValidationReport(BaseModel):
     """Structural citation-integrity result; it does not prove semantic support."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     valid: bool
     errors: list[str] = Field(default_factory=list)
