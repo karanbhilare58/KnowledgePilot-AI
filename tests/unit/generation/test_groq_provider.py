@@ -150,6 +150,31 @@ def test_provider_does_not_retry_authentication_failure():
     assert len(attempts) == 1
 
 
+def test_provider_includes_structured_output_failure_details():
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "message": "Failed to generate JSON. Please adjust your prompt.",
+                    "code": "json_validate_failed",
+                    "failed_generation": '{"checks": [broken output]}',
+                }
+            },
+        )
+
+    provider, client = make_provider(handler)
+    try:
+        with pytest.raises(GroqRequestError) as error:
+            provider.complete(make_request())
+    finally:
+        client.close()
+
+    assert "code=json_validate_failed" in str(error.value)
+    assert "failed_generation=" in str(error.value)
+    assert "broken output" in str(error.value)
+
+
 def test_provider_retries_rate_limit_and_raises_typed_error_when_exhausted():
     attempts = []
     delays = []

@@ -187,8 +187,18 @@ class GroqChatCompletionProvider:
 
         if isinstance(body, dict):
             error = body.get("error")
-            if isinstance(error, dict) and isinstance(error.get("message"), str):
-                detail = error["message"][:500]
+            if isinstance(error, dict):
+                if isinstance(error.get("message"), str):
+                    detail = error["message"][:500]
+                code = error.get("code")
+                if isinstance(code, str) and code:
+                    detail += f" [code={code[:100]}]"
+                failed_generation = error.get("failed_generation")
+                if not isinstance(failed_generation, str):
+                    failed_generation = body.get("failed_generation")
+                if isinstance(failed_generation, str) and failed_generation:
+                    excerpt = " ".join(failed_generation.split())[:300]
+                    detail += f" [failed_generation={excerpt!r}]"
 
         status = response.status_code
         if status in {401, 403}:
