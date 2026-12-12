@@ -4,6 +4,11 @@ from backend.generation.providers.base import (
     ChatCompletionRequest,
     ChatCompletionResponse,
 )
+from backend.generation.semantic_verification import (
+    ClaimEvidenceCheck,
+    SemanticVerificationError,
+    SemanticVerificationResult,
+)
 from backend.generation.service import AnswerGenerationService
 from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
 from backend.retrieval.schema import RetrievalHit, RetrievalRequest, RetrievalResponse
@@ -38,6 +43,28 @@ class FakeProvider:
             finish_reason="stop",
             provider="fake",
         )
+
+
+class FakeClaimVerifier:
+    def __init__(self, verdict: str = "supported") -> None:
+        self.verdict = verdict
+        self.calls = []
+
+    def verify(self, answer, context) -> SemanticVerificationResult:
+        self.calls.append((answer, context))
+        checks = []
+        for index, claim in enumerate(answer.claims, start=1):
+            checks.append(
+                ClaimEvidenceCheck(
+                    claim_index=index,
+                    verdict=self.verdict,
+                    supporting_evidence_ids=(
+                        claim.evidence_ids if self.verdict == "supported" else []
+                    ),
+                    rationale=f"Fake verifier verdict: {self.verdict}",
+                )
+            )
+        return SemanticVerificationResult(checks=checks)
 
 
 def make_hit(
@@ -82,7 +109,12 @@ def make_request() -> RetrievalRequest:
 def test_default_uncalibrated_gate_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
-    service = AnswerGenerationService(retriever, provider)
+    verifier = FakeClaimVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=verifier,
+    )
 
     result = service.answer(make_request())
 
@@ -92,14 +124,17 @@ def test_default_uncalibrated_gate_abstains_without_calling_provider():
     assert result.provider is None
     assert result.model is None
     assert provider.requests == []
+    assert verifier.calls == []
 
 
 def test_empty_retrieval_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval())
     provider = FakeProvider()
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 
@@ -108,14 +143,17 @@ def test_empty_retrieval_abstains_without_calling_provider():
     assert result.answer.status == "abstained"
     assert result.evidence_decision.reason == "no_candidates"
     assert provider.requests == []
+    assert verifier.calls == []
 
 
 def test_below_threshold_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval(make_hit(score=0.4)))
     provider = FakeProvider()
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 
@@ -124,14 +162,17 @@ def test_below_threshold_abstains_without_calling_provider():
     assert result.answer.status == "abstained"
     assert result.evidence_decision.reason == "below_minimum_score"
     assert provider.requests == []
+    assert verifier.calls == []
 
 
-def test_calibrated_test_gate_allows_generation_and_uses_strict_json_schema():
+def test_calibrated_test_gate_generates_then_semantically_verifies():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
     request = make_request()
@@ -143,9 +184,14 @@ def test_calibrated_test_gate_allows_generation_and_uses_strict_json_schema():
     assert result.answer.claims[0].evidence_ids == ["chunk-1"]
     assert result.citation_validation is not None
     assert result.citation_validation.valid is True
+    assert result.semantic_verification is not None
+    assert result.semantic_decision is not None
+    assert result.semantic_decision.valid is True
+    assert result.semantic_decision.supported_claim_count == 1
     assert result.provider == "fake"
     assert result.model == "fake-model"
     assert len(provider.requests) == 1
+    assert len(verifier.calls) == 1
     provider_request = provider.requests[0]
     assert provider_request.response_schema is not None
     assert provider_request.strict_json_schema is True
@@ -164,9 +210,11 @@ def test_model_cannot_cite_an_id_outside_the_context():
         '{"status":"answered","claims":[{"text":"Invented claim.",'
         '"evidence_ids":["not-in-context"]}],"abstention_reason":null}'
     )
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 
@@ -177,6 +225,7 @@ def test_model_cannot_cite_an_id_outside_the_context():
     assert result.citation_validation is not None
     assert result.citation_validation.valid is False
     assert "not-in-context" in result.citation_validation.errors[0]
+    assert verifier.calls == []
 
 
 def test_provider_generated_abstention_is_preserved():
@@ -185,9 +234,11 @@ def test_provider_generated_abstention_is_preserved():
         '{"status":"abstained","claims":[],"abstention_reason":'
         '"The manual does not specify that setting."}'
     )
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 
@@ -197,14 +248,83 @@ def test_provider_generated_abstention_is_preserved():
     assert result.answer.abstention_reason == "The manual does not specify that setting."
     assert result.citation_validation is not None
     assert result.citation_validation.valid is True
+    assert verifier.calls == []
+
+
+def test_missing_semantic_verifier_withholds_generated_claims():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "not configured" in result.answer.abstention_reason
+    assert result.citation_validation is not None
+    assert result.citation_validation.valid is True
+    assert result.semantic_verification is None
+
+
+@pytest.mark.parametrize("verdict", ["contradicted", "insufficient"])
+def test_semantically_unverified_answer_is_withheld(verdict):
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    verifier = FakeClaimVerifier(verdict=verdict)
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert result.semantic_verification is not None
+    assert result.semantic_decision is not None
+    assert result.semantic_decision.valid is True
+    assert f"Claim 1: {verdict}" in result.answer.abstention_reason
+
+
+def test_invalid_verifier_output_is_not_returned_as_an_answer():
+    class InvalidVerifier:
+        def verify(self, answer, context):
+            return SemanticVerificationResult(
+                checks=[
+                    ClaimEvidenceCheck(
+                        claim_index=1,
+                        verdict="supported",
+                        supporting_evidence_ids=["not-cited"],
+                        rationale="invalid reference",
+                    )
+                ]
+            )
+
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=InvalidVerifier(),
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    with pytest.raises(SemanticVerificationError, match="marks uncited evidence"):
+        service.answer(make_request())
 
 
 def test_no_usable_passages_abstains_before_provider_call():
     retriever = FakeRetriever(make_retrieval(make_hit(text="   ")))
     provider = FakeProvider()
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 
@@ -213,14 +333,17 @@ def test_no_usable_passages_abstains_before_provider_call():
     assert result.answer.status == "abstained"
     assert "no usable evidence" in result.answer.abstention_reason
     assert provider.requests == []
+    assert verifier.calls == []
 
 
 def test_passage_over_context_budget_abstains_before_provider_call():
     retriever = FakeRetriever(make_retrieval(make_hit(text="x" * 20)))
     provider = FakeProvider()
+    verifier = FakeClaimVerifier()
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=verifier,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
         max_characters=10,
     )
@@ -229,6 +352,7 @@ def test_passage_over_context_budget_abstains_before_provider_call():
 
     assert result.answer.status == "abstained"
     assert provider.requests == []
+    assert verifier.calls == []
 
 
 def test_provider_failure_is_not_silently_converted_into_an_answer():
@@ -238,6 +362,7 @@ def test_provider_failure_is_not_silently_converted_into_an_answer():
     service = AnswerGenerationService(
         retriever,
         provider,
+        claim_verifier=FakeClaimVerifier(),
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
     )
 

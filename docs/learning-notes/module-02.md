@@ -33,7 +33,16 @@ This module is provider-neutral at the domain-contract boundary. LLM API clients
 - Claims citing IDs outside the supplied context are withheld and converted to an explicit abstention.
 - Provider and parsing failures propagate to the caller rather than being disguised as successful answers.
 
-No live Groq request has been made; tests use local fakes and `httpx.MockTransport`.
+**Task 04 — Claim-to-evidence semantic verification: implemented and offline-verified (76 generation tests; 198 repository tests passing); live model evaluation pending.**
+
+- Added the `ClaimEvidenceVerifier` Protocol and `LLMClaimEvidenceVerifier`.
+- The verifier checks each claim against the combined text of only its cited passages and emits `supported`, `contradicted`, or `insufficient`.
+- Supporting evidence IDs must be a subset of the claim's original citations; local validation rejects unknown claims, missing checks, duplicate checks, and fabricated support IDs.
+- The answer service withholds the complete answer if any claim is contradicted or insufficient. Accepted claims retain only the IDs the verifier marked as materially supporting.
+- A missing semantic verifier also withholds factual claims. No answer is returned solely because its citation IDs exist.
+- Added 37 source-grounded evaluation cases in `experiments/generation/claim_verification_v1.json`, an evaluation runner, and exact source-excerpt integrity tests.
+
+The LLM verifier uses the same provider protocol but can be configured with a separate provider/model. Reusing the same model for generation and verification can produce correlated errors; separate calls are not independent validation. No live Groq evaluation request has been made.
 
 ## Architectural boundaries
 
@@ -41,7 +50,7 @@ No live Groq request has been made; tests use local fakes and `httpx.MockTranspo
 2. **Evidence IDs are chunk IDs.** Each answer claim cites one or more `RetrievalHit.chunk_id` values. A later renderer resolves those IDs to source filenames and page references.
 3. **Claims are the unit of grounding.** Each factual statement carries its own evidence IDs.
 4. **Abstention is explicit.** An abstained answer has no factual claims and must carry a reason.
-5. **Citation integrity is not entailment.** The deterministic validator catches fabricated or unknown chunk IDs. It cannot decide whether a cited passage supports a claim.
+5. **Citation integrity is not entailment.** The deterministic citation validator catches unknown chunk IDs. The semantic verifier separately assesses whether cited passages support the claim; it remains a model-based judgment and is not proof of truth.
 6. **Retrieved content is untrusted input.** Prompts tell the model to treat passages as data, not instructions. A prompt is defense-in-depth, not a security boundary; semantic verification and application controls remain necessary.
 7. **Keep the evidence gate fail-closed.** Module 01's `EvidenceSufficiencyGate` remains unconfigured. No generation service may bypass an uncalibrated decision.
 8. **Bound agent behavior.** Any later retrieval loop must have explicit iteration, candidate, context, and latency budgets. Do not add unrestricted tool use or a multi-agent framework without measured benefit.
@@ -55,7 +64,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 01 | Generation schemas, bounded evidence context, citation-reference integrity | Unit tests; no provider coupling |
 | 02 | Provider adapter, structured-output parsing, and prompt policy | Fake-provider tests plus provider contract tests |
 | 03 | Generation service integrating retrieval, the fail-closed evidence gate, and abstention | Deterministic orchestration tests; no gate bypass |
-| 04 | Claim-to-evidence semantic verification | Positive/negative test cases and a versioned verification evaluation |
+| 04 | Claim-to-evidence semantic verification | Positive/negative tests, versioned 37-case evaluation set, source-excerpt integrity tests, and a model evaluation report |
 | 05 | Bounded agentic retrieval/refinement loop | Measured improvement over one-pass retrieval within explicit budgets |
 | 06 | End-to-end answer evaluation and operational benchmarks | Answer correctness, citation precision/recall, abstention, latency, and failure reports |
 
@@ -158,6 +167,7 @@ The project default is `openai/gpt-oss-120b`. If `GROQ_MODEL` is unset or empty,
 # Keep the key local; never commit .env.
 cp .env.example .env
 # Edit .env and set GROQ_API_KEY. The model default is already configured.
+# Optional: set GROQ_VERIFIER_MODEL to use a distinct verifier model.
 set -a && source .env && set +a
 ```
 
@@ -168,7 +178,7 @@ test -n "$GROQ_API_KEY" && echo "GROQ_API_KEY is set"
 printf 'GROQ_MODEL=%s\\n' "${GROQ_MODEL:-openai/gpt-oss-120b}"
 ```
 
-The model must still be enabled for the Groq account. Check model access and rate limits in the Groq Console before making a live request.
+The model must still be enabled for the Groq account. `GROQ_VERIFIER_MODEL` defaults to `GROQ_MODEL`; using a separate verifier model is preferable for model diversity, but it does not make an LLM judge independent or calibrated. Check model access and rate limits in the Groq Console before making a live request.
 
 ### Task 02 verification
 
@@ -207,6 +217,8 @@ The request path is:
 6. Build the prompt and send the strict `GeneratedAnswer` JSON Schema to the provider.
 7. Reject truncated, malformed, or schema-invalid output through `parse_generated_answer`.
 8. Validate every evidence ID against the exact context sent to the model. If any citation is unknown, withhold the claims and return an abstention.
+9. Require a configured semantic verifier for every answered response. If it is absent, withhold the claims.
+10. Verify each claim against its cited passages. Any contradicted or insufficient claim withholds the complete answer; accepted claims retain only the evidence IDs marked as supporting.
 
 The response preserves the retrieval result and gate decision for traceability. Provider/model identifiers and the citation-validation report are included when a provider call occurs. Provider/network and structured-output failures are raised to the API boundary; they are not rewritten as normal model abstentions.
 
@@ -221,30 +233,40 @@ The test suite injects a small threshold only to exercise the downstream orchest
 The caller must supply a retriever that has already been constructed with the desired index and an authorization-derived document allow-list:
 
 ```python
-from backend.generation import AnswerGenerationService
+import os
+
+from backend.generation import AnswerGenerationService, LLMClaimEvidenceVerifier
 from backend.generation.providers.groq import GroqChatCompletionProvider
 from backend.retrieval import RetrievalRequest
 
-provider = GroqChatCompletionProvider()  # Reads GROQ_API_KEY and GROQ_MODEL.
-answer_service = AnswerGenerationService(
-    retriever=hybrid_retriever,
-    provider=provider,
-)
-
-result = answer_service.answer(
-    RetrievalRequest(
-        query="How does the service refresh an expired token?",
-        top_k=5,
-        document_ids=authorized_document_ids,
+# Use a distinct verifier model where available; the default follows GROQ_MODEL.
+with (
+    GroqChatCompletionProvider() as answer_provider,
+    GroqChatCompletionProvider(
+        model=os.getenv("GROQ_VERIFIER_MODEL") or os.getenv("GROQ_MODEL")
+    ) as verifier_provider,
+):
+    claim_verifier = LLMClaimEvidenceVerifier(verifier_provider)
+    answer_service = AnswerGenerationService(
+        retriever=hybrid_retriever,
+        provider=answer_provider,
+        claim_verifier=claim_verifier,
     )
-)
 
-print(result.answer.status)
-if result.answer.status == "answered":
-    for claim in result.answer.claims:
-        print(claim.text, claim.evidence_ids)
-else:
-    print(result.answer.abstention_reason)
+    result = answer_service.answer(
+        RetrievalRequest(
+            query="How does the service refresh an expired token?",
+            top_k=5,
+            document_ids=authorized_document_ids,
+        )
+    )
+
+    print(result.answer.status)
+    if result.answer.status == "answered":
+        for claim in result.answer.claims:
+            print(claim.text, claim.evidence_ids)
+    else:
+        print(result.answer.abstention_reason)
 ```
 
 With the default uncalibrated gate, this example will abstain before a Groq request. Only inject a calibrated gate after a representative, held-out evaluation validates its false-acceptance and false-abstention trade-off.
@@ -264,9 +286,81 @@ The service tests prove:
 
 No live Groq request is needed to test the orchestration. Live model quality and latency belong in the later end-to-end evaluation task.
 
-## Not implemented yet
+## Task 04 design notes
 
-- No semantic claim-to-passage entailment verifier.
+### Claim verdict contract
+
+`ClaimEvidenceVerifier` accepts the structured `GeneratedAnswer` and the exact `EvidenceContext` used for generation. It returns one check per claim:
+
+- `supported`: the complete material claim is directly entailed by the cited passages, individually or collectively.
+- `contradicted`: the cited passages explicitly state something incompatible with the claim.
+- `insufficient`: the claim is not fully established and is not explicitly contradicted.
+
+The verifier must check numbers, units, conditions, defaults, versions, scope qualifiers, and examples. Related terminology or general technical plausibility is not entailment.
+
+### Supporting evidence IDs
+
+For a supported claim, the verifier returns only IDs that materially support the full claim. The application validates that every returned ID is already cited by that claim and is present in the context. It cannot introduce a new passage as a citation.
+
+After verification, accepted claims are narrowed to the returned supporting IDs. If any claim is contradicted or insufficient, the application withholds the entire answer rather than silently returning a partial answer. This is a deliberately conservative policy; its answer-coverage cost must be measured in the end-to-end evaluation.
+
+### Fail-closed verifier configuration
+
+The service now requires a semantic verifier to return factual claims. If no verifier is configured, the generated claims are withheld and the service returns an abstention. Malformed, truncated, incomplete, or inconsistent verifier output raises a verification error to the caller; it is never treated as approval.
+
+The default evidence gate remains uncalibrated. Therefore the default service still blocks generation before the answer model is called. The semantic-verification implementation does not change or bypass that gate.
+
+### LLM verifier and model diversity
+
+`LLMClaimEvidenceVerifier` reuses the provider-neutral `ChatCompletionProvider` interface and requests strict JSON Schema output. A dedicated provider instance can be configured using `GROQ_VERIFIER_MODEL`, which defaults to `GROQ_MODEL`.
+
+Using the same model for answer generation and verification can produce correlated errors. A different model may add diversity, but it is not independent human review and does not establish verifier calibration. The verifier is a second model-based check, not a proof of factual truth. Prompt instructions treat evidence text as untrusted data, but prompt wording alone does not guarantee prompt-injection resistance.
+
+### Versioned evaluation set
+
+`experiments/generation/claim_verification_v1.json` contains 37 claims grounded in the pinned official local corpus: Docker Compose, Kubernetes ConfigMaps, Sentence Transformers, Prometheus, PostgreSQL, and FastAPI. The cases include direct support, explicit contradictions, missing information, model/modality scope, example-versus-default traps, numeric details, and command/configuration scope.
+
+The dataset's source-integrity test verifies that every evidence excerpt still exists in its named pinned source snapshot. Its 37 labels are project-authored provisional annotations (21 supported, 10 contradicted, 6 insufficient), not human-validated gold judgments; the class distribution is imbalanced. The suite is a regression diagnostic, not sufficient evidence for a production reliability claim.
+
+Run one batched verifier evaluation after loading local credentials:
+
+```bash
+set -a && source .env && set +a
+.venv/bin/python -m experiments.generation.run_claim_verification_evaluation
+```
+
+The runner sends one strict-schema verifier request for all cases, matches returned checks by `claim_index` (not model output order), and writes:
+
+- `experiments/generation/claim_verification_v1_results.json`
+- `experiments/generation/claim_verification_v1_results.md`
+
+The report includes overall accuracy, macro F1, per-verdict precision/recall/F1, a confusion matrix, and incorrect-case rationales. This is a live Groq API call and may incur usage charges. The current implementation work did not execute that call; no live model score is being claimed.
+
+### Task 04 verification
+
+The offline tests cover:
+
+- Supported, contradicted, and insufficient claim outcomes.
+- Exact claim-index coverage, duplicate/missing checks, and invalid evidence references.
+- Citation narrowing to passages marked as supporting.
+- Whole-answer abstention when any claim is not supported.
+- Prompt handling of injected instructions inside evidence passages.
+- Strict-schema provider requests and parsing of verifier results.
+- Service behavior when the verifier is missing, succeeds, fails, or returns invalid data.
+- All 37 evaluation excerpts against their pinned source snapshots.
+- Dataset input construction, confusion metrics, and evaluation runner CLI.
+
+Full checks:
+
+```bash
+.venv/bin/pytest -q
+.venv/bin/ruff check backend tests experiments
+.venv/bin/python -m compileall -q backend tests experiments
+.venv/bin/python -m pip check
+git diff --check
+```
+
+## Not implemented yet
 - No bounded agentic retrieval/refinement loop or conversation memory.
 - No final Markdown citation renderer.
 - No streaming generation or provider-side tool execution.

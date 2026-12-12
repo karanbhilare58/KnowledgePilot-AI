@@ -1,4 +1,4 @@
-"""Orchestration of retrieval, evidence gating, and grounded answer generation."""
+"""Orchestration of retrieval, evidence gating, generation, and verification."""
 
 from typing import Protocol
 
@@ -18,6 +18,13 @@ from backend.generation.providers.base import (
 from backend.generation.schema import (
     CitationValidationReport,
     GeneratedAnswer,
+)
+from backend.generation.semantic_verification import (
+    ClaimEvidenceVerifier,
+    SemanticVerificationDecision,
+    SemanticVerificationResult,
+    apply_semantic_verification,
+    validate_semantic_verification,
 )
 from backend.retrieval.evidence_gate import (
     EvidenceGateDecision,
@@ -42,17 +49,19 @@ class AnswerGenerationResponse(BaseModel):
     evidence_decision: EvidenceGateDecision
     answer: GeneratedAnswer
     citation_validation: CitationValidationReport | None = None
+    semantic_verification: SemanticVerificationResult | None = None
+    semantic_decision: SemanticVerificationDecision | None = None
     provider: str | None = None
     model: str | None = None
 
 
 class AnswerGenerationService:
-    """Retrieve, gate, build context, generate, then validate citations.
+    """Retrieve, gate, generate, then verify claims against cited evidence.
 
     When no gate is injected, a default uncalibrated EvidenceSufficiencyGate
     is created. That gate fails closed and prevents any provider request.
-    Configured thresholds may be injected for controlled evaluation, but this
-    service does not supply or infer production thresholds.
+    When no claim verifier is configured, generated factual claims are withheld.
+    Neither a gate threshold nor a semantic-verification provider is inferred.
     """
 
     def __init__(
@@ -60,6 +69,7 @@ class AnswerGenerationService:
         retriever: RetrievalService,
         provider: ChatCompletionProvider,
         *,
+        claim_verifier: ClaimEvidenceVerifier | None = None,
         evidence_gate: EvidenceSufficiencyGate | None = None,
         max_passages: int = 8,
         max_characters: int = 12_000,
@@ -72,6 +82,7 @@ class AnswerGenerationService:
             raise ValueError("max_characters must be at least 1")
         self.retriever = retriever
         self.provider = provider
+        self.claim_verifier = claim_verifier
         self.evidence_gate = evidence_gate or EvidenceSufficiencyGate()
         self.max_passages = max_passages
         self.max_characters = max_characters
@@ -79,7 +90,7 @@ class AnswerGenerationService:
         self.max_completion_tokens = max_completion_tokens
 
     def answer(self, request: RetrievalRequest) -> AnswerGenerationResponse:
-        """Run one bounded answer attempt with fail-closed evidence gating."""
+        """Run one bounded answer attempt with fail-closed checks at each stage."""
 
         retrieval = self.retriever.retrieve(request)
         decision = self.evidence_gate.evaluate(retrieval)
@@ -124,12 +135,62 @@ class AnswerGenerationService:
                     "context. The answer was withheld."
                 ),
             )
+            return AnswerGenerationResponse(
+                retrieval=retrieval,
+                evidence_decision=decision,
+                answer=generated_answer,
+                citation_validation=citation_report,
+                provider=completion.provider,
+                model=completion.model,
+            )
+
+        if generated_answer.status == "abstained":
+            return AnswerGenerationResponse(
+                retrieval=retrieval,
+                evidence_decision=decision,
+                answer=generated_answer,
+                citation_validation=citation_report,
+                provider=completion.provider,
+                model=completion.model,
+            )
+
+        if self.claim_verifier is None:
+            withheld = GeneratedAnswer(
+                status="abstained",
+                claims=[],
+                abstention_reason=(
+                    "Semantic claim verification is not configured. The generated "
+                    "claims were withheld rather than returned unverified."
+                ),
+            )
+            return AnswerGenerationResponse(
+                retrieval=retrieval,
+                evidence_decision=decision,
+                answer=withheld,
+                citation_validation=citation_report,
+                provider=completion.provider,
+                model=completion.model,
+            )
+
+        semantic_result = self.claim_verifier.verify(generated_answer, context)
+        semantic_decision = validate_semantic_verification(
+            generated_answer,
+            context,
+            semantic_result,
+        )
+        verified_answer = apply_semantic_verification(
+            generated_answer,
+            context,
+            semantic_result,
+        )
 
         return AnswerGenerationResponse(
             retrieval=retrieval,
             evidence_decision=decision,
-            answer=generated_answer,
+            answer=verified_answer,
             citation_validation=citation_report,
+            semantic_verification=semantic_result,
+            semantic_decision=semantic_decision,
             provider=completion.provider,
             model=completion.model,
         )
