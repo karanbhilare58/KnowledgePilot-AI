@@ -13,11 +13,15 @@ KnowledgePilot AI is a technical knowledge assistant built around a retrieval-au
 
 ## Current status
 
-**Module 1 — document ingestion foundation**
+**Module 1 — document ingestion foundation: complete for the agreed 13-task scope.**
 
 Implemented loaders for PDF, DOCX, TXT, and HTML. Each loader produces a shared Pydantic `Document` model. Text normalization preserves technical formatting, and the tokenizer-aware chunker emits provenance-aware `Chunk` records. A BGE embedding adapter and Qdrant vector-store adapter now provide the first dense indexing and search path.
 
-The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, Qdrant indexing, citation-ready dense retrieval, an in-process BM25 lexical index, Reciprocal Rank Fusion (RRF) hybrid retrieval, and optional FlashRank/BGE cross-encoder reranking stages are implemented. Answer generation, persistent lexical indexing, and production authorization are not yet implemented.
+The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical content. It produces 384-dimensional vectors and has a 512-token maximum sequence length. Model-specific tokenization, dense embedding, Qdrant indexing, citation-ready dense retrieval, an in-process BM25 lexical index, Reciprocal Rank Fusion (RRF) hybrid retrieval, and optional FlashRank/BGE cross-encoder reranking stages are implemented.
+
+**Module 2 — Agentic RAG answer generation: in progress.**
+
+The initial provider-neutral generation contracts are implemented: bounded evidence-context construction, claim-level evidence references, explicit abstention states, and structural citation-reference validation. LLM provider integration, semantic claim verification, bounded agentic refinement, persistent lexical indexing, and production authorization are not yet implemented. The evidence sufficiency gate remains uncalibrated and fail-closed. See `docs/learning-notes/module-02.md`.
 
 ## Repository structure
 
@@ -32,6 +36,7 @@ backend/
     pipeline.py     # File-type router
   vectorstore/      # Qdrant collection, upsert, and search adapter
   retrieval/        # Dense, BM25, RRF, and hybrid retrieval components
+  generation/       # Evidence context, answer contracts, and citation validation
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)
@@ -41,10 +46,11 @@ experiments/
   embedding/        # Dense retrieval experiments
   retrieval/        # Dense vs. BM25 vs. hybrid RRF evaluation
 docs/
-  learning-notes/   # Engineering notes and experiments
+  learning-notes/   # Engineering notes and experiments (Modules 01 and 02)
 tests/
   unit/ingestion/   # Ingestion and indexing unit tests
   unit/retrieval/   # Retrieval service unit tests
+  unit/generation/  # Evidence context and answer-contract tests
 requirements.txt
 ```
 
