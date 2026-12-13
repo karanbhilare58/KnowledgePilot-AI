@@ -362,8 +362,19 @@ Full checks:
 git diff --check
 ```
 
+
+## Task 05 design notes — bounded query refinement
+
+`QueryRefinementRetriever` wraps an existing retriever and runs the original query first. `LLMQueryRefiner` uses the existing provider-neutral `ChatCompletionProvider` contract to propose up to two focused alternatives in one strict-JSON-schema model call. The retrieval layer depends on a `QueryRefiner` Protocol and does not depend on Groq.
+
+The hard runtime budget is one initial retrieval plus at most two alternative retrievals, with one refinement-model call. Each follow-up request preserves the original document allow-list, file-type filters, score threshold, and other request policy. Empty authorization scopes fail closed before retrieval or model invocation. Duplicate alternatives and alternatives identical to the original query are skipped. The original and alternative rankings are merged with RRF; raw similarity scores are not compared across queries.
+
+Retrieved excerpts passed to the refiner are bounded to five passages and 600 characters per passage by default, and are explicitly treated as untrusted data. Provider, parsing, and invalid-contract failures propagate to the caller. The refiner does not recursively call itself or bypass the evidence gate. The final ranking uses the RRF score type, which remains uncalibrated unless separately evaluated; the default evidence gate therefore continues to abstain.
+
+Focused tests cover the query/retrieval budget, RRF ordering, duplicate suppression, authorization-filter preservation, fail-closed empty scopes, recovery from an empty first pass, strict structured output, prompt bounds, truncation, and malformed output. The paired evaluator compares Hybrid RRF against Hybrid RRF plus refinement on the same v4 corpus and split. Both calibration and test runs completed. On the held-out test, nDCG@10 changed by +0.004 and MRR by +0.024, but Recall@10 fell by 0.062 and median latency increased from 31.8 ms to 11.44 s. The component is therefore retained as an opt-in experiment and is not wired into the default retrieval path. The local repository passes 220 tests, Ruff, compileall, pip check, and diff check. See `docs/learning-notes/task-05-bounded-query-refinement-results.md` for both split results and the decision.
+
 ## Not implemented yet
-- No bounded agentic retrieval/refinement loop or conversation memory.
+- No conversation memory.
 - No final Markdown citation renderer.
 - No streaming generation or provider-side tool execution.
 - No production authorization or tenant boundary; this remains an API-layer responsibility.

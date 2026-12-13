@@ -9,6 +9,11 @@ from backend.retrieval.evidence_gate import (
 from backend.retrieval.fusion import reciprocal_rank_fusion
 from backend.retrieval.hybrid import HybridRetriever
 from backend.retrieval.query_cache import CachedQueryEncoder
+from backend.retrieval.refinement import (
+    QueryRefinementResult,
+    QueryRefinementRetriever,
+    QueryRefiner,
+)
 from backend.retrieval.reranker import FlashRankReranker
 from backend.retrieval.reranking import RerankingRetriever
 from backend.retrieval.retriever import DenseRetriever
@@ -24,6 +29,9 @@ __all__ = [
     "EvidenceSufficiencyGate",
     "FlashRankReranker",
     "HybridRetriever",
+    "QueryRefinementResult",
+    "QueryRefinementRetriever",
+    "QueryRefiner",
     "RerankingRetriever",
     "RetrievalHit",
     "RetrievalRequest",

@@ -202,6 +202,35 @@ def test_provider_retries_rate_limit_and_raises_typed_error_when_exhausted():
     assert delays == [0.5, 0.5]
 
 
+def test_provider_uses_token_reset_header_when_retry_after_is_absent():
+    attempts = []
+    delays = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        if len(attempts) == 1:
+            return httpx.Response(
+                429,
+                headers={"x-ratelimit-reset-tokens": "690ms"},
+                json={"error": {"message": "token rate limit"}},
+            )
+        return httpx.Response(200, json=SUCCESS_BODY)
+
+    provider, client = make_provider(
+        handler,
+        max_retries=1,
+        sleep=delays.append,
+    )
+    try:
+        result = provider.complete(make_request())
+    finally:
+        client.close()
+
+    assert result.provider == "groq"
+    assert len(attempts) == 2
+    assert delays == [pytest.approx(0.69)]
+
+
 def test_provider_does_not_retry_bad_request():
     attempts = []
 

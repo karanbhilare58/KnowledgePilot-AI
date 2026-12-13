@@ -13,6 +13,12 @@ from backend.generation.providers import (
     ChatCompletionResponse,
     ChatMessage,
 )
+from backend.generation.query_refinement import (
+    QUERY_REFINEMENT_JSON_SCHEMA,
+    LLMQueryRefiner,
+    QueryRefinementError,
+    build_query_refinement_messages,
+)
 from backend.generation.schema import (
     AnswerClaim,
     CitationValidationReport,
@@ -38,6 +44,7 @@ from backend.generation.service import (
 
 __all__ = [
     "GENERATED_ANSWER_JSON_SCHEMA",
+    "QUERY_REFINEMENT_JSON_SCHEMA",
     "AnswerClaim",
     "AnswerGenerationResponse",
     "AnswerGenerationService",
@@ -52,6 +59,8 @@ __all__ = [
     "EvidencePassage",
     "GeneratedAnswer",
     "LLMClaimEvidenceVerifier",
+    "LLMQueryRefiner",
+    "QueryRefinementError",
     "SemanticVerificationDecision",
     "SemanticVerificationError",
     "SemanticVerificationResult",
@@ -59,6 +68,7 @@ __all__ = [
     "apply_semantic_verification",
     "build_evidence_context",
     "build_generation_messages",
+    "build_query_refinement_messages",
     "build_semantic_verification_messages",
     "parse_generated_answer",
     "validate_answer_citations",

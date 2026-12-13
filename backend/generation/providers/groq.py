@@ -167,14 +167,34 @@ class GroqChatCompletionProvider:
         response: httpx.Response | None = None,
     ) -> float:
         if response is not None:
-            retry_after = response.headers.get("Retry-After")
-            if retry_after:
+            # Groq's Retry-After header is authoritative when present. The
+            # token-reset header is always available and may use values such
+            # as "690ms" or "7.66s", so consult it when Retry-After is absent.
+            for header_name in ("Retry-After", "x-ratelimit-reset-tokens"):
+                raw_delay = response.headers.get(header_name)
+                if not raw_delay:
+                    continue
                 try:
-                    delay = float(retry_after)
-                    if math.isfinite(delay) and delay > 0:
-                        return min(delay, 5.0)
+                    delay = float(raw_delay)
                 except ValueError:
-                    pass
+                    value = raw_delay.strip().lower()
+                    if value.endswith("ms"):
+                        multiplier = 0.001
+                        numeric = value[:-2]
+                    elif value.endswith("s"):
+                        multiplier = 1.0
+                        numeric = value[:-1]
+                    elif value.endswith("m"):
+                        multiplier = 60.0
+                        numeric = value[:-1]
+                    else:
+                        continue
+                    try:
+                        delay = float(numeric) * multiplier
+                    except ValueError:
+                        continue
+                if math.isfinite(delay) and delay > 0:
+                    return min(delay, 60.0)
         return min(self._retry_backoff_seconds * (2**attempt), 5.0)
 
     @staticmethod
