@@ -373,6 +373,68 @@ Retrieved excerpts passed to the refiner are bounded to five passages and 600 ch
 
 Focused tests cover the query/retrieval budget, RRF ordering, duplicate suppression, authorization-filter preservation, fail-closed empty scopes, recovery from an empty first pass, strict structured output, prompt bounds, truncation, and malformed output. The paired evaluator compares Hybrid RRF against Hybrid RRF plus refinement on the same v4 corpus and split. Both calibration and test runs completed. On the held-out test, nDCG@10 changed by +0.004 and MRR by +0.024, but Recall@10 fell by 0.062 and median latency increased from 31.8 ms to 11.44 s. The component is therefore retained as an opt-in experiment and is not wired into the default retrieval path. The local repository passes 220 tests, Ruff, compileall, pip check, and diff check. See `docs/learning-notes/task-05-bounded-query-refinement-results.md` for both split results and the decision.
 
+## Task 06 design notes — end-to-end answer evaluation
+
+The evaluation runner at `experiments/generation/run_answer_evaluation.py` measures
+the complete retrieval-to-answer path without changing production defaults. It
+uses dataset v4 source-group calibration/test folds, calibrates an RRF evidence
+gate threshold only on the calibration group, and applies it unchanged to the
+held-out group. It records answerability/abstention outcomes, citation
+precision/recall against annotated source offsets, semantic-verifier verdict
+counts, provider calls, per-stage latency, and per-query failures.
+
+The runner supports a bounded smoke sample through `--max-queries` and an
+evaluation-only context limit through `--max-context-characters`. The context
+limit defaults to 12,000 characters; a run using a smaller limit records that
+setting in its JSON report. Every completed test query is saved immediately to
+an atomic checkpoint beside the selected JSON report. Re-running the same
+command resumes only unfinished query IDs; dataset hash, fold, model IDs,
+embedding configuration, and token/context limits must match. Use `--fresh` to
+discard the prior checkpoint and restart that evaluation. Gate thresholds are
+never written to application configuration.
+
+After both complete source-holdout reports have been generated, combine their
+per-query decisions with:
+
+```bash
+.venv/bin/python -m experiments.generation.summarize_answer_evaluation_folds \
+  --fold-a-json experiments/generation/answer_evaluation_v4_fold_a_gpt_oss20b_results.json \
+  --fold-b-json experiments/generation/answer_evaluation_v4_fold_b_gpt_oss20b_results.json \
+  --output-json experiments/generation/answer_evaluation_v4_out_of_fold_results.json \
+  --output-md experiments/generation/answer_evaluation_v4_out_of_fold_results.md
+```
+
+The summarizer validates that both full folds contain the expected, disjoint
+held-out query IDs and use identical model/evaluation settings. It calculates
+the 64-query out-of-fold rates from pooled counts while retaining each fold's
+own calibration threshold and gate diagnostic.
+
+**Completed benchmark:** both source-holdout folds completed all 32 held-out
+query records (64 total), using GPT-OSS 20B for generation and verification,
+8,000-character evidence context, 1,024 answer completion tokens, and 512
+verifier completion tokens. The pooled run recorded 12 answers, 22 abstentions,
+and 30 pipeline errors. Twenty-five errors came from the Groq daily token
+quota, which was exhausted during fold B; only 34 of 64 queries completed an
+answer/abstention decision. Successful-decision balanced accuracy was 0.929,
+but this is conditional on those 34 decisions and is not a clean 64-query
+quality result. Citation precision was 0.867 and annotated evidence-span recall
+was 0.344. All 64 retrieval operations succeeded. The out-of-fold evidence-gate
+balanced accuracy was 0.672; each fold used its own calibration threshold, and
+neither threshold is promoted to application configuration. The Groq adapter
+now detects daily-token exhaustion and avoids retrying a quota that cannot
+reset during short backoff intervals.
+
+Dataset v4 contains answerability labels and annotated evidence spans, but no
+canonical natural-language answer keys. Answerability accuracy therefore is
+not exact answer correctness or completeness. Citation alignment is not proof
+of factual correctness, and the semantic verifier's labels are model judgments
+rather than independent human annotations. The dataset labels themselves are
+project-authored and AI-audited. The quota-contaminated two-fold run is an
+operational diagnostic, not clean comparative evidence of answer quality.
+Keep the production evidence gate unconfigured and fail-closed. See
+`docs/learning-notes/task-06-end-to-end-answer-evaluation-results.md` for
+fold-specific and pooled results, quota errors, limitations, and report paths.
+
 ## Not implemented yet
 - No conversation memory.
 - No final Markdown citation renderer.

@@ -1,0 +1,3590 @@
+{
+  "dataset_version": "4.0.0",
+  "fold_id": "fold_b",
+  "evaluation_mode": "full_held_out",
+  "run_timestamp_utc": "2026-12-13T11:59:52.941761+00:00",
+  "query_count": 32,
+  "resumed_query_count": 5,
+  "answerable_query_count": 16,
+  "unanswerable_query_count": 16,
+  "common_development_documents": [
+    "backend/ingestion/chunking/chunker.py",
+    "backend/ingestion/chunking/schema.py",
+    "backend/ingestion/chunking/tokenizer.py",
+    "backend/ingestion/loaders/pdf_loader.py",
+    "backend/ingestion/normalization/text_normalizer.py",
+    "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+  ],
+  "calibration_documents": [
+    "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+    "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+    "experiments/retrieval/corpus/external/prometheus_data_model.md",
+    "experiments/retrieval/corpus/external/qdrant_readme.md"
+  ],
+  "test_documents": [
+    "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+    "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+    "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+    "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+  ],
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "device": "cpu",
+  "chunk_size": 400,
+  "chunk_overlap": 60,
+  "top_k": 10,
+  "candidate_k": 10,
+  "max_passages": 8,
+  "max_context_characters": 8000,
+  "max_completion_tokens": 1024,
+  "verifier_max_completion_tokens": 512,
+  "answer_model": "openai/gpt-oss-20b",
+  "verifier_model": "openai/gpt-oss-20b",
+  "provider": "groq",
+  "retrieval_success_count": 32,
+  "retrieval_error_count": 0,
+  "provider_calls": {
+    "generation": 28,
+    "verification": 3,
+    "total": 31
+  },
+  "evidence_gate": {
+    "score_type": "rrf",
+    "threshold": 0.032262261506047864,
+    "calibration_query_count": 32,
+    "calibration_diagnostic": {
+      "score_type": "rrf",
+      "mixed_score_types": false,
+      "answerable_top_score": {
+        "count": 16,
+        "min": 0.032266458495966696,
+        "median": 0.032654680063458494,
+        "max": 0.03278688524590164
+      },
+      "unanswerable_top_score": {
+        "count": 16,
+        "min": 0.031544957774465976,
+        "median": 0.032266458495966696,
+        "max": 0.03278688524590164
+      },
+      "answerable_without_candidates": 0,
+      "unanswerable_without_candidates": 0,
+      "ranges_overlap": true,
+      "separable_in_correct_direction": false,
+      "best_in_sample_threshold": 0.032262261506047864,
+      "best_in_sample_balanced_accuracy": 0.71875,
+      "best_in_sample_answerable_acceptance": 1.0,
+      "best_in_sample_unanswerable_rejection": 0.4375
+    },
+    "held_out_test": {
+      "score_type": "rrf",
+      "threshold_from_calibration": 0.032262261506047864,
+      "query_count": 32,
+      "answerable_count": 16,
+      "unanswerable_count": 16,
+      "no_candidate_count": 0,
+      "answerable_accepted": 16,
+      "unanswerable_rejected": 4,
+      "answerable_acceptance": 1.0,
+      "unanswerable_rejection": 0.25,
+      "false_abstention_rate": 0.0,
+      "false_acceptance_rate": 0.75,
+      "balanced_accuracy": 0.625
+    },
+    "production_thresholds_modified": false
+  },
+  "answerability": {
+    "query_count": 32,
+    "answered_count": 1,
+    "abstained_count": 4,
+    "error_count": 27,
+    "successful_decision_count": 5,
+    "success_rate": 0.15625,
+    "confusion_matrix": {
+      "expected_answerable": {
+        "answered": 1,
+        "abstained": 0,
+        "error": 15
+      },
+      "expected_unanswerable": {
+        "answered": 0,
+        "abstained": 4,
+        "error": 12
+      }
+    },
+    "accuracy_on_successful_decisions": 1.0,
+    "balanced_accuracy_on_successful_decisions": 1.0,
+    "answered_precision": 1.0,
+    "answered_recall": 1.0,
+    "answered_f1": 1.0,
+    "abstention_precision": 1.0,
+    "abstention_recall": 1.0,
+    "abstention_f1": 1.0,
+    "false_acceptance_rate": 0.0,
+    "false_abstention_rate_including_errors": 0.9375
+  },
+  "citations": {
+    "all_query_citation_precision": 0.0,
+    "answerable_query_citation_precision": 0.0,
+    "answerable_query_citation_recall": 0.0,
+    "cited_chunk_count": 2,
+    "relevant_cited_chunk_count": 0,
+    "gold_evidence_span_count": 16,
+    "gold_evidence_spans_covered": 0,
+    "unanswerable_citation_count": 0,
+    "unanswerable_queries_with_citations": 0,
+    "unanswerable_query_citation_rate": 0.0
+  },
+  "semantic_verification": {
+    "claim_count": 1,
+    "supported": 1,
+    "contradicted": 0,
+    "insufficient": 0,
+    "supported_share": 1.0,
+    "non_supported_share": 0.0
+  },
+  "latency": {
+    "retrieval": {
+      "mean_ms": 56.70581984384171,
+      "median_ms": 45.150378999096574,
+      "p95_ms": 95.8439729984093,
+      "samples": 32
+    },
+    "generation_provider": {
+      "mean_ms": 9942.485105071357,
+      "median_ms": 138.25700800043705,
+      "p95_ms": 121138.68999899933,
+      "samples": 28
+    },
+    "semantic_verification": {
+      "mean_ms": 6346.65775199998,
+      "median_ms": 4321.674904000247,
+      "p95_ms": 13386.310239000522,
+      "samples": 3
+    },
+    "end_to_end": {
+      "mean_ms": 9351.88769209384,
+      "median_ms": 205.91273050013115,
+      "p95_ms": 121182.48110100103,
+      "samples": 32
+    }
+  },
+  "gate_reason_counts": {
+    "meets_minimum_score": 28,
+    "below_minimum_score": 4
+  },
+  "error_stage_counts": {
+    "semantic_verification": 2,
+    "generation_provider": 25
+  },
+  "limitations": "Dataset v4 provides provisional answerability labels and exact source evidence spans, but it does not provide canonical natural-language answer keys. Answerability accuracy therefore measures whether the pipeline answered or abstained, not exact answer wording or completeness. Citation precision/recall measure alignment with the annotated source spans, not full factual correctness. Semantic-verification verdicts are model judgments, not independent human labels. The v4 labels are project-authored and AI-audited; they are not independent human annotations. The RRF gate threshold is calibrated only inside this evaluation process and is not a production setting.",
+  "queries": [
+    {
+      "id": "Q055",
+      "query": "What does dependency injection allow a FastAPI path operation function to declare?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "answered",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": true,
+      "attempted_cited_evidence_ids": [
+        "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+        "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a"
+      ],
+      "final_cited_evidence_ids": [
+        "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+        "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a"
+      ],
+      "claim_count": 1,
+      "claims": [
+        {
+          "text": "Dependency injection allows a FastAPI path operation function to declare dependencies that FastAPI will resolve and inject into the function before it is called.",
+          "evidence_ids": [
+            "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+            "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a"
+          ]
+        }
+      ],
+      "semantic_verdicts": [
+        "supported"
+      ],
+      "abstention_reason": null,
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 19.830475999697228,
+        "generation_provider": 1327.7292780003336,
+        "semantic_verification": 1331.98811299917,
+        "end_to_end": 2680.0312619998294
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 1
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "6f709541f0792eb53411c4133fdb37f21a4757a1c0f8a2381ba68e5fce01c164",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031754032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "db1ead94c6e777b0a026c2033d60b3f589f1ecad8183f2718f16c0f2e1805ca0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125763125763126,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "3f16ace3283d0cc00d1ab723b4076d84fd11f4cd77a1e6ee742c135f62013afd",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "65f8dc11787e9ec115523697c00ca424301272d634a415fa7b3fa5db63cf509f",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030303030303030304,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "90f6f9de882fb5f40c694f197a78d5cb1ab6a667aaa6ea8bd21f180379125803",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029850746268656716,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "01277295fce13eb90a80516a008b425e14b5deefab5c4d8d25bcf788155798b5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "c2b95450832fad10249ab4fc3a8c927346ac2b51220bbf9fc9bf99275a27cb8d",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "3b5e8ece50b2b1d7e7bf89f0a52ffc7aea860db01809ee503b9e1d6514574bde",
+          "source": "backend/ingestion/normalization/text_normalizer.py",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q056",
+      "query": "What does FastAPI do with a dependency function when a new request arrives?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "semantic_verification",
+      "error_type": "GroqRequestError",
+      "error_message": "Groq rejected the request: Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details. [code=json_validate_failed] [failed_generation='max completion tokens reached before generating a valid document']",
+      "latency_ms": {
+        "retrieval": 29.843997001080425,
+        "generation_provider": 1051.0385540001153,
+        "semantic_verification": 13386.310239000522,
+        "end_to_end": 14467.820738998853
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 1
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "db1ead94c6e777b0a026c2033d60b3f589f1ecad8183f2718f16c0f2e1805ca0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.032018442622950824,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "6f709541f0792eb53411c4133fdb37f21a4757a1c0f8a2381ba68e5fce01c164",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125763125763126,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "65f8dc11787e9ec115523697c00ca424301272d634a415fa7b3fa5db63cf509f",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "90f6f9de882fb5f40c694f197a78d5cb1ab6a667aaa6ea8bd21f180379125803",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030303030303030304,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3f16ace3283d0cc00d1ab723b4076d84fd11f4cd77a1e6ee742c135f62013afd",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029850746268656716,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "62b7ac5dc2569622e06f4dca66f8ef5063f424db3c28689692ad5e2a3a8fa140",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "c2b95450832fad10249ab4fc3a8c927346ac2b51220bbf9fc9bf99275a27cb8d",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "883dd0cd2d318ee819793f6b5f7f2ee26f4b33dc7c5f3dedfa22a924444bf5c8",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q057",
+      "query": "How can developers reuse an Annotated dependency declaration without repeating it in every path operation?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "semantic_verification",
+      "error_type": "SemanticVerificationError",
+      "error_message": "Semantic verifier did not finish normally: length",
+      "latency_ms": {
+        "retrieval": 47.318304001237266,
+        "generation_provider": 29962.797580999904,
+        "semantic_verification": 4321.674904000247,
+        "end_to_end": 34332.21701700131
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 1
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "6f709541f0792eb53411c4133fdb37f21a4757a1c0f8a2381ba68e5fce01c164",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "90f6f9de882fb5f40c694f197a78d5cb1ab6a667aaa6ea8bd21f180379125803",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "65f8dc11787e9ec115523697c00ca424301272d634a415fa7b3fa5db63cf509f",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125763125763126,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031024531024531024,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "db1ead94c6e777b0a026c2033d60b3f589f1ecad8183f2718f16c0f2e1805ca0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030536130536130537,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3f16ace3283d0cc00d1ab723b4076d84fd11f4cd77a1e6ee742c135f62013afd",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "580f868beae9f140ff5da5ea98074ee1fb94973cdd3bc02a9f7e369ea68ccf3c",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "62b7ac5dc2569622e06f4dca66f8ef5063f424db3c28689692ad5e2a3a8fa140",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "883dd0cd2d318ee819793f6b5f7f2ee26f4b33dc7c5f3dedfa22a924444bf5c8",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q058",
+      "query": "Where are declarations and validation requirements from dependencies represented in a FastAPI application?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199170, Requested 3539. Please try again in 19m30.288s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 43.45400000056543,
+        "generation_provider": 121138.68999899933,
+        "semantic_verification": 0,
+        "end_to_end": 121182.48110100103
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031544957774465976,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "65f8dc11787e9ec115523697c00ca424301272d634a415fa7b3fa5db63cf509f",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.0315136476426799,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "3f16ace3283d0cc00d1ab723b4076d84fd11f4cd77a1e6ee742c135f62013afd",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03149801587301587,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "01277295fce13eb90a80516a008b425e14b5deefab5c4d8d25bcf788155798b5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "90f6f9de882fb5f40c694f197a78d5cb1ab6a667aaa6ea8bd21f180379125803",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "db1ead94c6e777b0a026c2033d60b3f589f1ecad8183f2718f16c0f2e1805ca0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029631255487269532,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "c2b95450832fad10249ab4fc3a8c927346ac2b51220bbf9fc9bf99275a27cb8d",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "6f709541f0792eb53411c4133fdb37f21a4757a1c0f8a2381ba68e5fce01c164",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "c0374b037acf8d16162e02a1f2da6c809f22b8acd46b3fcd63a1345965139ebb",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q059",
+      "query": "What database connection-pool size does the dependency tutorial configure?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": false,
+      "expected_answerability_reason": "database_pool_configuration_not_documented",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198889, Requested 3360. Please try again in 16m11.568s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 44.25213699869346,
+        "generation_provider": 121198.63609300046,
+        "semantic_verification": 0,
+        "end_to_end": 121243.28964799861
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "b780253c0d93092502b9ca701120e5a281ce88954cec122cd0ad8fe4fc7c474a",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "c2b95450832fad10249ab4fc3a8c927346ac2b51220bbf9fc9bf99275a27cb8d",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.031544957774465976,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "db1ead94c6e777b0a026c2033d60b3f589f1ecad8183f2718f16c0f2e1805ca0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.0315136476426799,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "6f709541f0792eb53411c4133fdb37f21a4757a1c0f8a2381ba68e5fce01c164",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "883dd0cd2d318ee819793f6b5f7f2ee26f4b33dc7c5f3dedfa22a924444bf5c8",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "3f16ace3283d0cc00d1ab723b4076d84fd11f4cd77a1e6ee742c135f62013afd",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03036576949620428,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "9e5b9a6e8b514bd34890f6876558a32aefda3829db76236afb121442a7d86880",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03036576949620428,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "65f8dc11787e9ec115523697c00ca424301272d634a415fa7b3fa5db63cf509f",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02857142857142857,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "62b7ac5dc2569622e06f4dca66f8ef5063f424db3c28689692ad5e2a3a8fa140",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "b0b4e1b264b205197c257c2462debcd04aa3ed3fbf44838947e04fe60f3a0c61",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q060",
+      "query": "What timeout in seconds does FastAPI enforce before cancelling a slow dependency function?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": false,
+      "expected_answerability_reason": "dependency_timeout_not_documented",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198609, Requested 3289. Please try again in 13m39.936s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 17.03738000105659,
+        "generation_provider": 404.2968859994289,
+        "semantic_verification": 0,
+        "end_to_end": 421.5769700003875
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03177805800756621,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03149801587301587,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031024531024531024,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.030621785881252923,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.030536130536130537,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030117753623188408,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029411764705882353,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029211087420042643,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q061",
+      "query": "How many automatic retries does the tutorial configure when a dependency encounters a database error?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": false,
+      "expected_answerability_reason": "retry_policy_not_documented",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198609, Requested 3320. Please try again in 13m53.328s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 39.925734999997076,
+        "generation_provider": 149.25985700028832,
+        "semantic_verification": 0,
+        "end_to_end": 189.63619499845663
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.0304147465437788,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029850746268656716,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02919863597612958,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q062",
+      "query": "What is the maximum number of dependency calls allowed per request by the example application?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+      "answerable": false,
+      "expected_answerability_reason": "dependency_call_limit_not_documented",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.031754032258064516,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 116.84646699904988,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 116.92903899893281
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031754032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.0315136476426799,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.031099324975891997,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.029211087420042643,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.01639344262295082,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q063",
+      "query": "What kinds of input can a Sentence Transformer bi-encoder convert into a fixed-size vector representation?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198608, Requested 3098. Please try again in 12m16.992s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 32.70435699960217,
+        "generation_provider": 134.95427199995902,
+        "semantic_verification": 0,
+        "end_to_end": 167.931463000059
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03149801587301587,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031024531024531024,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.030621785881252923,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02967032967032967,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q064",
+      "query": "How can a bi-encoder and a cross-encoder be combined in a two-stage retrieval pipeline?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198607, Requested 2640. Please try again in 8m58.704s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 66.80591900112631,
+        "generation_provider": 138.12420900103461,
+        "semantic_verification": 0,
+        "end_to_end": 205.48315000087314
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "f54d959b98d76b146e8e9cae4532d5cbc4ad257d13c3948eee24777f17630196",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q065",
+      "query": "How does encode_query prepare the input for a model that defines a query prompt?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198607, Requested 3068. Please try again in 12m3.6s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 25.447116000577807,
+        "generation_provider": 118.86688199956552,
+        "semantic_verification": 0,
+        "end_to_end": 144.56908800093515
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "f54d959b98d76b146e8e9cae4532d5cbc4ad257d13c3948eee24777f17630196",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02877846790890269,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q066",
+      "query": "Which method call in the usage example produces embeddings from the sentences list?",
+      "query_type": "exact_identifier",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198607, Requested 3121. Please try again in 12m26.496s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 32.017808998716646,
+        "generation_provider": 140.46294999934616,
+        "semantic_verification": 0,
+        "end_to_end": 172.79295499974978
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03128054740957967,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "afea67d0fdb9b2cde4b1724b124f5b08679306ae4277d79707971f3e53c431ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029850746268656716,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029411764705882353,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.02857142857142857,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.01639344262295082,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015625,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q067",
+      "query": "What embedding dimension is mandatory for every Sentence Transformer model?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": false,
+      "expected_answerability_reason": "universal_embedding_dimension_not_documented",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198606, Requested 3068. Please try again in 12m3.168s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 87.2961810000561,
+        "generation_provider": 171.466858999338,
+        "semantic_verification": 0,
+        "end_to_end": 259.76188799904776
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "afea67d0fdb9b2cde4b1724b124f5b08679306ae4277d79707971f3e53c431ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.030117753623188408,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.029910714285714284,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.029877369007803793,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q068",
+      "query": "What is the universal maximum token length enforced by the SentenceTransformer encode method?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": false,
+      "expected_answerability_reason": "universal_token_limit_not_documented",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.03200204813108039,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 91.62520099926041,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 91.84884500064072
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "f54d959b98d76b146e8e9cae4532d5cbc4ad257d13c3948eee24777f17630196",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.03177805800756621,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03125,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.031099324975891997,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02967032967032967,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q069",
+      "query": "Which minimum cosine similarity score must a semantic-search result reach according to this guide?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": false,
+      "expected_answerability_reason": "retrieval_similarity_threshold_not_documented",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.03225806451612903,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 44.8608829992736,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 44.96836500038626
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.032018442622950824,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.032018442622950824,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "afea67d0fdb9b2cde4b1724b124f5b08679306ae4277d79707971f3e53c431ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03076923076923077,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.029437229437229435,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "4d36705923de3424f022dab7738e266006310ac2990e43ee368b25d58c7ca192",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q070",
+      "query": "Which exact GPU model is required to run the Sentence Transformers usage examples?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+      "answerable": false,
+      "expected_answerability_reason": "hardware_requirement_not_documented",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198605, Requested 3103. Please try again in 12m17.856s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 20.932376000928343,
+        "generation_provider": 152.7096049994725,
+        "semantic_verification": 0,
+        "end_to_end": 173.8364700013335
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "fba3d39afe91370f0bbdc46e3c53c34dbc0ef8a44cd1d0dbd5967b32070b3b2f",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "afea67d0fdb9b2cde4b1724b124f5b08679306ae4277d79707971f3e53c431ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.031544957774465976,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.030798389007344232,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030309988518943745,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "f54d959b98d76b146e8e9cae4532d5cbc4ad257d13c3948eee24777f17630196",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.028985507246376812,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q087",
+      "query": "Which Compose attribute controls dependency-based startup and shutdown order?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198605, Requested 3269. Please try again in 13m29.568s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 74.28842899935262,
+        "generation_provider": 131.09889500083227,
+        "semantic_verification": 0,
+        "end_to_end": 206.34231099938916
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030330882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030117753623188408,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02857142857142857,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q088",
+      "query": "Does Compose wait for a container to be fully ready or only for it to be running before continuing startup?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198604, Requested 3233. Please try again in 13m13.584s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 95.8439729984093,
+        "generation_provider": 117.39321899949573,
+        "semantic_verification": 0,
+        "end_to_end": 213.96992699919792
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03149801587301587,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030330882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030309988518943745,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q089",
+      "query": "Which dependency condition makes Compose wait for a healthcheck to report a healthy service?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198604, Requested 3300. Please try again in 13m42.528s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 87.50109500033432,
+        "generation_provider": 136.95997600007104,
+        "semantic_verification": 0,
+        "end_to_end": 225.51315599957888
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.031746031746031744,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029631255487269532,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02857142857142857,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q090",
+      "query": "What happens to a dependent service when its dependency is explicitly restarted through a Compose operation and restart is enabled?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198603, Requested 3349. Please try again in 14m3.264s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 87.82736399916757,
+        "generation_provider": 156.9802329995582,
+        "semantic_verification": 0,
+        "end_to_end": 245.65465799969388
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.0315136476426799,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031024531024531024,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029877369007803793,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02857142857142857,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q091",
+      "query": "What is the default global timeout in seconds that Compose waits for every dependency to become ready?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": false,
+      "expected_answerability_reason": "default_dependency_readiness_timeout_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198603, Requested 2932. Please try again in 11m3.12s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 78.39205500022217,
+        "generation_provider": 133.09804299933603,
+        "semantic_verification": 0,
+        "end_to_end": 212.56742300101905
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02967032967032967,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q092",
+      "query": "What is the maximum number of dependencies a Compose service may declare?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": false,
+      "expected_answerability_reason": "maximum_dependency_count_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198602, Requested 3291. Please try again in 13m37.776s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 35.27125600157888,
+        "generation_provider": 127.5113159990724,
+        "semantic_verification": 0,
+        "end_to_end": 163.21879499992065
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125763125763126,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030776515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029857397504456328,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029631255487269532,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.01639344262295082,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014492753623188406,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q093",
+      "query": "How many retries does Compose apply by default when a dependency uses service_started?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": false,
+      "expected_answerability_reason": "service_started_retry_policy_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198601, Requested 3319. Please try again in 13m49.44s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 26.98176199919544,
+        "generation_provider": 435.4755969998223,
+        "semantic_verification": 0,
+        "end_to_end": 462.7903010004957
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03225806451612903,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03177805800756621,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031024531024531024,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q094",
+      "query": "Which default healthcheck interval is applied to all services when a Compose file omits interval?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+      "answerable": false,
+      "expected_answerability_reason": "global_healthcheck_interval_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198601, Requested 3293. Please try again in 13m38.208s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 43.93551100110926,
+        "generation_provider": 125.2955390009447,
+        "semantic_verification": 0,
+        "end_to_end": 169.59570499966503
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "965735990c028c0410eabb15c0a058ace784e285caa31049fbe5e368c6125251",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030536130536130537,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029910714285714284,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q095",
+      "query": "What is the stated purpose of OpenTelemetry signals in an instrumented system?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198600, Requested 2675. Please try again in 9m10.8s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 41.6751419998036,
+        "generation_provider": 131.92229500054964,
+        "semantic_verification": 0,
+        "end_to_end": 173.91081499954453
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03125763125763126,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030798389007344232,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02967032967032967,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.02964426877470356,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "f4845419696ee240ccbd0288052ee4725d72dedbc0eb1e0afc1bc113eea13807",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029631255487269532,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.029437229437229435,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.015625,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q096",
+      "query": "Which four signal categories does this OpenTelemetry page list as currently supported?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198600, Requested 3109. Please try again in 12m18.288s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 45.43987499891955,
+        "generation_provider": 130.36622700019507,
+        "semantic_verification": 0,
+        "end_to_end": 176.14470000080473
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031054405392392875,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "27b7a7800382b89c9c29033f373f3a6963fb59b4194dc621a48a9625bde945ee",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.031054405392392875,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.028985507246376812,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "16d1985386a1d7aa0bdc18bd3fa5764415b4e4a44d8ff06e4745f115d1d18016",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "4b5abb1e4d042fa9301b12f7a4cf91c07fea1f5d5914c8f1b2d54c2e93c0b3e9",
+          "source": "backend/ingestion/loaders/pdf_loader.py",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q097",
+      "query": "How does the page characterize a signal produced by an operating system or application?",
+      "query_type": "external_paraphrase",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198600, Requested 2646. Please try again in 8m58.272s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 43.601402001513634,
+        "generation_provider": 118.1190269999206,
+        "semantic_verification": 0,
+        "end_to_end": 162.05929500029015
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031754032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030309988518943745,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030303030303030304,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "6e495f5eae3a3116ed39d2b7be74faa7af9b92aa59b6d4abaed904e82e7bfb63",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "4e86a5f819b4f8e4e0116e0a896b2d8721d220ea6b7f7234345f55b34416de58",
+          "source": "experiments/retrieval/corpus/external/sentence_transformers_usage.rst",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q098",
+      "query": "Which telemetry categories does the page say are still under development or at the proposal stage?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198599, Requested 2957. Please try again in 11m12.192s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 75.11954199981119,
+        "generation_provider": 168.6771309996402,
+        "semantic_verification": 0,
+        "end_to_end": 244.49501400158624
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030776515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030621785881252923,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030536130536130537,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "d983c38ec8c82090d76a6fc3237d673efdd08a5ceadf2824b3fdefeb8c788cbb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "3849daa5fedade7a17bcdca9d318f79821fd0e25abfb1b3637e3dfee4acf00a9",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q099",
+      "query": "What is the default trace sampling probability configured by OpenTelemetry?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": false,
+      "expected_answerability_reason": "default_trace_sampling_probability_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198598, Requested 2866. Please try again in 10m32.448s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 75.73628899990581,
+        "generation_provider": 131.84009100041294,
+        "semantic_verification": 0,
+        "end_to_end": 208.52870199996687
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.03036576949620428,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030090497737556562,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "22493661bbe44301bcfe228d945ce004c2f3e16352a7ea44879f281c9236b4ec",
+          "source": "backend/ingestion/chunking/schema.py",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q100",
+      "query": "What is the default retention duration for OpenTelemetry metrics?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": false,
+      "expected_answerability_reason": "metrics_retention_duration_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198598, Requested 3001. Please try again in 11m30.768s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 75.78874600039853,
+        "generation_provider": 117.42252099975303,
+        "semantic_verification": 0,
+        "end_to_end": 194.09954200091306
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.031754032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.030536130536130537,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030309988518943745,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "86c0cdac40a08e0aeda06407c77c41c5027bc80e1086adf3cbbea92900329a74",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "22493661bbe44301bcfe228d945ce004c2f3e16352a7ea44879f281c9236b4ec",
+          "source": "backend/ingestion/chunking/schema.py",
+          "score": 0.014925373134328358,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q101",
+      "query": "What is the maximum baggage payload size in bytes defined by this signals overview?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": false,
+      "expected_answerability_reason": "baggage_payload_limit_not_specified",
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03278688524590164,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRateLimitError",
+      "error_message": "Groq rate limit exceeded: Rate limit reached for model `openai/gpt-oss-20b` in organization `[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198598, Requested 2995. Please try again in 11m28.175999999s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing [code=rate_limit_exceeded]",
+      "latency_ms": {
+        "retrieval": 77.44452900078613,
+        "generation_provider": 138.3898069998395,
+        "semantic_verification": 0,
+        "end_to_end": 216.61717599999974
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03278688524590164,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b8d7f86d990ff0abb446208d81c115a837698acac32771c7b95f40167f1508e6",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.029910714285714284,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "f54d959b98d76b146e8e9cae4532d5cbc4ad257d13c3948eee24777f17630196",
+          "source": "backend/ingestion/chunking/tokenizer.py",
+          "score": 0.029418126757516764,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "73a391bdfc7577601c1c1cadd33cfb4af5f12b2385423abf644c9bdccffc3576",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e291bfccdc8f0c3a0e472eca2f5bb2c3d308c09733086431acd688922c804d14",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "0d7e0794f6c7b611075a35d3997bad0374cd238b8bceb5372e18228644305ed1",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q102",
+      "query": "Which network port does this page require exporters to use for telemetry delivery?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+      "answerable": false,
+      "expected_answerability_reason": "exporter_network_port_not_specified",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.03177805800756621,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 89.54092700150795,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 89.7244320003665
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "8b418b857e39c6a1b10fef11088871b3039ba5a51ed4a399542f19c6ac4df8d0",
+          "source": "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+          "score": 0.03177805800756621,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "3558c23327a32bc9f96f1b7b3c406877ac5c752b06e7fedd8419177b455b8bcc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.030776515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "8c9c7ce25d5eac29373c562f9fa753a8854227ab23007d1d82f967488421fbbc",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.028985507246376812,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "1b57e2e2c7b3097110c9dbeb94d01cfa7193054f06e7b575f33d22391c9cda3f",
+          "source": "experiments/chunking/corpus/technical_rag_engineering_guide.md",
+          "score": 0.01639344262295082,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "9797e7dfae0995fe0474a53659548961814f30c1214f37ec7438acee8ec044a5",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "fe14ef75d9d617182e716cf7cb53bd1c8369d534cc5e80c2d5e339322d836260",
+          "source": "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "408ea52a4bf7aa12ea040d20bed3415694e7dcd80fcdcb4867873004641e66bb",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "ecf50fd33d6a2fd0082fd6611bf60ebaee01dfc45faf54977b0449c2ad948de0",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015873015873015872,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "0253d98669f13ddebedfa39fc59a5607a80e8169021d471812e406ac43dbed3e",
+          "source": "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+          "score": 0.015625,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "22493661bbe44301bcfe228d945ce004c2f3e16352a7ea44879f281c9236b4ec",
+          "source": "backend/ingestion/chunking/schema.py",
+          "score": 0.015384615384615385,
+          "score_type": "rrf"
+        }
+      ]
+    }
+  ]
+}

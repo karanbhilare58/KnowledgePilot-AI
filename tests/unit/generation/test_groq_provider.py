@@ -202,6 +202,43 @@ def test_provider_retries_rate_limit_and_raises_typed_error_when_exhausted():
     assert delays == [0.5, 0.5]
 
 
+def test_provider_does_not_retry_daily_token_limit():
+    attempts = []
+    delays = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "60"},
+            json={
+                "error": {
+                    "message": "Rate limit reached for organization `org_secret123` on tokens per day (TPD): limit exhausted. Please try again in 19m30.288s.",
+                    "code": "rate_limit_exceeded",
+                }
+            },
+        )
+
+    provider, client = make_provider(
+        handler,
+        max_retries=2,
+        sleep=delays.append,
+    )
+    try:
+        with pytest.raises(GroqRateLimitError, match="tokens per day") as error:
+            provider.complete(make_request())
+    finally:
+        client.close()
+
+    assert len(attempts) == 1
+    assert delays == []
+    assert "org_secret123" not in str(error.value)
+    assert "organization `[redacted]`" in str(error.value)
+    with pytest.raises(GroqRateLimitError, match="request skipped"):
+        provider.complete(make_request())
+    assert len(attempts) == 1
+
+
 def test_provider_uses_token_reset_header_when_retry_after_is_absent():
     attempts = []
     delays = []

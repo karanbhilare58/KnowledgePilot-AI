@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import time
 from collections.abc import Callable
 from typing import Any, Self
@@ -89,11 +90,18 @@ class GroqChatCompletionProvider:
         self._max_retries = max_retries
         self._retry_backoff_seconds = retry_backoff_seconds
         self._sleep = sleep
+        self._daily_quota_reset_at = 0.0
         self._owns_client = client is None
         self._client = client or httpx.Client(timeout=timeout_seconds)
 
     def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         """Send one JSON or strict JSON Schema chat completion request to Groq."""
+
+        if time.monotonic() < self._daily_quota_reset_at:
+            raise GroqRateLimitError(
+                "Groq daily token quota is exhausted; request skipped until "
+                "the provider's reported reset time"
+            )
 
         payload = {
             "model": self.model,
@@ -134,6 +142,20 @@ class GroqChatCompletionProvider:
                     ) from exc
                 self._sleep(self._backoff_delay(attempt))
                 continue
+
+            if response.status_code == 429 and self._is_daily_token_limit(response):
+                # A daily token allowance cannot recover on the short
+                # per-request retry horizon. Retrying only burns time and
+                # duplicates rejected requests until the quota resets. A
+                # process-local circuit breaker prevents every later
+                # evaluation query from repeating the same rejected call.
+                try:
+                    self._raise_http_error(response)
+                except GroqRateLimitError:
+                    reset_delay = self._daily_token_reset_delay(response)
+                    if reset_delay is not None:
+                        self._daily_quota_reset_at = time.monotonic() + reset_delay
+                    raise
 
             if (
                 response.status_code in _RETRYABLE_STATUS_CODES
@@ -198,6 +220,53 @@ class GroqChatCompletionProvider:
         return min(self._retry_backoff_seconds * (2**attempt), 5.0)
 
     @staticmethod
+    def _is_daily_token_limit(response: httpx.Response) -> bool:
+        """Detect Groq's daily token quota, which cannot clear via short retries."""
+
+        try:
+            payload = response.json()
+        except ValueError:
+            return False
+        if not isinstance(payload, dict):
+            return False
+        error = payload.get("error")
+        if not isinstance(error, dict):
+            return False
+        message = error.get("message")
+        code = error.get("code")
+        text = " ".join(
+            value for value in (message, code) if isinstance(value, str)
+        ).casefold()
+        return "tokens per day" in text or "(tpd)" in text
+
+    @staticmethod
+    def _daily_token_reset_delay(response: httpx.Response) -> float | None:
+        """Extract Groq's explicit daily-quota reset wait from its error text."""
+
+        try:
+            payload = response.json()
+        except ValueError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        error = payload.get("error")
+        message = error.get("message") if isinstance(error, dict) else None
+        if not isinstance(message, str):
+            return None
+        match = re.search(
+            r"try again in\s+(?:(\d+(?:\.\d+)?)m)?"
+            r"(?:(\d+(?:\.\d+)?)s)?",
+            message,
+            flags=re.IGNORECASE,
+        )
+        if match is None:
+            return None
+        minutes = float(match.group(1) or 0.0)
+        seconds = float(match.group(2) or 0.0)
+        delay = minutes * 60.0 + seconds
+        return min(delay, 86_400.0) if delay > 0 else None
+
+    @staticmethod
     def _raise_http_error(response: httpx.Response) -> None:
         detail = f"HTTP {response.status_code}"
         try:
@@ -219,6 +288,13 @@ class GroqChatCompletionProvider:
                 if isinstance(failed_generation, str) and failed_generation:
                     excerpt = " ".join(failed_generation.split())[:300]
                     detail += f" [failed_generation={excerpt!r}]"
+
+        detail = re.sub(
+            r"(organization\s+`)[^`]+(`)",
+            r"\1[redacted]\2",
+            detail,
+            flags=re.IGNORECASE,
+        )
 
         status = response.status_code
         if status in {401, 403}:

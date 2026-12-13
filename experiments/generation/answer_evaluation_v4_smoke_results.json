@@ -1,0 +1,600 @@
+{
+  "dataset_version": "4.0.0",
+  "fold_id": "fold_a",
+  "evaluation_mode": "smoke",
+  "run_timestamp_utc": "2026-12-13T10:54:41.244946+00:00",
+  "query_count": 4,
+  "answerable_query_count": 2,
+  "unanswerable_query_count": 2,
+  "common_development_documents": [
+    "backend/ingestion/chunking/chunker.py",
+    "backend/ingestion/chunking/schema.py",
+    "backend/ingestion/chunking/tokenizer.py",
+    "backend/ingestion/loaders/pdf_loader.py",
+    "backend/ingestion/normalization/text_normalizer.py",
+    "experiments/chunking/corpus/technical_rag_engineering_guide.md"
+  ],
+  "calibration_documents": [
+    "experiments/retrieval/corpus/external/docker_compose_startup_order.md",
+    "experiments/retrieval/corpus/external/fastapi_dependencies.md",
+    "experiments/retrieval/corpus/external/opentelemetry_signals.md",
+    "experiments/retrieval/corpus/external/sentence_transformers_usage.rst"
+  ],
+  "test_documents": [
+    "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+    "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+    "experiments/retrieval/corpus/external/prometheus_data_model.md",
+    "experiments/retrieval/corpus/external/qdrant_readme.md"
+  ],
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "device": "cpu",
+  "chunk_size": 400,
+  "chunk_overlap": 60,
+  "top_k": 10,
+  "candidate_k": 10,
+  "answer_model": "qwen/qwen3.8-27b",
+  "verifier_model": "openai/gpt-oss-120b",
+  "provider": "groq",
+  "retrieval_success_count": 4,
+  "retrieval_error_count": 0,
+  "provider_calls": {
+    "generation": 1,
+    "verification": 0,
+    "total": 1
+  },
+  "evidence_gate": {
+    "score_type": "rrf",
+    "threshold": 0.03239446668849102,
+    "calibration_query_count": 32,
+    "calibration_diagnostic": {
+      "score_type": "rrf",
+      "mixed_score_types": false,
+      "answerable_top_score": {
+        "count": 16,
+        "min": 0.032266458495966696,
+        "median": 0.03278688524590164,
+        "max": 0.03278688524590164
+      },
+      "unanswerable_top_score": {
+        "count": 16,
+        "min": 0.031754032258064516,
+        "median": 0.03252247488101534,
+        "max": 0.03278688524590164
+      },
+      "answerable_without_candidates": 0,
+      "unanswerable_without_candidates": 0,
+      "ranges_overlap": true,
+      "separable_in_correct_direction": false,
+      "best_in_sample_threshold": 0.03239446668849102,
+      "best_in_sample_balanced_accuracy": 0.65625,
+      "best_in_sample_answerable_acceptance": 0.875,
+      "best_in_sample_unanswerable_rejection": 0.4375
+    },
+    "held_out_test": {
+      "score_type": "rrf",
+      "threshold_from_calibration": 0.03239446668849102,
+      "query_count": 4,
+      "answerable_count": 2,
+      "unanswerable_count": 2,
+      "no_candidate_count": 0,
+      "answerable_accepted": 1,
+      "unanswerable_rejected": 2,
+      "answerable_acceptance": 0.5,
+      "unanswerable_rejection": 1.0,
+      "false_abstention_rate": 0.5,
+      "false_acceptance_rate": 0.0,
+      "balanced_accuracy": 0.75
+    },
+    "production_thresholds_modified": false
+  },
+  "answerability": {
+    "query_count": 4,
+    "answered_count": 0,
+    "abstained_count": 3,
+    "error_count": 1,
+    "successful_decision_count": 3,
+    "success_rate": 0.75,
+    "confusion_matrix": {
+      "expected_answerable": {
+        "answered": 0,
+        "abstained": 1,
+        "error": 1
+      },
+      "expected_unanswerable": {
+        "answered": 0,
+        "abstained": 2,
+        "error": 0
+      }
+    },
+    "accuracy_on_successful_decisions": 0.6666666666666666,
+    "balanced_accuracy_on_successful_decisions": 0.5,
+    "answered_precision": 0.0,
+    "answered_recall": 0.0,
+    "answered_f1": 0.0,
+    "abstention_precision": 0.6666666666666666,
+    "abstention_recall": 1.0,
+    "abstention_f1": 0.8,
+    "false_acceptance_rate": 0.0,
+    "false_abstention_rate_including_errors": 1.0
+  },
+  "citations": {
+    "all_query_citation_precision": null,
+    "answerable_query_citation_precision": null,
+    "answerable_query_citation_recall": 0.0,
+    "cited_chunk_count": 0,
+    "relevant_cited_chunk_count": 0,
+    "gold_evidence_span_count": 2,
+    "gold_evidence_spans_covered": 0,
+    "unanswerable_citation_count": 0,
+    "unanswerable_queries_with_citations": 0,
+    "unanswerable_query_citation_rate": 0.0
+  },
+  "semantic_verification": {
+    "claim_count": 0,
+    "supported": 0,
+    "contradicted": 0,
+    "insufficient": 0,
+    "supported_share": 0.0,
+    "non_supported_share": 0.0
+  },
+  "latency": {
+    "retrieval": {
+      "mean_ms": 47.03624974968079,
+      "median_ms": 32.47094299968012,
+      "p95_ms": 92.03479699954187,
+      "samples": 4
+    },
+    "generation_provider": {
+      "mean_ms": 913.6437409997598,
+      "median_ms": 913.6437409997598,
+      "p95_ms": 913.6437409997598,
+      "samples": 1
+    },
+    "semantic_verification": {
+      "mean_ms": 0.0,
+      "median_ms": 0.0,
+      "p95_ms": 0.0,
+      "samples": 0
+    },
+    "end_to_end": {
+      "mean_ms": 275.6215627498477,
+      "median_ms": 62.62075749964424,
+      "p95_ms": 945.2012609999656,
+      "samples": 4
+    }
+  },
+  "gate_reason_counts": {
+    "below_minimum_score": 3,
+    "meets_minimum_score": 1
+  },
+  "error_stage_counts": {
+    "generation_provider": 1
+  },
+  "limitations": "Dataset v4 provides provisional answerability labels and exact source evidence spans, but it does not provide canonical natural-language answer keys. Answerability accuracy therefore measures whether the pipeline answered or abstained, not exact answer wording or completeness. Citation precision/recall measure alignment with the annotated source spans, not full factual correctness. Semantic-verification verdicts are model judgments, not independent human labels. The v4 labels are project-authored and AI-audited; they are not independent human annotations. The RRF gate threshold is calibrated only inside this evaluation process and is not a production setting.",
+  "queries": [
+    {
+      "id": "Q071",
+      "query": "What is the main purpose of a Kubernetes ConfigMap in application configuration?",
+      "query_type": "external_conceptual",
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.032266458495966696,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 31.957334999788145,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 32.04347500013682
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "6a4cb3f741bea435a5ab596142f0fbd5c895953cbbd6d5e922a250184ac2f090",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.032266458495966696,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "d75044b5585e219a230e8fb80230bb66f056097958a2267e41dd957c29f1f868",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.032018442622950824,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "b834aef6e2a45774349f7db23f939c6c15db62c658bf0a46852479c4a4ccc43c",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.031054405392392875,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "2ea483bad098554037f619cded0c38bb969d1430eee8caf0ea718cc68ddcef48",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030834914611005692,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "e07ea65b379c97a4861e8b30317755f1d036fb66331289fadccfe02886c5f4ee",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03076923076923077,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "a71e27b43c81cbe356a4caebdd82122586c56c71f2d692ceea3f47f58d156abb",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03057889822595705,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "c3d9f10f75e371ee7ca1504b49f32792972f569b8451346fddcce74f0ebdcfd3",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03055037313432836,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "fd225d265ac5feb933aa37a911d66769bab91b95b25036aa245a5719769c1be5",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.029437229437229435,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "57c1580cded2ce6e80ca7bb8d05c0d3083cb8ac12661b081d0aded9617518726",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.02877846790890269,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "e0b3b68d5e6ce4410ce0bc45a2b3d1261f541cd2e1f9ebc757b69cdc30e39817",
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q075",
+      "query": "What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "answerable": false,
+      "expected_answerability_reason": "encryption_key_rotation_policy_not_documented",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.03200204813108039,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 32.98455099957209,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 33.041449999473116
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "6a4cb3f741bea435a5ab596142f0fbd5c895953cbbd6d5e922a250184ac2f090",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03200204813108039,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "b834aef6e2a45774349f7db23f939c6c15db62c658bf0a46852479c4a4ccc43c",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.031544957774465976,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "d75044b5585e219a230e8fb80230bb66f056097958a2267e41dd957c29f1f868",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.031544957774465976,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "fd225d265ac5feb933aa37a911d66769bab91b95b25036aa245a5719769c1be5",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.031009615384615385,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "c3d9f10f75e371ee7ca1504b49f32792972f569b8451346fddcce74f0ebdcfd3",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03036576949620428,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "e07ea65b379c97a4861e8b30317755f1d036fb66331289fadccfe02886c5f4ee",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030330882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "a71e27b43c81cbe356a4caebdd82122586c56c71f2d692ceea3f47f58d156abb",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030309988518943745,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "891e6ebfe2feeed29b510a3ca35a831e314be0eba5eba7c11437d48bc53e47d4",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.029211087420042643,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "57c1580cded2ce6e80ca7bb8d05c0d3083cb8ac12661b081d0aded9617518726",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "198e8bed472432addd714b4816e992e0c971f939959e3d2f91d4da6b47d558ff",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q072",
+      "query": "What is the maximum amount of data that a Kubernetes ConfigMap can contain?",
+      "query_type": "exact_identifier",
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "answerable": true,
+      "expected_answerability_reason": null,
+      "outcome": "error",
+      "gate_status": "sufficient",
+      "gate_reason": "meets_minimum_score",
+      "gate_top_score": 0.03252247488101534,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": null,
+      "error_stage": "generation_provider",
+      "error_type": "GroqRequestError",
+      "error_message": "Groq rejected the request: Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details. [code=json_validate_failed] [failed_generation='{\"abstention_reason\": null, \" Pek']",
+      "latency_ms": {
+        "retrieval": 31.16831599982106,
+        "generation_provider": 913.6437409997598,
+        "semantic_verification": 0,
+        "end_to_end": 945.2012609999656
+      },
+      "provider_calls": {
+        "generation": 1,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "e07ea65b379c97a4861e8b30317755f1d036fb66331289fadccfe02886c5f4ee",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03252247488101534,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "d75044b5585e219a230e8fb80230bb66f056097958a2267e41dd957c29f1f868",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.032018442622950824,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "6a4cb3f741bea435a5ab596142f0fbd5c895953cbbd6d5e922a250184ac2f090",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.0315136476426799,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "b834aef6e2a45774349f7db23f939c6c15db62c658bf0a46852479c4a4ccc43c",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03149801587301587,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "c3d9f10f75e371ee7ca1504b49f32792972f569b8451346fddcce74f0ebdcfd3",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030158730158730156,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "2ea483bad098554037f619cded0c38bb969d1430eee8caf0ea718cc68ddcef48",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "a71e27b43c81cbe356a4caebdd82122586c56c71f2d692ceea3f47f58d156abb",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03007688828584351,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "57c1580cded2ce6e80ca7bb8d05c0d3083cb8ac12661b081d0aded9617518726",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.029877369007803793,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "fd225d265ac5feb933aa37a911d66769bab91b95b25036aa245a5719769c1be5",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.028991596638655463,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "f48a2393eeb9f8c15c7f5b96b5fe0346348fbc6e033357edc1e7c1122d556c3d",
+          "source": "experiments/retrieval/corpus/external/postgresql_indexes.sgml",
+          "score": 0.014705882352941176,
+          "score_type": "rrf"
+        }
+      ]
+    },
+    {
+      "id": "Q076",
+      "query": "What time-to-live in seconds is configured by default for a ConfigMap object?",
+      "query_type": "unanswerable",
+      "scope_source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+      "answerable": false,
+      "expected_answerability_reason": "configmap_ttl_not_documented",
+      "outcome": "abstained",
+      "gate_status": "insufficient",
+      "gate_reason": "below_minimum_score",
+      "gate_top_score": 0.03177805800756621,
+      "gate_evaluation_error_type": null,
+      "retrieval_succeeded": true,
+      "citation_validation_valid": null,
+      "attempted_cited_evidence_ids": [],
+      "final_cited_evidence_ids": [],
+      "claim_count": 0,
+      "claims": [],
+      "semantic_verdicts": [],
+      "abstention_reason": "The retrieved evidence did not meet the configured sufficiency threshold. Answer generation was blocked.",
+      "error_stage": null,
+      "error_type": null,
+      "error_message": null,
+      "latency_ms": {
+        "retrieval": 92.03479699954187,
+        "generation_provider": 0,
+        "semantic_verification": 0,
+        "end_to_end": 92.20006499981537
+      },
+      "provider_calls": {
+        "generation": 0,
+        "verification": 0
+      },
+      "top_results": [
+        {
+          "rank": 1,
+          "chunk_id": "e07ea65b379c97a4861e8b30317755f1d036fb66331289fadccfe02886c5f4ee",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03177805800756621,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 2,
+          "chunk_id": "198e8bed472432addd714b4816e992e0c971f939959e3d2f91d4da6b47d558ff",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.03131881575727918,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 3,
+          "chunk_id": "a71e27b43c81cbe356a4caebdd82122586c56c71f2d692ceea3f47f58d156abb",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030798389007344232,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 4,
+          "chunk_id": "891e6ebfe2feeed29b510a3ca35a831e314be0eba5eba7c11437d48bc53e47d4",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030776515151515152,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 5,
+          "chunk_id": "d75044b5585e219a230e8fb80230bb66f056097958a2267e41dd957c29f1f868",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030330882352941176,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 6,
+          "chunk_id": "b834aef6e2a45774349f7db23f939c6c15db62c658bf0a46852479c4a4ccc43c",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.030158730158730156,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 7,
+          "chunk_id": "57c1580cded2ce6e80ca7bb8d05c0d3083cb8ac12661b081d0aded9617518726",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.029877369007803793,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 8,
+          "chunk_id": "2ea483bad098554037f619cded0c38bb969d1430eee8caf0ea718cc68ddcef48",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 9,
+          "chunk_id": "6a4cb3f741bea435a5ab596142f0fbd5c895953cbbd6d5e922a250184ac2f090",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.016129032258064516,
+          "score_type": "rrf"
+        },
+        {
+          "rank": 10,
+          "chunk_id": "c3d9f10f75e371ee7ca1504b49f32792972f569b8451346fddcce74f0ebdcfd3",
+          "source": "experiments/retrieval/corpus/external/kubernetes_configmap.md",
+          "score": 0.015151515151515152,
+          "score_type": "rrf"
+        }
+      ]
+    }
+  ]
+}
