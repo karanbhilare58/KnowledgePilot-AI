@@ -476,9 +476,33 @@ set -a && source .env && set +a
 .venv/bin/uvicorn backend.api.asgi:app --host 127.0.0.1 --port 8000
 ```
 
-The factory can also be composed with a persistent hybrid retriever by calling `create_app(...)` with the same token verifier and policy. The initial boundary does not yet include an upload route, rate limiting, upload quotas, audit logging, document-level ACLs beyond owner/tenant-reader policy, or conversation storage. Put the API behind HTTPS and supply those deployment controls before public exposure.
+The factory can also be composed with a persistent hybrid retriever by calling `create_app(...)` with the same token verifier and policy. The initial API boundary still does not include an upload route, rate limiting, upload quotas, audit logging, or document-level ACLs beyond owner/tenant-reader policy. Put the API behind HTTPS and supply those deployment controls before public exposure.
+
+## Follow-up — tenant-scoped conversation memory
+
+`backend/conversations` now provides validated conversation/message contracts and `SQLiteConversationStore`. The store uses SQLite's standard library so the first persistent memory implementation adds no external database dependency. The environment-backed runtime creates `CONVERSATION_DB_PATH` (default `data/conversations.sqlite3`), enables WAL and foreign keys, and attempts to set the database file to mode `0600`. The database and SQLite sidecar files are git-ignored; deployment must protect the volume and backups as private conversation data.
+
+Every storage operation scopes by both `tenant_id` and `owner_id` (`AuthenticatedPrincipal.subject`). Conversation IDs are random UUIDs and never grant access by themselves. Reads, appends, and deletes by a different subject or tenant resolve as not found, so the API does not disclose whether another principal's conversation ID exists. Foreign-key cascade deletion removes all child messages when a conversation is deleted.
+
+The API exposes these authenticated endpoints:
+
+| Endpoint | Required scope | Behavior |
+|---|---|---|
+| `POST /v1/conversations` | `conversations:write` | Create a conversation |
+| `GET /v1/conversations` | `conversations:read` | List the caller's conversations |
+| `GET /v1/conversations/{id}` | `conversations:read` | Read bounded message history |
+| `POST /v1/conversations/{id}/messages` | `conversations:write` | Append a user message |
+| `DELETE /v1/conversations/{id}` | `conversations:delete` | Hard-delete the conversation and its messages |
+
+Public request models reject unknown fields. A message request contains only `content`; its role is assigned as `user` by the route. Clients cannot create assistant or system messages. A trusted answer handler can store its generated assistant response by calling `SQLiteConversationStore.append_message` with `role="assistant"` and the same tenant/subject obtained from the verified principal, after the answer service has completed its citation and semantic checks.
+
+Default limits: 90 days since the most recently appended message, 100 active conversations per owner, 200 messages per conversation, 8,000 characters per message, and a read-history window of at most 20 messages and 16,000 characters. The expiry is sliding and is extended on each append; merely listing or reading a conversation does not extend it. Expired conversations are purged at application startup and on store operations; the deletion cascades to messages. History reads select the newest complete messages in chronological display order, without truncating message content. `history_truncated` reports that older messages were omitted. Limits are configurable through `CONVERSATION_*` environment variables; the history character budget must fit at least one maximum-sized message.
+
+The store tests cover durable persistence across store restarts, cross-tenant and cross-owner read/append/delete isolation, bounded history selection, conversation/message quotas, expiry cleanup, cascading deletion, content/role validation, file permissions, and closed-store behavior. API tests cover authenticated create/list/read/append/delete, permission scopes, forged identity/role rejection, and indistinguishable 404 responses for cross-owner and cross-tenant access.
+
+**Boundary:** this completes persistent conversation storage, scoped CRUD, and bounded history retrieval. It does not yet wire history into a multi-turn answer endpoint or prepend memory to the generation prompt. `/v1/search` remains retrieval-only. The next integration should connect a conversation to `AnswerGenerationService` while preserving the exact evidence context, evidence gate, citation validation, and semantic verifier behavior.
 
 ## Not implemented yet
-- No conversation memory.
+- No multi-turn chat/answer endpoint wired to stored conversation history.
 - No streaming generation.
 - No provider-side tool execution; optional until a concrete use case requires it.

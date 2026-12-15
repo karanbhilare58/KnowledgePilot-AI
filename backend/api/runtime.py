@@ -12,6 +12,7 @@ from qdrant_client import QdrantClient
 from backend.api.app import create_app
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
+from backend.conversations import SQLiteConversationStore
 from backend.ingestion.embedding import (
     DEFAULT_QUERY_INSTRUCTION,
     SentenceTransformerEncoder,
@@ -79,6 +80,7 @@ def create_app_from_environment() -> FastAPI:
         url=qdrant_url,
         api_key=os.getenv("QDRANT_API_KEY") or None,
     )
+    conversation_store: SQLiteConversationStore | None = None
     try:
         if not qdrant_client.collection_exists(collection_name):
             raise ValueError(
@@ -99,13 +101,37 @@ def create_app_from_environment() -> FastAPI:
         )
         vector_store.ensure_collection()
         retriever = DenseRetriever(encoder, vector_store)
+        conversation_store = SQLiteConversationStore(
+            os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3"),
+            retention_days=int(os.getenv("CONVERSATION_RETENTION_DAYS", "90")),
+            max_conversations_per_owner=int(
+                os.getenv("CONVERSATION_MAX_PER_OWNER", "100")
+            ),
+            max_messages_per_conversation=int(
+                os.getenv("CONVERSATION_MAX_MESSAGES", "200")
+            ),
+            max_message_characters=int(
+                os.getenv("CONVERSATION_MAX_MESSAGE_CHARACTERS", "8000")
+            ),
+            max_history_messages=int(
+                os.getenv("CONVERSATION_HISTORY_MAX_MESSAGES", "20")
+            ),
+            max_history_characters=int(
+                os.getenv("CONVERSATION_HISTORY_MAX_CHARACTERS", "16000")
+            ),
+        )
+        conversation_store.cleanup_expired()
         app = create_app(
             retriever,
             JWTAuthenticator(auth_settings),
             TenantOwnerDocumentPolicy(),
+            conversation_store,
         )
         app.add_event_handler("shutdown", qdrant_client.close)
+        app.add_event_handler("shutdown", conversation_store.close)
         return app
     except Exception:
+        if conversation_store is not None:
+            conversation_store.close()
         qdrant_client.close()
         raise

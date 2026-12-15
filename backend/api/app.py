@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Protocol
+from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -17,6 +18,14 @@ from backend.api.security import (
     AuthenticationError,
     AuthenticationServiceUnavailable,
 )
+from backend.conversations import (
+    ConversationDetail,
+    ConversationLimitError,
+    ConversationMessage,
+    ConversationNotFoundError,
+    ConversationSummary,
+)
+from backend.conversations.sqlite_store import ConversationStore
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
 
 
@@ -62,10 +71,43 @@ class SearchRequest(BaseModel):
         return list(dict.fromkeys(normalized))
 
 
+class ConversationCreateRequest(BaseModel):
+    """Client-controlled conversation display title; ownership is server-side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(default="New conversation", min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("title cannot contain only whitespace")
+        return normalized
+
+
+class ConversationMessageCreateRequest(BaseModel):
+    """Public input accepts content only; the role is always derived as user."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(min_length=1, max_length=8_000)
+
+    @field_validator("content")
+    @classmethod
+    def normalize_content(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("content cannot contain only whitespace")
+        return normalized
+
+
 def create_app(
     retriever: RetrievalService,
     token_verifier: TokenVerifier,
     authorization_policy: DocumentAuthorizationPolicy,
+    conversation_store: ConversationStore | None = None,
 ) -> FastAPI:
     """Create a secured API; no default/anonymous authenticator is provided."""
 
@@ -77,6 +119,7 @@ def create_app(
             "issued by the configured identity provider."
         ),
     )
+    app.state.conversation_store = conversation_store
     bearer_scheme = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
     def get_principal(
@@ -134,5 +177,169 @@ def create_app(
             document_ids=scope.document_ids,
         )
         return retriever.retrieve(retrieval_request)
+
+    def get_conversation_store() -> ConversationStore:
+        if app.state.conversation_store is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Conversation memory is not configured",
+            )
+        return app.state.conversation_store
+
+    @app.post(
+        "/v1/conversations",
+        response_model=ConversationSummary,
+        status_code=status.HTTP_201_CREATED,
+        tags=["conversations"],
+    )
+    def create_conversation(
+        body: ConversationCreateRequest,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+    ) -> ConversationSummary:
+        if "conversations:write" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to create conversations",
+            )
+        try:
+            return store.create_conversation(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                title=body.title,
+            )
+        except ConversationLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+    @app.get(
+        "/v1/conversations",
+        response_model=list[ConversationSummary],
+        tags=["conversations"],
+    )
+    def list_conversations(
+        limit: int = 20,
+        offset: int = 0,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+    ) -> list[ConversationSummary]:
+        if "conversations:read" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to read conversations",
+            )
+        if not 1 <= limit <= 100 or offset < 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="limit must be 1..100 and offset cannot be negative",
+            )
+        return store.list_conversations(
+            tenant_id=principal.tenant_id,
+            owner_id=principal.subject,
+            limit=limit,
+            offset=offset,
+        )
+
+    @app.get(
+        "/v1/conversations/{conversation_id}",
+        response_model=ConversationDetail,
+        tags=["conversations"],
+    )
+    def get_conversation(
+        conversation_id: UUID,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+    ) -> ConversationDetail:
+        if "conversations:read" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to read conversations",
+            )
+        try:
+            return store.get_conversation(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                conversation_id=str(conversation_id),
+            )
+        except ConversationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            ) from exc
+
+    @app.post(
+        "/v1/conversations/{conversation_id}/messages",
+        response_model=ConversationMessage,
+        status_code=status.HTTP_201_CREATED,
+        tags=["conversations"],
+    )
+    def append_user_message(
+        conversation_id: UUID,
+        body: ConversationMessageCreateRequest,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+    ) -> ConversationMessage:
+        if "conversations:write" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to append conversation messages",
+            )
+        try:
+            return store.append_message(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                conversation_id=str(conversation_id),
+                role="user",
+                content=body.content,
+            )
+        except ConversationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            ) from exc
+        except ConversationLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+    @app.delete(
+        "/v1/conversations/{conversation_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["conversations"],
+    )
+    def delete_conversation(
+        conversation_id: UUID,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+    ) -> Response:
+        if "conversations:delete" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to delete conversations",
+            )
+        deleted = store.delete_conversation(
+            tenant_id=principal.tenant_id,
+            owner_id=principal.subject,
+            conversation_id=str(conversation_id),
+        )
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return app

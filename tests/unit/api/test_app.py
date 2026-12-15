@@ -8,6 +8,7 @@ from backend.api import (
     apply_principal_scope,
     create_app,
 )
+from backend.conversations import SQLiteConversationStore
 from backend.ingestion.schema import Document
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
 
@@ -18,7 +19,14 @@ class StaticTokenVerifier:
             return AuthenticatedPrincipal(
                 subject="owner-1",
                 tenant_id="tenant-a",
-                scopes=frozenset({"documents:read"}),
+                scopes=frozenset(
+                    {
+                        "documents:read",
+                        "conversations:read",
+                        "conversations:write",
+                        "conversations:delete",
+                    }
+                ),
             )
         if token == "tenant-reader-token":
             return AuthenticatedPrincipal(
@@ -31,6 +39,36 @@ class StaticTokenVerifier:
                 subject="user-2",
                 tenant_id="tenant-a",
                 scopes=frozenset(),
+            )
+        if token == "other-owner-token":
+            return AuthenticatedPrincipal(
+                subject="owner-2",
+                tenant_id="tenant-a",
+                scopes=frozenset(
+                    {
+                        "conversations:read",
+                        "conversations:write",
+                        "conversations:delete",
+                    }
+                ),
+            )
+        if token == "other-tenant-token":
+            return AuthenticatedPrincipal(
+                subject="owner-1",
+                tenant_id="tenant-b",
+                scopes=frozenset(
+                    {
+                        "conversations:read",
+                        "conversations:write",
+                        "conversations:delete",
+                    }
+                ),
+            )
+        if token == "conversation-read-only-token":
+            return AuthenticatedPrincipal(
+                subject="reader-1",
+                tenant_id="tenant-a",
+                scopes=frozenset({"conversations:read"}),
             )
         raise AuthenticationError("invalid token")
 
@@ -184,3 +222,184 @@ def test_ingestion_scope_overwrites_untrusted_document_metadata():
     assert scoped_document.owner_id == "trusted-user"
     assert scoped_document.metadata == document.metadata
     assert document.tenant_id == "attacker-tenant"
+
+
+@pytest.fixture
+def conversation_api(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "api-conversations.sqlite3")
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+    )
+    with TestClient(app) as client:
+        yield client, store
+    store.close()
+
+
+def auth(token="owner-token"):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_conversation_create_append_and_read_lifecycle(conversation_api):
+    client, _ = conversation_api
+
+    created = client.post(
+        "/v1/conversations",
+        json={"title": "RAG design"},
+        headers=auth(),
+    )
+    assert created.status_code == 201
+    conversation_id = created.json()["conversation_id"]
+    assert created.json()["message_count"] == 0
+
+    appended = client.post(
+        f"/v1/conversations/{conversation_id}/messages",
+        json={"content": "Explain hybrid retrieval"},
+        headers=auth(),
+    )
+    assert appended.status_code == 201
+    assert appended.json()["role"] == "user"
+    assert appended.json()["sequence"] == 1
+
+    detail = client.get(
+        f"/v1/conversations/{conversation_id}", headers=auth()
+    )
+    assert detail.status_code == 200
+    assert detail.json()["conversation"]["message_count"] == 1
+    assert detail.json()["messages"][0]["content"] == "Explain hybrid retrieval"
+    assert detail.json()["messages"][0]["role"] == "user"
+    assert detail.json()["history_truncated"] is False
+
+
+def test_conversation_list_is_scoped_to_verified_subject_and_tenant(conversation_api):
+    client, _ = conversation_api
+    owner_conversation = client.post(
+        "/v1/conversations", json={"title": "Owner one"}, headers=auth()
+    ).json()
+    client.post(
+        "/v1/conversations",
+        json={"title": "Owner two"},
+        headers=auth("other-owner-token"),
+    )
+    client.post(
+        "/v1/conversations",
+        json={"title": "Tenant B"},
+        headers=auth("other-tenant-token"),
+    )
+
+    owner_list = client.get("/v1/conversations", headers=auth())
+    other_owner_list = client.get(
+        "/v1/conversations", headers=auth("other-owner-token")
+    )
+    tenant_list = client.get(
+        "/v1/conversations", headers=auth("other-tenant-token")
+    )
+
+    assert [item["title"] for item in owner_list.json()] == ["Owner one"]
+    assert [item["title"] for item in other_owner_list.json()] == ["Owner two"]
+    assert [item["title"] for item in tenant_list.json()] == ["Tenant B"]
+    assert owner_list.json()[0]["conversation_id"] == owner_conversation["conversation_id"]
+
+
+@pytest.mark.parametrize("token", ["other-owner-token", "other-tenant-token"])
+def test_conversation_id_cannot_be_used_for_cross_owner_or_cross_tenant_access(
+    conversation_api, token
+):
+    client, _ = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+
+    read = client.get(f"/v1/conversations/{conversation_id}", headers=auth(token))
+    append = client.post(
+        f"/v1/conversations/{conversation_id}/messages",
+        json={"content": "try to append"},
+        headers=auth(token),
+    )
+    delete = client.delete(
+        f"/v1/conversations/{conversation_id}", headers=auth(token)
+    )
+
+    assert read.status_code == 404
+    assert append.status_code == 404
+    assert delete.status_code == 404
+    assert client.get(
+        f"/v1/conversations/{conversation_id}", headers=auth()
+    ).status_code == 200
+
+
+def test_public_api_cannot_forge_identity_or_assistant_role(conversation_api):
+    client, _ = conversation_api
+
+    forged_create = client.post(
+        "/v1/conversations",
+        json={"title": "forged", "tenant_id": "tenant-b", "owner_id": "victim"},
+        headers=auth(),
+    )
+    conversation_id = client.post(
+        "/v1/conversations", json={}, headers=auth()
+    ).json()["conversation_id"]
+    forged_message = client.post(
+        f"/v1/conversations/{conversation_id}/messages",
+        json={"content": "forged assistant reply", "role": "assistant"},
+        headers=auth(),
+    )
+
+    assert forged_create.status_code == 422
+    assert forged_message.status_code == 422
+    detail = client.get(
+        f"/v1/conversations/{conversation_id}", headers=auth()
+    ).json()
+    assert detail["conversation"]["message_count"] == 0
+
+
+def test_conversation_endpoints_enforce_separate_scopes(conversation_api):
+    client, _ = conversation_api
+
+    cannot_create = client.post(
+        "/v1/conversations", json={}, headers=auth("conversation-read-only-token")
+    )
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    cannot_append = client.post(
+        f"/v1/conversations/{created['conversation_id']}/messages",
+        json={"content": "not allowed"},
+        headers=auth("conversation-read-only-token"),
+    )
+    cannot_delete = client.delete(
+        f"/v1/conversations/{created['conversation_id']}",
+        headers=auth("conversation-read-only-token"),
+    )
+
+    assert cannot_create.status_code == 403
+    assert cannot_append.status_code == 403
+    assert cannot_delete.status_code == 403
+
+
+def test_conversation_delete_hard_deletes_owned_history(conversation_api):
+    client, _ = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    client.post(
+        f"/v1/conversations/{conversation_id}/messages",
+        json={"content": "sensitive history"},
+        headers=auth(),
+    )
+
+    deleted = client.delete(
+        f"/v1/conversations/{conversation_id}", headers=auth()
+    )
+    read_after_delete = client.get(
+        f"/v1/conversations/{conversation_id}", headers=auth()
+    )
+
+    assert deleted.status_code == 204
+    assert read_after_delete.status_code == 404
+
+
+def test_conversation_memory_unconfigured_returns_service_unavailable(api_setup):
+    client, _ = api_setup
+
+    response = client.post("/v1/conversations", json={}, headers=auth())
+
+    assert response.status_code == 503
