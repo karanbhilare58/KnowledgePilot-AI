@@ -24,6 +24,8 @@ def test_normalize_document_returns_copy_and_preserves_provenance():
         file_type="pdf",
         page_number=3,
         content="\n\nRAG\r\n\n",
+        tenant_id="tenant-a",
+        owner_id="user-1",
         metadata={"source": "manual.pdf", "section": "retrieval"},
     )
 
@@ -34,4 +36,6 @@ def test_normalize_document_returns_copy_and_preserves_provenance():
     assert result.document_id == source.document_id
     assert result.filename == source.filename
     assert result.page_number == source.page_number
+    assert result.tenant_id == source.tenant_id
+    assert result.owner_id == source.owner_id
     assert result.metadata == source.metadata

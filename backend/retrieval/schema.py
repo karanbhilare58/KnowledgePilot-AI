@@ -17,6 +17,10 @@ class RetrievalRequest(BaseModel):
 
     query: str = Field(min_length=1, max_length=2_000)
     top_k: int = Field(default=5, ge=1, le=50)
+    # These security filters are set by the trusted API/service boundary.
+    # Public request DTOs must not expose them as client-controlled fields.
+    tenant_id: str | None = Field(default=None, min_length=1)
+    owner_id: str | None = Field(default=None, min_length=1)
     document_ids: list[str] | None = Field(default=None, max_length=1_000)
     file_types: list[str] | None = Field(default=None, max_length=20)
     score_threshold: float | None = Field(

@@ -48,6 +48,8 @@ class BM25Index:
         self._tokenizer = RegexTokenizer()
         self._document_ids = tuple(chunk.document_id for chunk in self._chunks)
         self._file_types = tuple(chunk.file_type.casefold() for chunk in self._chunks)
+        self._tenant_ids = tuple(chunk.tenant_id for chunk in self._chunks)
+        self._owner_ids = tuple(chunk.owner_id for chunk in self._chunks)
         lengths: list[int] = []
         postings: dict[str, list[tuple[int, int]]] = {}
         for chunk_index, chunk in enumerate(self._chunks):
@@ -91,6 +93,8 @@ class BM25Index:
         top_k: int = 5,
         document_ids: Sequence[str] | None = None,
         file_types: Sequence[str] | None = None,
+        tenant_id: str | None = None,
+        owner_id: str | None = None,
     ) -> list[BM25Match]:
         """Return positive-scoring chunks in descending BM25 order.
 
@@ -129,6 +133,13 @@ class BM25Index:
                     allowed_types is not None
                     and self._file_types[chunk_index] not in allowed_types
                 ):
+                    continue
+                if (
+                    tenant_id is not None
+                    and self._tenant_ids[chunk_index] != tenant_id
+                ):
+                    continue
+                if owner_id is not None and self._owner_ids[chunk_index] != owner_id:
                     continue
 
                 document_length = self._lengths[chunk_index]
@@ -201,6 +212,8 @@ class BM25Retriever:
             top_k=request.top_k,
             document_ids=request.document_ids,
             file_types=request.file_types,
+            tenant_id=request.tenant_id,
+            owner_id=request.owner_id,
         )
         hits = [
             self._to_hit(rank, match) for rank, match in enumerate(matches, start=1)

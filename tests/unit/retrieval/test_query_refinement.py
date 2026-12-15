@@ -109,6 +109,8 @@ def test_refinement_preserves_authorization_filters_and_score_threshold():
         document_ids=["doc-1"],
         file_types=["PDF"],
         score_threshold=0.42,
+        tenant_id="tenant-a",
+        owner_id="user-1",
     )
 
     retriever.retrieve(request)
@@ -119,6 +121,8 @@ def test_refinement_preserves_authorization_filters_and_score_threshold():
         assert subrequest.document_ids == ["doc-1"]
         assert subrequest.file_types == ["pdf"]
         assert subrequest.score_threshold == pytest.approx(0.42)
+        assert subrequest.tenant_id == "tenant-a"
+        assert subrequest.owner_id == "user-1"
 
 
 @pytest.mark.parametrize(

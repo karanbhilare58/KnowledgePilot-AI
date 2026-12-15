@@ -452,7 +452,33 @@ An abstention renders its reason without a `Sources` section and does not requir
 
 Focused unit tests cover single and multiple sources, references shared across claims/chunks, source-number ordering, abstentions, missing contexts, unknown evidence IDs, blank citations, and Markdown-safe source labels.
 
+## Follow-up — initial API authentication and tenant boundary
+
+`backend/api` now contains a FastAPI application factory, OIDC/JWKS JWT authentication, an authorization policy, and an environment-backed Uvicorn entrypoint. The API exposes:
+
+- `GET /health`: a minimal liveness response; it returns no identity or document data.
+- `POST /v1/search`: authenticated retrieval using a server-derived document scope.
+
+`JWTAuthenticator` uses a fixed asymmetric algorithm allow-list (RS256 by default), obtains the public key from the configured JWKS endpoint, and validates signature, issuer, audience, expiration, issued-at, subject, and `tenant_id`. `AUTH_JWKS_URL`, `AUTH_ISSUER`, and `AUTH_AUDIENCE` are mandatory; a missing value prevents the application from starting rather than silently enabling anonymous access. Configure the actual identity-provider values in the local `.env`; `.env.example` contains placeholders only.
+
+`TenantOwnerDocumentPolicy` requires the `documents:read` token scope. By default, the document filter is `(tenant_id = token.tenant_id AND owner_id = token.sub)`. The additional `documents:read:any` scope removes only the owner filter; the tenant filter remains mandatory. The public `SearchRequest` accepts only `query`, `top_k`, and `file_types`, rejects unknown fields, and does not allow clients to set tenant, owner, or document-ID filters.
+
+Tenant and owner metadata now flow from `Document` to `Chunk` and the Qdrant payload. The dense retriever adds tenant/owner conditions to Qdrant filters. BM25 applies the same conditions in its in-process index. Hybrid, query-refinement, and reranking wrappers preserve the security fields when they copy retrieval requests. `tests/unit/api`, `test_dense_retriever.py`, `test_bm25.py`, `test_hybrid.py`, `test_query_refinement.py`, `test_reranking.py`, and the ingestion/Qdrant tests cover these boundaries.
+
+For trusted ingestion, call `apply_principal_scope(document, principal)` after parsing and before normalization/chunking. It overwrites tenant/owner values on the loaded document with values from the verified principal. The current API does not expose an upload endpoint yet; an upload route or ingestion worker must call this helper before creating chunks and indexing them.
+
+**Existing-index migration is required.** Older chunks have no trusted tenant/owner fields and therefore do not match the new tenant-scoped API filters. Re-ingest and re-index existing documents after applying trusted principal scope. Do not populate ownership from filenames, file contents, or client-provided metadata.
+
+Start the environment-backed dense-search API after configuring `.env` and creating the configured Qdrant collection. The runtime allows plain HTTP only for loopback Qdrant development endpoints; remote Qdrant endpoints must use HTTPS and must not embed credentials or query-string secrets in the URL:
+
+```bash
+set -a && source .env && set +a
+.venv/bin/uvicorn backend.api.asgi:app --host 127.0.0.1 --port 8000
+```
+
+The factory can also be composed with a persistent hybrid retriever by calling `create_app(...)` with the same token verifier and policy. The initial boundary does not yet include an upload route, rate limiting, upload quotas, audit logging, document-level ACLs beyond owner/tenant-reader policy, or conversation storage. Put the API behind HTTPS and supply those deployment controls before public exposure.
+
 ## Not implemented yet
 - No conversation memory.
-- No streaming generation or provider-side tool execution.
-- No production authorization or tenant boundary; this remains an API-layer responsibility.
+- No streaming generation.
+- No provider-side tool execution; optional until a concrete use case requires it.

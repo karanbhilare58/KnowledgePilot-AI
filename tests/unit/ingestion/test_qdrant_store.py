@@ -33,6 +33,8 @@ def test_qdrant_store_creates_upserts_and_searches_points():
     assert results[0].payload["text"] == "Qdrant stores dense vectors."
     assert results[0].payload["page_number"] == 4
     assert results[0].payload["metadata"]["source_path"] == "manual.pdf"
+    assert results[0].payload["tenant_id"] is None
+    assert results[0].payload["owner_id"] is None
     assert results[0].score == pytest.approx(1.0)
     client.close()
 
@@ -100,4 +102,19 @@ def test_qdrant_store_can_delete_all_chunks_for_one_document():
     assert client.count("test_chunks").count == 1
     remaining = store.search([0.0, 1.0], limit=1)
     assert remaining[0].payload["document_id"] == "another-document"
+    client.close()
+
+
+def test_qdrant_payload_preserves_tenant_and_owner_provenance():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "tenant_payload_test", vector_size=2)
+    chunk = make_chunk().model_copy(
+        update={"tenant_id": "tenant-a", "owner_id": "user-1"}
+    )
+
+    store.upsert([chunk], [[1.0, 0.0]])
+    result = store.search([1.0, 0.0], limit=1)[0]
+
+    assert result.payload["tenant_id"] == "tenant-a"
+    assert result.payload["owner_id"] == "user-1"
     client.close()

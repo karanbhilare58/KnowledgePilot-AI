@@ -10,6 +10,8 @@ def make_chunk(
     *,
     document_id: str = "doc-1",
     file_type: str = "txt",
+    tenant_id: str | None = None,
+    owner_id: str | None = None,
 ) -> Chunk:
     return Chunk(
         chunk_id=chunk_id * 64,
@@ -18,6 +20,8 @@ def make_chunk(
         filename=f"{chunk_id}.txt",
         file_type=file_type,
         content=text,
+        tenant_id=tenant_id,
+        owner_id=owner_id,
         page_number=None,
         start_char=0,
         end_char=len(text),
@@ -101,3 +105,59 @@ def test_bm25_rejects_invalid_parameters_and_queries():
         BM25Index([chunk], b=1.5)
     with pytest.raises(ValueError, match="top_k"):
         BM25Index([chunk]).search("Qdrant", top_k=0)
+
+
+def test_bm25_enforces_tenant_and_owner_filters():
+    chunks = [
+        make_chunk(
+            "a", "tenant filtering finds Qdrant documents",
+            tenant_id="tenant-a", owner_id="user-1",
+        ),
+        make_chunk(
+            "b", "tenant filtering finds Qdrant documents",
+            tenant_id="tenant-a", owner_id="user-2",
+        ),
+        make_chunk(
+            "c", "tenant filtering finds Qdrant documents",
+            tenant_id="tenant-b", owner_id="user-1",
+        ),
+    ]
+    index = BM25Index(chunks)
+
+    owner_results = index.search(
+        "tenant filtering Qdrant",
+        tenant_id="tenant-a",
+        owner_id="user-1",
+    )
+    tenant_results = index.search("tenant filtering Qdrant", tenant_id="tenant-a")
+
+    assert [match.chunk.chunk_id for match in owner_results] == ["a" * 64]
+    assert {match.chunk.chunk_id for match in tenant_results} == {
+        "a" * 64,
+        "b" * 64,
+    }
+
+
+def test_bm25_retriever_passes_security_filters_from_retrieval_request():
+    chunks = [
+        make_chunk(
+            "a", "Qdrant tenant scoped search",
+            tenant_id="tenant-a", owner_id="user-1",
+        ),
+        make_chunk(
+            "b", "Qdrant tenant scoped search",
+            tenant_id="tenant-b", owner_id="user-1",
+        ),
+    ]
+    retriever = BM25Retriever(chunks)
+
+    response = retriever.retrieve(
+        RetrievalRequest(
+            query="Qdrant tenant scoped",
+            tenant_id="tenant-a",
+            owner_id="user-1",
+        )
+    )
+
+    assert [hit.document_id for hit in response.results] == ["doc-1"]
+    assert response.results[0].metadata == {"source_path": "a.txt"}

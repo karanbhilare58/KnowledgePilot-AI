@@ -22,6 +22,9 @@ def make_chunk(
     filename: str,
     file_type: str,
     page_number: int | None,
+    *,
+    tenant_id: str | None = None,
+    owner_id: str | None = None,
 ) -> Chunk:
     content = f"Evidence from {filename}"
     return Chunk(
@@ -31,6 +34,8 @@ def make_chunk(
         filename=filename,
         file_type=file_type,
         content=content,
+        tenant_id=tenant_id,
+        owner_id=owner_id,
         page_number=page_number,
         start_char=0,
         end_char=len(content),
@@ -159,4 +164,41 @@ def test_no_indexed_points_returns_empty_response():
 
     assert response.result_count == 0
     assert response.results == []
+    client.close()
+
+
+def test_dense_retrieval_enforces_tenant_and_owner_filters_in_qdrant():
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "tenant_retrieval_test", vector_size=3)
+    chunks = [
+        make_chunk(
+            "a", "doc-a", "a.pdf", "pdf", 1,
+            tenant_id="tenant-a", owner_id="user-1",
+        ),
+        make_chunk(
+            "b", "doc-b", "b.pdf", "pdf", 1,
+            tenant_id="tenant-a", owner_id="user-2",
+        ),
+        make_chunk(
+            "c", "doc-c", "c.pdf", "pdf", 1,
+            tenant_id="tenant-b", owner_id="user-1",
+        ),
+        make_chunk("d", "doc-d", "legacy.pdf", "pdf", 1),
+    ]
+    store.upsert(chunks, [[1.0, 0.0, 0.0]] * 4)
+    retriever = DenseRetriever(FakeEncoder(), store)
+
+    owner_results = retriever.retrieve(
+        RetrievalRequest(
+            query="find evidence",
+            tenant_id="tenant-a",
+            owner_id="user-1",
+        )
+    )
+    tenant_results = retriever.retrieve(
+        RetrievalRequest(query="find evidence", tenant_id="tenant-a")
+    )
+
+    assert [hit.document_id for hit in owner_results.results] == ["doc-a"]
+    assert {hit.document_id for hit in tenant_results.results} == {"doc-a", "doc-b"}
     client.close()

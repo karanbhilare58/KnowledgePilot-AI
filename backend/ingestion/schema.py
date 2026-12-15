@@ -15,6 +15,11 @@ class Document(BaseModel):
 
     content: str
 
+    # Assigned by the trusted ingestion/API boundary, never accepted from an
+    # untrusted upload's document metadata.
+    tenant_id: str | None = Field(default=None, min_length=1)
+    owner_id: str | None = Field(default=None, min_length=1)
+
     page_number: int | None = None
 
     metadata: dict[str, Any] = Field(

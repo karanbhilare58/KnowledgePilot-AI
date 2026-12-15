@@ -62,6 +62,22 @@ class DenseRetriever:
                 )
             )
 
+        if request.tenant_id is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="tenant_id",
+                    match=models.MatchValue(value=request.tenant_id),
+                )
+            )
+
+        if request.owner_id is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="owner_id",
+                    match=models.MatchValue(value=request.owner_id),
+                )
+            )
+
         if request.file_types is not None:
             conditions.append(
                 models.FieldCondition(

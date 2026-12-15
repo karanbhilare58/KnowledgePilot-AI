@@ -67,7 +67,12 @@ def test_reranking_changes_order_and_preserves_original_retrieval_score():
     retriever = RerankingRetriever(base, scorer, candidate_k=10)
 
     response = retriever.retrieve(
-        RetrievalRequest(query="What does this passage explain?", top_k=1)
+        RetrievalRequest(
+            query="What does this passage explain?",
+            top_k=1,
+            tenant_id="tenant-a",
+            owner_id="user-1",
+        )
     )
 
     assert response.result_count == 1
@@ -79,6 +84,8 @@ def test_reranking_changes_order_and_preserves_original_retrieval_score():
     assert hit.retrieval_score == pytest.approx(0.03)
     assert hit.retrieval_rank == 2
     assert base.requests[0].top_k == 10
+    assert base.requests[0].tenant_id == "tenant-a"
+    assert base.requests[0].owner_id == "user-1"
     assert scorer.calls[0][0] == "What does this passage explain?"
 
 

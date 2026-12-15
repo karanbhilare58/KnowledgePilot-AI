@@ -9,6 +9,11 @@ ruff
 # HTTP transport for the Groq-compatible chat completion adapter.
 httpx>=0.27,<1.0
 
+# Authenticated API boundary and OIDC/JWKS bearer-token validation.
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+PyJWT[crypto]>=2.10,<3.0
+
 # CPU-only PyTorch for the local Ubuntu development environment.
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.15.0+cpu

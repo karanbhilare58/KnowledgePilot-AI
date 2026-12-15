@@ -97,7 +97,13 @@ def test_hybrid_uses_a_larger_candidate_pool_then_returns_requested_top_k():
     hybrid = HybridRetriever(dense, sparse, candidate_k=2)
 
     response = hybrid.retrieve(
-        RetrievalRequest(query="query", top_k=1, document_ids=["doc-1"])
+        RetrievalRequest(
+            query="query",
+            top_k=1,
+            document_ids=["doc-1"],
+            tenant_id="tenant-a",
+            owner_id="user-1",
+        )
     )
 
     assert response.result_count == 1
@@ -105,6 +111,10 @@ def test_hybrid_uses_a_larger_candidate_pool_then_returns_requested_top_k():
     assert sparse.requests[0].top_k == 2
     assert dense.requests[0].document_ids == ["doc-1"]
     assert sparse.requests[0].document_ids == ["doc-1"]
+    assert dense.requests[0].tenant_id == "tenant-a"
+    assert sparse.requests[0].tenant_id == "tenant-a"
+    assert dense.requests[0].owner_id == "user-1"
+    assert sparse.requests[0].owner_id == "user-1"
 
 
 def test_hybrid_default_candidate_depth_is_ten():

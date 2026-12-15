@@ -21,12 +21,13 @@ The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical
 
 **Module 2 — Agentic RAG answer generation: in progress.**
 
-Tasks 01–04 implement bounded evidence context, provider integration, strict structured output, gated generation, citation-reference validation, and claim-to-evidence semantic verification. The answer service retains the exact bounded evidence context, and `render_markdown_answer` turns validated claim citations into numbered Markdown source references. The v2 claim-verifier diagnostic scored 0.973 accuracy / 0.957 macro F1 on 37 project-authored provisional labels; this is not independent human validation or production reliability evidence. Task 05 adds an opt-in bounded query-refinement retriever and LLM refiner with one refinement call and at most two alternative searches. Its v4 held-out test showed only marginal ranking changes (nDCG@10 +0.004, MRR +0.024) while median latency rose from 31.8 ms to 11.44 s and Recall@10 fell by 0.062. Therefore query refinement is retained as an experiment, not enabled by default. Task 06 adds a checkpointed end-to-end answer evaluator and a two-fold out-of-fold summarizer. Both 32-query held-out folds completed (64 queries total). The pooled run recorded 12 answers, 22 abstentions, and 30 pipeline errors; 25 errors were caused by the Groq GPT-OSS 20B daily token quota, leaving only 34/64 completed answer/abstention decisions. Balanced accuracy was 0.929 conditional on those successful decisions, not a clean 64-query quality estimate; retrieval succeeded for all 64, and the evaluation-only evidence-gate balanced accuracy was 0.672. The quota-contaminated run is documented as an operational diagnostic, not an uncontaminated model-quality benchmark. Dataset v4 has no canonical natural-language answer keys, and its labels are project-authored and AI-audited, so exact answer correctness is not measured. Full offline validation currently passes (244 tests, Ruff, compileall, pip check, and diff check). The evidence gate remains deliberately uncalibrated and fail-closed. Persistent lexical indexing, conversation memory, and production authorization are not yet implemented. See `docs/learning-notes/module-02.md`, `docs/learning-notes/task-05-bounded-query-refinement-results.md`, and `docs/learning-notes/task-06-end-to-end-answer-evaluation-results.md`.
+Tasks 01–04 implement bounded evidence context, provider integration, strict structured output, gated generation, citation-reference validation, and claim-to-evidence semantic verification. The answer service retains the exact bounded evidence context, and `render_markdown_answer` turns validated claim citations into numbered Markdown source references. The v2 claim-verifier diagnostic scored 0.973 accuracy / 0.957 macro F1 on 37 project-authored provisional labels; this is not independent human validation or production reliability evidence. Task 05 adds an opt-in bounded query-refinement retriever and LLM refiner with one refinement call and at most two alternative searches. Its v4 held-out test showed only marginal ranking changes (nDCG@10 +0.004, MRR +0.024) while median latency rose from 31.8 ms to 11.44 s and Recall@10 fell by 0.062. Therefore query refinement is retained as an experiment, not enabled by default. Task 06 adds a checkpointed end-to-end answer evaluator and a two-fold out-of-fold summarizer. Both 32-query held-out folds completed (64 queries total). The pooled run recorded 12 answers, 22 abstentions, and 30 pipeline errors; 25 errors were caused by the Groq GPT-OSS 20B daily token quota, leaving only 34/64 completed answer/abstention decisions. Balanced accuracy was 0.929 conditional on those successful decisions, not a clean 64-query quality estimate; retrieval succeeded for all 64, and the evaluation-only evidence-gate balanced accuracy was 0.672. The quota-contaminated run is documented as an operational diagnostic, not an uncontaminated model-quality benchmark. Dataset v4 has no canonical natural-language answer keys, and its labels are project-authored and AI-audited, so exact answer correctness is not measured. Full offline validation currently passes (296 tests, Ruff, compileall, pip check, and diff check). The evidence gate remains deliberately uncalibrated and fail-closed. An initial FastAPI security boundary now verifies OIDC/JWKS JWTs and derives tenant/owner filters from trusted identity claims for dense and BM25 retrieval. Deployment still requires a real identity-provider configuration and reindexing existing documents with trusted tenant/owner metadata. Conversation memory and streaming generation remain unimplemented. See `docs/learning-notes/module-02.md`, `docs/learning-notes/task-05-bounded-query-refinement-results.md`, and `docs/learning-notes/task-06-end-to-end-answer-evaluation-results.md`.
 
 ## Repository structure
 
 ```text
 backend/
+  api/              # JWT authentication, authorization policy, tenant-scoped API
   ingestion/
     loaders/        # Format-specific document loaders
     chunking/       # Token spans, chunk schema, and overlap-aware splitting
@@ -60,6 +61,7 @@ tests/
   unit/ingestion/   # Ingestion and indexing unit tests
   unit/retrieval/   # Retrieval service unit tests
   unit/generation/  # Prompt, provider, parsing, and answer-contract tests
+  unit/api/         # JWT, authorization, and API tenant-isolation tests
 requirements.txt
 ```
 
@@ -75,6 +77,27 @@ python -m pip install -r requirements.txt
 ```
 
 Select `.venv/bin/python` as the interpreter in VS Code.
+
+## Authenticated API and tenant isolation
+
+The initial API boundary is exposed through `backend.api`. It provides `GET /health` and `POST /v1/search`. Search requires an OIDC access token signed by a key published at the configured JWKS URL. The verifier checks the fixed algorithm allow-list, signature, issuer, audience, expiry, issued-at, subject, and `tenant_id` claims. Missing configuration does not disable authentication.
+
+The `.env.example` values for `AUTH_JWKS_URL`, `AUTH_ISSUER`, and `AUTH_AUDIENCE` are placeholders. Replace them with values from your identity provider before starting the API. The token must carry `documents:read`; the optional `documents:read:any` scope allows reading all documents inside the caller's tenant. Without that elevated scope, the caller can retrieve only documents whose `owner_id` matches the verified token subject.
+
+The public search request accepts only `query`, `top_k`, and `file_types`. It rejects client-supplied `tenant_id`, `owner_id`, and `document_ids`. The API derives tenant and owner filters from the verified principal and passes them through dense, BM25, hybrid, refinement, and reranking requests. Tenant and owner metadata are stored at the top level of each Qdrant payload and on each chunk so the filters are applied at retrieval time, not merely after results are returned.
+
+When ingesting a document for an authenticated user, call `apply_principal_scope(document, principal)` after file parsing and before normalization/chunking. This overwrites any tenant/owner values from file metadata. Then chunk, embed, and upsert as usual. The current API does not yet expose a document-upload endpoint; the helper is the required trusted ingestion boundary for an upload route or internal ingestion worker.
+
+**Existing-index migration:** chunks indexed before tenant/owner metadata was introduced have null ownership fields. They intentionally do not match a tenant-scoped search. Re-ingest and re-index those documents with trusted ownership metadata before enabling the API against that collection. Do not infer ownership from filenames or user-supplied metadata.
+
+After configuring `.env` and ensuring the configured Qdrant collection exists and contains tenant-scoped chunks, start the API from the repository root. The runtime allows plain HTTP to loopback Qdrant for local development; remote Qdrant endpoints must use HTTPS and must not embed credentials or query-string secrets in the URL:
+
+```bash
+set -a && source .env && set +a
+.venv/bin/uvicorn backend.api.asgi:app --host 127.0.0.1 --port 8000
+```
+
+The default environment-backed runtime uses dense retrieval. A deployment with a persistent lexical index can use `create_app(...)` and inject its hybrid retriever with the same `JWTAuthenticator` and `TenantOwnerDocumentPolicy`. This initial boundary does not yet include upload quotas, rate limiting, audit logging, document-level ACLs beyond owner/tenant-reader policy, or conversation storage. Put the service behind HTTPS and configure those deployment controls before exposing it publicly.
 
 ## Ingestion, normalization, and chunking example
 

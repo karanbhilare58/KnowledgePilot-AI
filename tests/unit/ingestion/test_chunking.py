@@ -41,6 +41,22 @@ def test_chunking_preserves_source_provenance_and_offsets():
     assert document.content[first.start_char:first.end_char] == first.content
 
 
+def test_chunking_preserves_trusted_tenant_and_owner_metadata():
+    document = Document(
+        filename="private-guide.pdf",
+        file_type="pdf",
+        content="Tenant scoped documents preserve owner identity.",
+        tenant_id="tenant-a",
+        owner_id="user-123",
+    )
+
+    chunks = chunk_document(document, chunk_size=20, chunk_overlap=0)
+
+    assert chunks
+    assert all(chunk.tenant_id == "tenant-a" for chunk in chunks)
+    assert all(chunk.owner_id == "user-123" for chunk in chunks)
+
+
 def test_chunk_ids_are_deterministic_for_same_document_and_settings():
     document = Document(
         filename="notes.txt",

@@ -76,6 +76,8 @@ class QdrantVectorStore:
             "filename": chunk.filename,
             "file_type": chunk.file_type,
             "text": chunk.content,
+            "tenant_id": chunk.tenant_id,
+            "owner_id": chunk.owner_id,
             "page_number": chunk.page_number,
             "start_char": chunk.start_char,
             "end_char": chunk.end_char,

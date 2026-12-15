@@ -59,6 +59,8 @@ def chunk_document(
                 filename=document.filename,
                 file_type=document.file_type,
                 content=content,
+                tenant_id=document.tenant_id,
+                owner_id=document.owner_id,
                 page_number=document.page_number,
                 start_char=start_char,
                 end_char=end_char,
