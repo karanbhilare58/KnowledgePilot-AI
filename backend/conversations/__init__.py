@@ -1,5 +1,6 @@
 """Tenant- and owner-scoped conversation memory contracts and storage."""
 
+from backend.conversations.context import build_conversation_retrieval_query
 from backend.conversations.schema import (
     ConversationDetail,
     ConversationMessage,
@@ -7,12 +8,14 @@ from backend.conversations.schema import (
     ConversationSummary,
 )
 from backend.conversations.sqlite_store import (
+    ConversationConflictError,
     ConversationLimitError,
     ConversationNotFoundError,
     SQLiteConversationStore,
 )
 
 __all__ = [
+    "ConversationConflictError",
     "ConversationDetail",
     "ConversationLimitError",
     "ConversationMessage",
@@ -20,4 +23,5 @@ __all__ = [
     "ConversationRole",
     "ConversationSummary",
     "SQLiteConversationStore",
+    "build_conversation_retrieval_query",
 ]

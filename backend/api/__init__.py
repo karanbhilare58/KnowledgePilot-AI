@@ -2,7 +2,7 @@
 
 from backend.api.app import (
     ConversationCreateRequest,
-    ConversationMessageCreateRequest,
+    ConversationTurnRequest,
     SearchRequest,
     create_app,
 )
@@ -27,7 +27,7 @@ __all__ = [
     "AuthorizationError",
     "AuthorizedDocumentScope",
     "ConversationCreateRequest",
-    "ConversationMessageCreateRequest",
+    "ConversationTurnRequest",
     "JWTAuthenticator",
     "JWTSettings",
     "SearchRequest",

@@ -13,6 +13,8 @@ from backend.api.app import create_app
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
 from backend.conversations import SQLiteConversationStore
+from backend.generation import AnswerGenerationService, LLMClaimEvidenceVerifier
+from backend.generation.providers.groq import GroqChatCompletionProvider
 from backend.ingestion.embedding import (
     DEFAULT_QUERY_INSTRUCTION,
     SentenceTransformerEncoder,
@@ -81,6 +83,8 @@ def create_app_from_environment() -> FastAPI:
         api_key=os.getenv("QDRANT_API_KEY") or None,
     )
     conversation_store: SQLiteConversationStore | None = None
+    answer_provider: GroqChatCompletionProvider | None = None
+    verifier_provider: GroqChatCompletionProvider | None = None
     try:
         if not qdrant_client.collection_exists(collection_name):
             raise ValueError(
@@ -121,16 +125,37 @@ def create_app_from_environment() -> FastAPI:
             ),
         )
         conversation_store.cleanup_expired()
+        answer_service = None
+        if os.getenv("GROQ_API_KEY", "").strip():
+            answer_provider = GroqChatCompletionProvider()
+            verifier_provider = GroqChatCompletionProvider(
+                model=os.getenv("GROQ_VERIFIER_MODEL")
+                or os.getenv("GROQ_MODEL")
+            )
+            answer_service = AnswerGenerationService(
+                retriever,
+                answer_provider,
+                claim_verifier=LLMClaimEvidenceVerifier(verifier_provider),
+            )
         app = create_app(
             retriever,
             JWTAuthenticator(auth_settings),
             TenantOwnerDocumentPolicy(),
             conversation_store,
+            answer_service,
         )
         app.add_event_handler("shutdown", qdrant_client.close)
         app.add_event_handler("shutdown", conversation_store.close)
+        if answer_provider is not None:
+            app.add_event_handler("shutdown", answer_provider.close)
+        if verifier_provider is not None:
+            app.add_event_handler("shutdown", verifier_provider.close)
         return app
     except Exception:
+        if answer_provider is not None:
+            answer_provider.close()
+        if verifier_provider is not None:
+            verifier_provider.close()
         if conversation_store is not None:
             conversation_store.close()
         qdrant_client.close()

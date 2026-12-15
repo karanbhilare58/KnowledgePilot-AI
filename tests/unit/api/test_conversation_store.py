@@ -3,6 +3,7 @@ import sqlite3
 import pytest
 
 from backend.conversations import (
+    ConversationConflictError,
     ConversationLimitError,
     ConversationNotFoundError,
     SQLiteConversationStore,
@@ -205,6 +206,76 @@ def test_message_limit_cannot_exceed_sqlite_schema_limit(tmp_path):
             tmp_path / "too-large.sqlite3",
             max_message_characters=8_001,
         )
+
+
+def test_append_turn_persists_user_and_assistant_atomically(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "turn.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+
+    user_message, assistant_message = store.append_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "What is RRF?",
+        "RRF combines ranked lists.",
+        expected_message_count=0,
+    )
+
+    detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
+    assert user_message.sequence == 1
+    assert user_message.role == "user"
+    assert assistant_message.sequence == 2
+    assert assistant_message.role == "assistant"
+    assert [message.content for message in detail.messages] == [
+        "What is RRF?",
+        "RRF combines ranked lists.",
+    ]
+    store.close()
+
+
+def test_append_turn_rejects_stale_history_without_partial_writes(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "turn-conflict.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    store.append_message(
+        "tenant-a", "owner-1", created.conversation_id, "user", "concurrent input"
+    )
+
+    with pytest.raises(ConversationConflictError, match="changed"):
+        store.append_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "stale question",
+            "stale answer",
+            expected_message_count=0,
+        )
+
+    detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
+    assert [message.content for message in detail.messages] == ["concurrent input"]
+    store.close()
+
+
+def test_append_turn_message_quota_failure_writes_neither_message(tmp_path):
+    store = SQLiteConversationStore(
+        tmp_path / "turn-quota.sqlite3",
+        max_messages_per_conversation=1,
+    )
+    created = store.create_conversation("tenant-a", "owner-1")
+
+    with pytest.raises(ConversationLimitError):
+        store.append_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "user question",
+            "assistant answer",
+            expected_message_count=0,
+        )
+
+    assert store.get_conversation(
+        "tenant-a", "owner-1", created.conversation_id
+    ).messages == []
+    store.close()
 
 
 def test_database_schema_rejects_system_messages_directly(tmp_path):

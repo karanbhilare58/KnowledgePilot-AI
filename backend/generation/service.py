@@ -1,9 +1,11 @@
 """Orchestration of retrieval, evidence gating, generation, and verification."""
 
+from collections.abc import Sequence
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from backend.conversations.schema import ConversationMessage
 from backend.generation.citations import validate_answer_citations
 from backend.generation.context import build_evidence_context
 from backend.generation.parsing import parse_generated_answer
@@ -91,8 +93,14 @@ class AnswerGenerationService:
         self.temperature = temperature
         self.max_completion_tokens = max_completion_tokens
 
-    def answer(self, request: RetrievalRequest) -> AnswerGenerationResponse:
-        """Run one bounded answer attempt with fail-closed checks at each stage."""
+    def answer(
+        self,
+        request: RetrievalRequest,
+        *,
+        conversation_history: Sequence[ConversationMessage] = (),
+        current_question: str | None = None,
+    ) -> AnswerGenerationResponse:
+        """Run one bounded answer attempt with optional untrusted history context."""
 
         retrieval = self.retriever.retrieve(request)
         decision = self.evidence_gate.evaluate(retrieval)
@@ -109,6 +117,13 @@ class AnswerGenerationService:
             max_passages=self.max_passages,
             max_characters=self.max_characters,
         )
+        if current_question is not None:
+            normalized_question = current_question.strip()
+            if not normalized_question or len(normalized_question) > 2_000:
+                raise ValueError(
+                    "current_question must contain between 1 and 2000 characters"
+                )
+            context = context.model_copy(update={"question": normalized_question})
         if not context.passages:
             return self._abstained_response(
                 retrieval,
@@ -118,7 +133,11 @@ class AnswerGenerationService:
             )
 
         provider_request = ChatCompletionRequest(
-            messages=build_generation_messages(context),
+            messages=build_generation_messages(
+                context,
+                conversation_history=conversation_history,
+                current_question=current_question or request.query,
+            ),
             temperature=self.temperature,
             max_completion_tokens=self.max_completion_tokens,
             response_schema=GENERATED_ANSWER_JSON_SCHEMA,

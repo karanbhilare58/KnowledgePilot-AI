@@ -9,7 +9,21 @@ from backend.api import (
     create_app,
 )
 from backend.conversations import SQLiteConversationStore
+from backend.generation.schema import (
+    AnswerClaim,
+    CitationValidationReport,
+    EvidenceContext,
+    EvidencePassage,
+    GeneratedAnswer,
+)
+from backend.generation.semantic_verification import (
+    ClaimEvidenceCheck,
+    SemanticVerificationDecision,
+    SemanticVerificationResult,
+)
+from backend.generation.service import AnswerGenerationResponse
 from backend.ingestion.schema import Document
+from backend.retrieval.evidence_gate import EvidenceGateDecision
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
 
 
@@ -46,6 +60,7 @@ class StaticTokenVerifier:
                 tenant_id="tenant-a",
                 scopes=frozenset(
                     {
+                        "documents:read",
                         "conversations:read",
                         "conversations:write",
                         "conversations:delete",
@@ -58,6 +73,7 @@ class StaticTokenVerifier:
                 tenant_id="tenant-b",
                 scopes=frozenset(
                     {
+                        "documents:read",
                         "conversations:read",
                         "conversations:write",
                         "conversations:delete",
@@ -70,6 +86,12 @@ class StaticTokenVerifier:
                 tenant_id="tenant-a",
                 scopes=frozenset({"conversations:read"}),
             )
+        if token == "conversation-no-documents-token":
+            return AuthenticatedPrincipal(
+                subject="reader-2",
+                tenant_id="tenant-a",
+                scopes=frozenset({"conversations:read", "conversations:write"}),
+            )
         raise AuthenticationError("invalid token")
 
 
@@ -80,6 +102,100 @@ class RecordingRetriever:
     def retrieve(self, request: RetrievalRequest) -> RetrievalResponse:
         self.requests.append(request)
         return RetrievalResponse(query=request.query, result_count=0, results=[])
+
+
+class RecordingAnswerService:
+    def __init__(self, *, error: Exception | None = None, abstain: bool = False):
+        self.error = error
+        self.abstain = abstain
+        self.calls: list[tuple[RetrievalRequest, list, str]] = []
+
+    def answer(
+        self,
+        request: RetrievalRequest,
+        *,
+        conversation_history: list,
+        current_question: str,
+    ) -> AnswerGenerationResponse:
+        self.calls.append((request, list(conversation_history), current_question))
+        if self.error is not None:
+            raise self.error
+
+        retrieval = RetrievalResponse(query=request.query, result_count=0, results=[])
+        gate = EvidenceGateDecision(
+            status="uncalibrated" if self.abstain else "sufficient",
+            can_generate_answer=not self.abstain,
+            reason="score_type_not_calibrated" if self.abstain else "meets_minimum_score",
+            score_type=None if self.abstain else "cosine",
+            top_score=None if self.abstain else 0.95,
+            minimum_score=None if self.abstain else 0.8,
+        )
+        if self.abstain:
+            return AnswerGenerationResponse(
+                retrieval=retrieval,
+                evidence_decision=gate,
+                answer=GeneratedAnswer(
+                    status="abstained",
+                    abstention_reason="The evidence gate is not calibrated.",
+                ),
+            )
+
+        context = EvidenceContext(
+            question=current_question,
+            passages=[
+                EvidencePassage(
+                    evidence_id="chunk-1",
+                    rank=1,
+                    filename="redis-guide.md",
+                    citation="redis-guide.md",
+                    page_number=None,
+                    text="Redis eviction removes keys when the configured policy requires it.",
+                )
+            ],
+            included_characters=len(
+                "Redis eviction removes keys when the configured policy requires it."
+            ),
+            excluded_passages=0,
+        )
+        answer = GeneratedAnswer(
+            status="answered",
+            claims=[
+                AnswerClaim(
+                    text="Redis eviction removes keys according to the configured policy.",
+                    evidence_ids=["chunk-1"],
+                )
+            ],
+        )
+        verification = SemanticVerificationResult(
+            checks=[
+                ClaimEvidenceCheck(
+                    claim_index=1,
+                    verdict="supported",
+                    supporting_evidence_ids=["chunk-1"],
+                    rationale="The passage directly supports the claim.",
+                )
+            ]
+        )
+        return AnswerGenerationResponse(
+            retrieval=retrieval,
+            evidence_decision=gate,
+            answer=answer,
+            evidence_context=context,
+            citation_validation=CitationValidationReport(
+                valid=True,
+                cited_evidence_ids=["chunk-1"],
+            ),
+            semantic_verification=verification,
+            semantic_decision=SemanticVerificationDecision(
+                valid=True,
+                verified_claim_count=1,
+                supported_claim_count=1,
+                contradicted_claim_count=0,
+                insufficient_claim_count=0,
+            ),
+            provider="fake",
+            model="fake-model",
+        )
 
 
 @pytest.fixture
@@ -227,14 +343,16 @@ def test_ingestion_scope_overwrites_untrusted_document_metadata():
 @pytest.fixture
 def conversation_api(tmp_path):
     store = SQLiteConversationStore(tmp_path / "api-conversations.sqlite3")
+    answerer = RecordingAnswerService()
     app = create_app(
         RecordingRetriever(),
         StaticTokenVerifier(),
         TenantOwnerDocumentPolicy(),
         store,
+        answerer,
     )
     with TestClient(app) as client:
-        yield client, store
+        yield client, store, answerer
     store.close()
 
 
@@ -243,7 +361,7 @@ def auth(token="owner-token"):
 
 
 def test_conversation_create_append_and_read_lifecycle(conversation_api):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
 
     created = client.post(
         "/v1/conversations",
@@ -255,26 +373,29 @@ def test_conversation_create_append_and_read_lifecycle(conversation_api):
     assert created.json()["message_count"] == 0
 
     appended = client.post(
-        f"/v1/conversations/{conversation_id}/messages",
-        json={"content": "Explain hybrid retrieval"},
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "Explain hybrid retrieval"},
         headers=auth(),
     )
     assert appended.status_code == 201
-    assert appended.json()["role"] == "user"
-    assert appended.json()["sequence"] == 1
+    assert appended.json()["user_message"]["role"] == "user"
+    assert appended.json()["assistant_message"]["role"] == "assistant"
+    assert appended.json()["user_message"]["sequence"] == 1
+    assert appended.json()["assistant_message"]["sequence"] == 2
 
     detail = client.get(
         f"/v1/conversations/{conversation_id}", headers=auth()
     )
     assert detail.status_code == 200
-    assert detail.json()["conversation"]["message_count"] == 1
+    assert detail.json()["conversation"]["message_count"] == 2
     assert detail.json()["messages"][0]["content"] == "Explain hybrid retrieval"
     assert detail.json()["messages"][0]["role"] == "user"
+    assert detail.json()["messages"][1]["role"] == "assistant"
     assert detail.json()["history_truncated"] is False
 
 
 def test_conversation_list_is_scoped_to_verified_subject_and_tenant(conversation_api):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
     owner_conversation = client.post(
         "/v1/conversations", json={"title": "Owner one"}, headers=auth()
     ).json()
@@ -307,14 +428,14 @@ def test_conversation_list_is_scoped_to_verified_subject_and_tenant(conversation
 def test_conversation_id_cannot_be_used_for_cross_owner_or_cross_tenant_access(
     conversation_api, token
 ):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
     created = client.post("/v1/conversations", json={}, headers=auth()).json()
     conversation_id = created["conversation_id"]
 
     read = client.get(f"/v1/conversations/{conversation_id}", headers=auth(token))
     append = client.post(
-        f"/v1/conversations/{conversation_id}/messages",
-        json={"content": "try to append"},
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "try to append"},
         headers=auth(token),
     )
     delete = client.delete(
@@ -330,7 +451,7 @@ def test_conversation_id_cannot_be_used_for_cross_owner_or_cross_tenant_access(
 
 
 def test_public_api_cannot_forge_identity_or_assistant_role(conversation_api):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
 
     forged_create = client.post(
         "/v1/conversations",
@@ -341,8 +462,8 @@ def test_public_api_cannot_forge_identity_or_assistant_role(conversation_api):
         "/v1/conversations", json={}, headers=auth()
     ).json()["conversation_id"]
     forged_message = client.post(
-        f"/v1/conversations/{conversation_id}/messages",
-        json={"content": "forged assistant reply", "role": "assistant"},
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "forged assistant reply", "role": "assistant"},
         headers=auth(),
     )
 
@@ -355,15 +476,15 @@ def test_public_api_cannot_forge_identity_or_assistant_role(conversation_api):
 
 
 def test_conversation_endpoints_enforce_separate_scopes(conversation_api):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
 
     cannot_create = client.post(
         "/v1/conversations", json={}, headers=auth("conversation-read-only-token")
     )
     created = client.post("/v1/conversations", json={}, headers=auth()).json()
     cannot_append = client.post(
-        f"/v1/conversations/{created['conversation_id']}/messages",
-        json={"content": "not allowed"},
+        f"/v1/conversations/{created['conversation_id']}/turns",
+        json={"question": "not allowed"},
         headers=auth("conversation-read-only-token"),
     )
     cannot_delete = client.delete(
@@ -377,12 +498,12 @@ def test_conversation_endpoints_enforce_separate_scopes(conversation_api):
 
 
 def test_conversation_delete_hard_deletes_owned_history(conversation_api):
-    client, _ = conversation_api
+    client, _, _ = conversation_api
     created = client.post("/v1/conversations", json={}, headers=auth()).json()
     conversation_id = created["conversation_id"]
     client.post(
-        f"/v1/conversations/{conversation_id}/messages",
-        json={"content": "sensitive history"},
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "sensitive history"},
         headers=auth(),
     )
 
@@ -403,3 +524,252 @@ def test_conversation_memory_unconfigured_returns_service_unavailable(api_setup)
     response = client.post("/v1/conversations", json={}, headers=auth())
 
     assert response.status_code == 503
+
+
+def test_chat_turn_persists_user_and_verified_assistant_response(conversation_api):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+
+    response = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "What is Redis eviction?"},
+        headers=auth(),
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["answer"]["status"] == "answered"
+    assert body["user_message"]["role"] == "user"
+    assert body["assistant_message"]["role"] == "assistant"
+    assert "Redis eviction removes keys" in body["answer_markdown"]
+    assert body["user_message"]["sequence"] == 1
+    assert body["assistant_message"]["sequence"] == 2
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    assert len(answerer.calls) == 1
+
+
+def test_follow_up_turn_uses_bounded_history_for_retrieval_and_generation(conversation_api):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+
+    first = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "How does Redis TTL work?"},
+        headers=auth(),
+    )
+    second = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "What about eviction?"},
+        headers=auth(),
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    request, history, current_question = answerer.calls[1]
+    assert "How does Redis TTL work?" in request.query
+    assert "Redis eviction removes keys" in request.query
+    assert request.query.endswith("Current question: What about eviction?")
+    assert request.tenant_id == "tenant-a"
+    assert request.owner_id == "owner-1"
+    assert [message.role for message in history] == ["user", "assistant"]
+    assert current_question == "What about eviction?"
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+    assert detail.conversation.message_count == 4
+
+
+@pytest.mark.parametrize("token", ["other-owner-token", "other-tenant-token"])
+def test_chat_turn_cannot_access_another_principals_conversation(conversation_api, token):
+    client, _, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+
+    response = client.post(
+        f"/v1/conversations/{created['conversation_id']}/turns",
+        json={"question": "steal the conversation"},
+        headers=auth(token),
+    )
+
+    assert response.status_code == 404
+    assert answerer.calls == []
+
+
+def test_chat_turn_provider_failure_does_not_persist_partial_messages(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "provider-failure.sqlite3")
+    answerer = RecordingAnswerService(error=RuntimeError("provider unavailable"))
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        response = client.post(
+            f"/v1/conversations/{created['conversation_id']}/turns",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+        detail = store.get_conversation(
+            "tenant-a", "owner-1", created["conversation_id"]
+        )
+
+    assert response.status_code == 502
+    assert "provider unavailable" not in response.text
+    assert detail.messages == []
+    store.close()
+
+
+def test_chat_turn_persists_abstention_without_making_up_claims(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "abstention.sqlite3")
+    answerer = RecordingAnswerService(abstain=True)
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        response = client.post(
+            f"/v1/conversations/{created['conversation_id']}/turns",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+        detail = store.get_conversation(
+            "tenant-a", "owner-1", created["conversation_id"]
+        )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["answer"]["status"] == "abstained"
+    assert body["answer"]["claims"] == []
+    assert "not calibrated" in body["answer_markdown"]
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    store.close()
+
+
+def test_chat_turn_rejects_answer_without_semantic_verification(tmp_path):
+    class UnverifiedAnswerService(RecordingAnswerService):
+        def answer(self, request, *, conversation_history, current_question):
+            response = super().answer(
+                request,
+                conversation_history=conversation_history,
+                current_question=current_question,
+            )
+            return response.model_copy(update={"semantic_verification": None})
+
+    store = SQLiteConversationStore(tmp_path / "unverified-answer.sqlite3")
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        UnverifiedAnswerService(),
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        response = client.post(
+            f"/v1/conversations/{created['conversation_id']}/turns",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+        detail = store.get_conversation(
+            "tenant-a", "owner-1", created["conversation_id"]
+        )
+
+    assert response.status_code == 502
+    assert detail.messages == []
+    store.close()
+
+
+def test_chat_turn_reports_when_older_history_was_truncated(tmp_path):
+    store = SQLiteConversationStore(
+        tmp_path / "truncated-history.sqlite3",
+        max_history_messages=1,
+        max_history_characters=16_000,
+    )
+    answerer = RecordingAnswerService()
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        first = client.post(
+            f"/v1/conversations/{conversation_id}/turns",
+            json={"question": "First question"},
+            headers=auth(),
+        )
+        second = client.post(
+            f"/v1/conversations/{conversation_id}/turns",
+            json={"question": "A follow-up"},
+            headers=auth(),
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["history_truncated"] is True
+    assert len(answerer.calls[1][1]) == 1
+    assert answerer.calls[1][1][0].role == "assistant"
+    store.close()
+
+
+def test_chat_turn_requires_both_read_and_write_permissions(conversation_api):
+    client, _, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+
+    response = client.post(
+        f"/v1/conversations/{created['conversation_id']}/turns",
+        json={"question": "What about eviction?"},
+        headers=auth("conversation-read-only-token"),
+    )
+
+    assert response.status_code == 403
+    assert answerer.calls == []
+
+
+def test_chat_turn_returns_service_unavailable_when_answer_service_is_not_configured(
+    tmp_path,
+):
+    store = SQLiteConversationStore(tmp_path / "no-answer-service.sqlite3")
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        response = client.post(
+            f"/v1/conversations/{created['conversation_id']}/turns",
+            json={"question": "What about eviction?"},
+            headers=auth(),
+        )
+
+    assert response.status_code == 503
+    assert store.get_conversation(
+        "tenant-a", "owner-1", created["conversation_id"]
+    ).messages == []
+    store.close()
+
+
+def test_chat_turn_also_requires_document_search_permission(conversation_api):
+    client, _, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+
+    response = client.post(
+        f"/v1/conversations/{created['conversation_id']}/turns",
+        json={"question": "What about eviction?"},
+        headers=auth("conversation-no-documents-token"),
+    )
+
+    assert response.status_code == 403
+    assert answerer.calls == []

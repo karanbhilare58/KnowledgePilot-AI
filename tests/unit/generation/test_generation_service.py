@@ -1,5 +1,8 @@
+import json
+
 import pytest
 
+from backend.conversations.schema import ConversationMessage
 from backend.generation.citations import render_markdown_answer
 from backend.generation.providers.base import (
     ChatCompletionRequest,
@@ -209,6 +212,55 @@ def test_calibrated_test_gate_generates_then_semantically_verifies():
         "claims",
         "abstention_reason",
     }
+
+
+def test_service_passes_conversation_history_as_untrusted_prompt_context():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    verifier = FakeClaimVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+    history = [
+        ConversationMessage(
+            message_id="message-1",
+            conversation_id="conversation-1",
+            sequence=1,
+            role="user",
+            content="What is the token TTL?",
+            created_at="2026-12-15T00:00:00+00:00",
+        ),
+        ConversationMessage(
+            message_id="message-2",
+            conversation_id="conversation-1",
+            sequence=2,
+            role="assistant",
+            content="The previous answer said 60 minutes.",
+            created_at="2026-12-15T00:00:01+00:00",
+        ),
+    ]
+
+    result = service.answer(
+        make_request(),
+        conversation_history=history,
+        current_question="What about refresh?",
+    )
+
+    payload = json.loads(
+        provider.requests[0].messages[1].content.split(
+            "CONVERSATION_AND_EVIDENCE_DATA_JSON:\n", maxsplit=1
+        )[1]
+    )
+    assert result.answer.status == "answered"
+    assert payload["current_question"] == "What about refresh?"
+    assert [message["role"] for message in payload["conversation_history"]] == [
+        "user",
+        "assistant",
+    ]
+    assert verifier.calls[0][1].question == "What about refresh?"
 
 
 def test_model_cannot_cite_an_id_outside_the_context():

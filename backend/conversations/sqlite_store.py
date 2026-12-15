@@ -25,6 +25,10 @@ class ConversationLimitError(RuntimeError):
     """A configured conversation or message quota has been reached."""
 
 
+class ConversationConflictError(RuntimeError):
+    """Conversation changed while a turn was being generated."""
+
+
 class ConversationStore(Protocol):
     """Storage boundary consumed by the authenticated API."""
 
@@ -52,6 +56,18 @@ class ConversationStore(Protocol):
         content: str,
     ) -> ConversationMessage:
         """Append a message after validating conversation ownership."""
+
+    def append_turn(
+        self,
+        tenant_id: str,
+        owner_id: str,
+        conversation_id: str,
+        user_content: str,
+        assistant_content: str,
+        *,
+        expected_message_count: int,
+    ) -> tuple[ConversationMessage, ConversationMessage]:
+        """Atomically append a user/assistant pair using optimistic concurrency."""
 
     def delete_conversation(
         self, tenant_id: str, owner_id: str, conversation_id: str
@@ -199,6 +215,137 @@ class SQLiteConversationStore:
                 deleted = self._delete_expired_locked(self._now())
                 self._connection.commit()
                 return deleted
+            except Exception:
+                self._connection.rollback()
+                raise
+
+    def append_turn(
+        self,
+        tenant_id: str,
+        owner_id: str,
+        conversation_id: str,
+        user_content: str,
+        assistant_content: str,
+        *,
+        expected_message_count: int,
+    ) -> tuple[ConversationMessage, ConversationMessage]:
+        """Persist a complete turn or nothing; reject concurrent stale turns.
+
+        The model is called before this method. If generation or verification
+        fails, no messages are written. The expected count prevents two turns
+        generated from the same history snapshot from being committed out of
+        order or silently overwriting one another.
+        """
+
+        user_content = user_content.strip()
+        assistant_content = assistant_content.strip()
+        for label, content in (
+            ("user_content", user_content),
+            ("assistant_content", assistant_content),
+        ):
+            if not content or len(content) > self.max_message_characters:
+                raise ValueError(
+                    f"{label} must contain between 1 and "
+                    f"{self.max_message_characters} characters"
+                )
+        if expected_message_count < 0:
+            raise ValueError("expected_message_count cannot be negative")
+
+        with self._lock:
+            self._begin()
+            try:
+                now = self._now()
+                self._delete_expired_locked(now)
+                conversation = self._connection.execute(
+                    """
+                    SELECT conversation_id FROM conversations
+                    WHERE conversation_id = ? AND tenant_id = ? AND owner_id = ?
+                    """,
+                    (conversation_id, tenant_id, owner_id),
+                ).fetchone()
+                if conversation is None:
+                    self._connection.commit()
+                    raise ConversationNotFoundError("Conversation not found")
+
+                current_count = self._connection.execute(
+                    """
+                    SELECT COUNT(*) FROM conversation_messages
+                    WHERE conversation_id = ?
+                    """,
+                    (conversation_id,),
+                ).fetchone()[0]
+                if current_count != expected_message_count:
+                    self._connection.commit()
+                    raise ConversationConflictError(
+                        "Conversation changed while the answer was being generated"
+                    )
+                if current_count + 2 > self.max_messages_per_conversation:
+                    self._connection.commit()
+                    raise ConversationLimitError(
+                        "Maximum messages per conversation reached"
+                    )
+
+                timestamp = self._timestamp(now)
+                user_id = str(uuid.uuid4())
+                assistant_id = str(uuid.uuid4())
+                self._connection.executemany(
+                    """
+                    INSERT INTO conversation_messages (
+                        message_id, conversation_id, sequence, role, content, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            user_id,
+                            conversation_id,
+                            current_count + 1,
+                            "user",
+                            user_content,
+                            timestamp,
+                        ),
+                        (
+                            assistant_id,
+                            conversation_id,
+                            current_count + 2,
+                            "assistant",
+                            assistant_content,
+                            timestamp,
+                        ),
+                    ],
+                )
+                self._connection.execute(
+                    """
+                    UPDATE conversations
+                    SET updated_at = ?, expires_at = ?
+                    WHERE conversation_id = ? AND tenant_id = ? AND owner_id = ?
+                    """,
+                    (
+                        timestamp,
+                        self._timestamp(now + timedelta(days=self.retention_days)),
+                        conversation_id,
+                        tenant_id,
+                        owner_id,
+                    ),
+                )
+                self._connection.commit()
+                return (
+                    ConversationMessage(
+                        message_id=user_id,
+                        conversation_id=conversation_id,
+                        sequence=current_count + 1,
+                        role="user",
+                        content=user_content,
+                        created_at=timestamp,
+                    ),
+                    ConversationMessage(
+                        message_id=assistant_id,
+                        conversation_id=conversation_id,
+                        sequence=current_count + 2,
+                        role="assistant",
+                        content=assistant_content,
+                        created_at=timestamp,
+                    ),
+                )
             except Exception:
                 self._connection.rollback()
                 raise

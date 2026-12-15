@@ -19,13 +19,19 @@ from backend.api.security import (
     AuthenticationServiceUnavailable,
 )
 from backend.conversations import (
+    ConversationConflictError,
     ConversationDetail,
     ConversationLimitError,
     ConversationMessage,
     ConversationNotFoundError,
     ConversationSummary,
+    build_conversation_retrieval_query,
 )
 from backend.conversations.sqlite_store import ConversationStore
+from backend.generation.citations import render_markdown_answer
+from backend.generation.schema import GeneratedAnswer
+from backend.generation.service import AnswerGenerationResponse
+from backend.retrieval.evidence_gate import EvidenceGateDecision
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
 
 
@@ -41,6 +47,19 @@ class RetrievalService(Protocol):
 
     def retrieve(self, request: RetrievalRequest) -> RetrievalResponse:
         """Retrieve evidence using the supplied server-derived scope."""
+
+
+class AnswerService(Protocol):
+    """Conversation-aware interface to the grounded answer-generation service."""
+
+    def answer(
+        self,
+        request: RetrievalRequest,
+        *,
+        conversation_history: list[ConversationMessage],
+        current_question: str,
+    ) -> AnswerGenerationResponse:
+        """Generate and verify an answer using evidence and untrusted history."""
 
 
 class SearchRequest(BaseModel):
@@ -87,20 +106,48 @@ class ConversationCreateRequest(BaseModel):
         return normalized
 
 
-class ConversationMessageCreateRequest(BaseModel):
-    """Public input accepts content only; the role is always derived as user."""
+class ConversationTurnRequest(BaseModel):
+    """One current user question; conversation identity comes from path/JWT."""
 
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(min_length=1, max_length=8_000)
+    question: str = Field(min_length=1, max_length=2_000)
+    top_k: int = Field(default=5, ge=1, le=50)
+    file_types: list[str] | None = Field(default=None, max_length=20)
 
-    @field_validator("content")
+    @field_validator("question")
     @classmethod
-    def normalize_content(cls, value: str) -> str:
+    def normalize_question(cls, value: str) -> str:
         normalized = value.strip()
         if not normalized:
-            raise ValueError("content cannot contain only whitespace")
+            raise ValueError("question cannot contain only whitespace")
         return normalized
+
+    @field_validator("file_types")
+    @classmethod
+    def normalize_file_types(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        normalized = [value.strip().lower().lstrip(".") for value in values]
+        if any(not value for value in normalized):
+            raise ValueError("file_types cannot contain empty values")
+        return list(dict.fromkeys(normalized))
+
+
+class ConversationTurnResponse(BaseModel):
+    """A completed turn with the persisted user/assistant pair."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    conversation_id: str
+    user_message: ConversationMessage
+    assistant_message: ConversationMessage
+    answer: GeneratedAnswer
+    answer_markdown: str
+    evidence_decision: EvidenceGateDecision
+    history_truncated: bool
+    provider: str | None = None
+    model: str | None = None
 
 
 def create_app(
@@ -108,6 +155,7 @@ def create_app(
     token_verifier: TokenVerifier,
     authorization_policy: DocumentAuthorizationPolicy,
     conversation_store: ConversationStore | None = None,
+    answer_service: AnswerService | None = None,
 ) -> FastAPI:
     """Create a secured API; no default/anonymous authenticator is provided."""
 
@@ -120,6 +168,7 @@ def create_app(
         ),
     )
     app.state.conversation_store = conversation_store
+    app.state.answer_service = answer_service
     bearer_scheme = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
     def get_principal(
@@ -185,6 +234,14 @@ def create_app(
                 detail="Conversation memory is not configured",
             )
         return app.state.conversation_store
+
+    def get_answer_service() -> AnswerService:
+        if app.state.answer_service is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Answer generation is not configured",
+            )
+        return app.state.answer_service
 
     @app.post(
         "/v1/conversations",
@@ -274,47 +331,6 @@ def create_app(
                 detail="Conversation not found",
             ) from exc
 
-    @app.post(
-        "/v1/conversations/{conversation_id}/messages",
-        response_model=ConversationMessage,
-        status_code=status.HTTP_201_CREATED,
-        tags=["conversations"],
-    )
-    def append_user_message(
-        conversation_id: UUID,
-        body: ConversationMessageCreateRequest,
-        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
-        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
-    ) -> ConversationMessage:
-        if "conversations:write" not in principal.scopes:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Insufficient permission to append conversation messages",
-            )
-        try:
-            return store.append_message(
-                tenant_id=principal.tenant_id,
-                owner_id=principal.subject,
-                conversation_id=str(conversation_id),
-                role="user",
-                content=body.content,
-            )
-        except ConversationNotFoundError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Conversation not found",
-            ) from exc
-        except ConversationLimitError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=str(exc),
-            ) from exc
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=str(exc),
-            ) from exc
-
     @app.delete(
         "/v1/conversations/{conversation_id}",
         status_code=status.HTTP_204_NO_CONTENT,
@@ -341,5 +357,134 @@ def create_app(
                 detail="Conversation not found",
             )
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post(
+        "/v1/conversations/{conversation_id}/turns",
+        response_model=ConversationTurnResponse,
+        status_code=status.HTTP_201_CREATED,
+        tags=["conversations"],
+    )
+    def create_conversation_turn(
+        conversation_id: UUID,
+        body: ConversationTurnRequest,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+        answerer: AnswerService = Depends(get_answer_service),  # noqa: B008
+    ) -> ConversationTurnResponse:
+        required_scopes = {"conversations:read", "conversations:write"}
+        if not required_scopes.issubset(principal.scopes):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to create a conversation turn",
+            )
+        try:
+            document_scope = authorization_policy.authorize(principal)
+        except AuthorizationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to search documents",
+            ) from exc
+
+        conversation_id_value = str(conversation_id)
+        try:
+            detail = store.get_conversation(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                conversation_id=conversation_id_value,
+            )
+        except ConversationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            ) from exc
+
+        if detail.messages and detail.messages[-1].role != "assistant":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Conversation has an unfinished user message",
+            )
+
+        retrieval_query = build_conversation_retrieval_query(
+            body.question,
+            detail.messages,
+        )
+        retrieval_request = RetrievalRequest(
+            query=retrieval_query,
+            top_k=body.top_k,
+            file_types=body.file_types,
+            tenant_id=document_scope.tenant_id,
+            owner_id=document_scope.owner_id,
+            document_ids=document_scope.document_ids,
+        )
+
+        try:
+            generation = answerer.answer(
+                retrieval_request,
+                conversation_history=detail.messages,
+                current_question=body.question,
+            )
+            if generation.answer.status == "answered" and (
+                generation.citation_validation is None
+                or not generation.citation_validation.valid
+                or generation.semantic_decision is None
+                or not generation.semantic_decision.valid
+                or generation.semantic_verification is None
+            ):
+                raise RuntimeError(
+                    "Answer service returned factual claims without completed checks"
+                )
+            answer_markdown = render_markdown_answer(
+                generation.answer,
+                generation.evidence_context,
+            )
+        except Exception as exc:
+            # No messages have been written yet. Provider/verifier failures are
+            # retryable without leaving an incomplete user turn in memory.
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Answer generation failed; this turn was not saved",
+            ) from exc
+
+        try:
+            user_message, assistant_message = store.append_turn(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                conversation_id=conversation_id_value,
+                user_content=body.question,
+                assistant_content=answer_markdown,
+                expected_message_count=detail.conversation.message_count,
+            )
+        except ConversationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            ) from exc
+        except ConversationConflictError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Conversation changed during generation; retry this turn",
+            ) from exc
+        except ConversationLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+        return ConversationTurnResponse(
+            conversation_id=conversation_id_value,
+            user_message=user_message,
+            assistant_message=assistant_message,
+            answer=generation.answer,
+            answer_markdown=answer_markdown,
+            evidence_decision=generation.evidence_decision,
+            history_truncated=detail.history_truncated,
+            provider=generation.provider,
+            model=generation.model,
+        )
 
     return app
