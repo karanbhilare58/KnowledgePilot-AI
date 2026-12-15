@@ -1,6 +1,10 @@
 """Grounded answer-generation contracts, services, and provider interfaces."""
 
-from backend.generation.citations import validate_answer_citations
+from backend.generation.citations import (
+    CitationRenderingError,
+    render_markdown_answer,
+    validate_answer_citations,
+)
 from backend.generation.context import build_evidence_context
 from backend.generation.parsing import StructuredOutputError, parse_generated_answer
 from backend.generation.prompts import (
@@ -52,6 +56,7 @@ __all__ = [
     "ChatCompletionRequest",
     "ChatCompletionResponse",
     "ChatMessage",
+    "CitationRenderingError",
     "CitationValidationReport",
     "ClaimEvidenceCheck",
     "ClaimEvidenceVerifier",
@@ -71,6 +76,7 @@ __all__ = [
     "build_query_refinement_messages",
     "build_semantic_verification_messages",
     "parse_generated_answer",
+    "render_markdown_answer",
     "validate_answer_citations",
     "validate_semantic_verification",
 ]

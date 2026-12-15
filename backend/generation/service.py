@@ -17,6 +17,7 @@ from backend.generation.providers.base import (
 )
 from backend.generation.schema import (
     CitationValidationReport,
+    EvidenceContext,
     GeneratedAnswer,
 )
 from backend.generation.semantic_verification import (
@@ -48,6 +49,7 @@ class AnswerGenerationResponse(BaseModel):
     retrieval: RetrievalResponse
     evidence_decision: EvidenceGateDecision
     answer: GeneratedAnswer
+    evidence_context: EvidenceContext | None = None
     citation_validation: CitationValidationReport | None = None
     semantic_verification: SemanticVerificationResult | None = None
     semantic_decision: SemanticVerificationDecision | None = None
@@ -112,6 +114,7 @@ class AnswerGenerationService:
                 retrieval,
                 decision,
                 "Retrieved results contained no usable evidence passages.",
+                context=context,
             )
 
         provider_request = ChatCompletionRequest(
@@ -139,6 +142,7 @@ class AnswerGenerationService:
                 retrieval=retrieval,
                 evidence_decision=decision,
                 answer=generated_answer,
+                evidence_context=context,
                 citation_validation=citation_report,
                 provider=completion.provider,
                 model=completion.model,
@@ -149,6 +153,7 @@ class AnswerGenerationService:
                 retrieval=retrieval,
                 evidence_decision=decision,
                 answer=generated_answer,
+                evidence_context=context,
                 citation_validation=citation_report,
                 provider=completion.provider,
                 model=completion.model,
@@ -167,6 +172,7 @@ class AnswerGenerationService:
                 retrieval=retrieval,
                 evidence_decision=decision,
                 answer=withheld,
+                evidence_context=context,
                 citation_validation=citation_report,
                 provider=completion.provider,
                 model=completion.model,
@@ -188,6 +194,7 @@ class AnswerGenerationService:
             retrieval=retrieval,
             evidence_decision=decision,
             answer=verified_answer,
+            evidence_context=context,
             citation_validation=citation_report,
             semantic_verification=semantic_result,
             semantic_decision=semantic_decision,
@@ -221,6 +228,8 @@ class AnswerGenerationService:
         retrieval: RetrievalResponse,
         decision: EvidenceGateDecision,
         reason: str,
+        *,
+        context: EvidenceContext | None = None,
     ) -> AnswerGenerationResponse:
         return AnswerGenerationResponse(
             retrieval=retrieval,
@@ -230,4 +239,5 @@ class AnswerGenerationService:
                 claims=[],
                 abstention_reason=reason,
             ),
+            evidence_context=context,
         )

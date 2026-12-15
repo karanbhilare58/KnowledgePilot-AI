@@ -48,7 +48,7 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 ## Architectural boundaries
 
 1. **Retrieval remains separate from generation.** Dense, BM25, hybrid, and reranked retrievers return evidence records. The generation layer consumes those records and does not access Qdrant directly.
-2. **Evidence IDs are chunk IDs.** Each answer claim cites one or more `RetrievalHit.chunk_id` values. A later renderer resolves those IDs to source filenames and page references.
+2. **Evidence IDs are chunk IDs.** Each answer claim cites one or more `RetrievalHit.chunk_id` values. `render_markdown_answer` resolves those IDs against the exact generation context and renders numbered source filenames and page references.
 3. **Claims are the unit of grounding.** Each factual statement carries its own evidence IDs.
 4. **Abstention is explicit.** An abstained answer has no factual claims and must carry a reason.
 5. **Citation integrity is not entailment.** The deterministic citation validator catches unknown chunk IDs. The semantic verifier separately assesses whether cited passages support the claim; it remains a model-based judgment and is not proof of truth.
@@ -435,8 +435,24 @@ Keep the production evidence gate unconfigured and fail-closed. See
 `docs/learning-notes/task-06-end-to-end-answer-evaluation-results.md` for
 fold-specific and pooled results, quota errors, limitations, and report paths.
 
+## Follow-up — final Markdown citation rendering
+
+`backend/generation/citations.py` now exposes `render_markdown_answer(answer, context)`. It renders one Markdown bullet per factual claim, appends numeric source references in first-use order, and adds a `Sources` section containing the source citation strings (filename and page where available). Repeated evidence chunks that resolve to the same source citation reuse one source number.
+
+`AnswerGenerationResponse.evidence_context` preserves the exact bounded context used for generation. Callers should pass that field to the renderer rather than rebuilding a context from retrieval results, because a rebuilt context could have different passage or character limits:
+
+```python
+from backend.generation import render_markdown_answer
+
+result = answer_service.answer(request)
+markdown = render_markdown_answer(result.answer, result.evidence_context)
+```
+
+An abstention renders its reason without a `Sources` section and does not require a context. An answered response without its original context, with an unknown evidence ID, or with a blank source citation raises `CitationRenderingError`; the renderer never silently drops a broken citation. It is a presentation layer only: a resolvable source reference does not prove entailment, so callers should render the answer returned by the semantically verified generation service.
+
+Focused unit tests cover single and multiple sources, references shared across claims/chunks, source-number ordering, abstentions, missing contexts, unknown evidence IDs, blank citations, and Markdown-safe source labels.
+
 ## Not implemented yet
 - No conversation memory.
-- No final Markdown citation renderer.
 - No streaming generation or provider-side tool execution.
 - No production authorization or tenant boundary; this remains an API-layer responsibility.

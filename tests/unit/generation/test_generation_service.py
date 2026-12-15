@@ -1,5 +1,6 @@
 import pytest
 
+from backend.generation.citations import render_markdown_answer
 from backend.generation.providers.base import (
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -123,6 +124,7 @@ def test_default_uncalibrated_gate_abstains_without_calling_provider():
     assert result.evidence_decision.status == "uncalibrated"
     assert result.provider is None
     assert result.model is None
+    assert result.evidence_context is None
     assert provider.requests == []
     assert verifier.calls == []
 
@@ -188,6 +190,11 @@ def test_calibrated_test_gate_generates_then_semantically_verifies():
     assert result.semantic_decision is not None
     assert result.semantic_decision.valid is True
     assert result.semantic_decision.supported_claim_count == 1
+    assert result.evidence_context is not None
+    assert result.evidence_context.passages[0].evidence_id == "chunk-1"
+    markdown = render_markdown_answer(result.answer, result.evidence_context)
+    assert "- The token TTL is 60 minutes. [1]" in markdown
+    assert "auth-manual.pdf, p. 3" in markdown
     assert result.provider == "fake"
     assert result.model == "fake-model"
     assert len(provider.requests) == 1
@@ -332,6 +339,8 @@ def test_no_usable_passages_abstains_before_provider_call():
 
     assert result.answer.status == "abstained"
     assert "no usable evidence" in result.answer.abstention_reason
+    assert result.evidence_context is not None
+    assert result.evidence_context.passages == []
     assert provider.requests == []
     assert verifier.calls == []
 
