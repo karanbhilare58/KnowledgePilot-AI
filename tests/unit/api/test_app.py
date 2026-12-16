@@ -1,9 +1,13 @@
+import asyncio
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import (
     AuthenticatedPrincipal,
     AuthenticationError,
+    ConversationTurnRequest,
     TenantOwnerDocumentPolicy,
     apply_principal_scope,
     create_app,
@@ -21,7 +25,7 @@ from backend.generation.semantic_verification import (
     SemanticVerificationDecision,
     SemanticVerificationResult,
 )
-from backend.generation.service import AnswerGenerationResponse
+from backend.generation.service import AnswerGenerationEvent, AnswerGenerationResponse
 from backend.ingestion.schema import Document
 from backend.retrieval.evidence_gate import EvidenceGateDecision
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
@@ -548,6 +552,202 @@ def test_chat_turn_persists_user_and_verified_assistant_response(conversation_ap
     detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
     assert [message.role for message in detail.messages] == ["user", "assistant"]
     assert len(answerer.calls) == 1
+
+
+def test_streamed_chat_turn_relays_progress_and_persists_only_verified_result(
+    tmp_path,
+):
+    class ProgressAnswerService(RecordingAnswerService):
+        def answer_stream(
+            self,
+            request,
+            *,
+            conversation_history,
+            current_question,
+        ):
+            yield AnswerGenerationEvent("retrieval.started")
+            result = self.answer(
+                request,
+                conversation_history=conversation_history,
+                current_question=current_question,
+            )
+            yield AnswerGenerationEvent(
+                "generation.progress", {"received_characters": 128}
+            )
+            yield AnswerGenerationEvent(
+                "answer.verified", {"status": result.answer.status}, result
+            )
+
+    store = SQLiteConversationStore(tmp_path / "streamed-turn.sqlite3")
+    answerer = ProgressAnswerService()
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        response = client.post(
+            f"/v1/conversations/{conversation_id}/turns/stream",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+        detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert response.status_code == 200
+    event_names = [
+        line.removeprefix("event: ")
+        for line in response.text.splitlines()
+        if line.startswith("event: ")
+    ]
+    assert event_names == [
+        "turn.started",
+        "retrieval.started",
+        "generation.progress",
+        "answer.verified",
+        "turn.completed",
+    ]
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "Redis eviction removes keys according to the configured policy." not in (
+        response.text.split("event: turn.completed", maxsplit=1)[0]
+    )
+    assert "Redis eviction removes keys according to the configured policy." in (
+        response.text.split("event: turn.completed", maxsplit=1)[1]
+    )
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    store.close()
+
+
+def test_streamed_chat_turn_failure_emits_error_and_saves_no_partial_messages(
+    tmp_path,
+):
+    store = SQLiteConversationStore(tmp_path / "stream-failure.sqlite3")
+    answerer = RecordingAnswerService(error=RuntimeError("provider secret detail"))
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        response = client.post(
+            f"/v1/conversations/{conversation_id}/turns/stream",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+        detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert response.status_code == 200
+    assert "event: turn.error" in response.text
+    assert '"code":"generation_failed"' in response.text
+    assert "provider secret detail" not in response.text
+    assert "event: turn.completed" not in response.text
+    assert detail.messages == []
+    store.close()
+
+
+def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_path):
+    class DisconnectableAnswerService(RecordingAnswerService):
+        def __init__(self):
+            super().__init__()
+            self.stream_closed = False
+
+        def answer_stream(
+            self,
+            request,
+            *,
+            conversation_history,
+            current_question,
+        ):
+            try:
+                yield AnswerGenerationEvent("generation.started")
+                yield AnswerGenerationEvent(
+                    "generation.progress", {"received_characters": 1}
+                )
+                result = self.answer(
+                    request,
+                    conversation_history=conversation_history,
+                    current_question=current_question,
+                )
+                yield AnswerGenerationEvent(
+                    "answer.verified", {"status": result.answer.status}, result
+                )
+            finally:
+                self.stream_closed = True
+
+    store = SQLiteConversationStore(tmp_path / "stream-disconnect.sqlite3")
+    answerer = DisconnectableAnswerService()
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    stream_route = next(
+        route
+        for route in app.routes
+        if getattr(route, "path", None)
+        == "/v1/conversations/{conversation_id}/turns/stream"
+    )
+    response = stream_route.endpoint(
+        conversation_id=UUID(conversation_id),
+        body=ConversationTurnRequest(question="What is Redis eviction?"),
+        principal=StaticTokenVerifier().verify("owner-token"),
+        store=store,
+        answerer=answerer,
+    )
+
+    async def disconnect_after_progress():
+        iterator = response.body_iterator
+        assert "event: turn.started" in await anext(iterator)
+        assert "event: generation.started" in await anext(iterator)
+        assert "event: generation.progress" in await anext(iterator)
+        await iterator.aclose()
+
+    asyncio.run(disconnect_after_progress())
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert answerer.stream_closed is True
+    assert detail.messages == []
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["conversation-read-only-token", "conversation-no-documents-token"],
+)
+def test_streamed_chat_turn_requires_conversation_and_document_permissions(
+    tmp_path, token
+):
+    store = SQLiteConversationStore(tmp_path / "stream-permissions.sqlite3")
+    answerer = RecordingAnswerService()
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/conversations/00000000-0000-4000-8000-000000000000/turns/stream",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(token),
+        )
+
+    assert response.status_code == 403
+    assert answerer.calls == []
+    store.close()
 
 
 def test_follow_up_turn_uses_bounded_history_for_retrieval_and_generation(conversation_api):

@@ -83,6 +83,142 @@ def test_provider_sends_groq_chat_completion_request_and_normalizes_response():
     assert result.provider == "groq"
 
 
+def test_provider_keeps_strict_json_schema_for_non_streaming_requests():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json=SUCCESS_BODY)
+
+    provider, client = make_provider(handler)
+    try:
+        request = make_request().model_copy(
+            update={
+                "response_schema": {
+                    "type": "object",
+                    "properties": {"status": {"type": "string"}},
+                    "required": ["status"],
+                    "additionalProperties": False,
+                },
+                "response_schema_name": "test_answer",
+                "strict_json_schema": True,
+            }
+        )
+        provider.complete(request)
+    finally:
+        client.close()
+
+    response_format = captured["body"]["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert response_format["json_schema"]["name"] == "test_answer"
+    assert response_format["json_schema"]["strict"] is True
+
+
+def test_provider_streams_sse_deltas_and_uses_json_object_mode_for_schema_request():
+    captured = {}
+    first_delta = {
+        "model": "test-model",
+        "choices": [
+            {"index": 0, "delta": {"content": '{"status":"abstained",'}, "finish_reason": None}
+        ],
+    }
+    second_delta = {
+        "model": "test-model",
+        "choices": [
+            {
+                "index": 0,
+                "delta": {"content": '"claims":[],"abstention_reason":"No evidence."}'},
+                "finish_reason": None,
+            }
+        ],
+    }
+    final_delta = {
+        "model": "test-model",
+        "choices": [
+            {"index": 0, "delta": {}, "finish_reason": "stop"}
+        ],
+    }
+
+    def event(payload):
+        return f"data: {__import__('json').dumps(payload)}\n\n"
+
+    body = "".join(
+        [event(first_delta), event(second_delta), event(final_delta), "data: [DONE]\n\n"]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = __import__("json").loads(request.content)
+        captured["accept"] = request.headers["Accept"]
+        return httpx.Response(
+            200,
+            text=body,
+            headers={"Content-Type": "text/event-stream"},
+        )
+
+    provider, client = make_provider(handler)
+    try:
+        request = make_request().model_copy(
+            update={
+                "response_schema": {
+                    "type": "object",
+                    "properties": {"status": {"type": "string"}},
+                    "required": ["status"],
+                    "additionalProperties": False,
+                },
+                "response_schema_name": "test_answer",
+                "strict_json_schema": True,
+            }
+        )
+        chunks = list(provider.stream(request))
+    finally:
+        client.close()
+
+    assert captured["body"]["stream"] is True
+    assert captured["body"]["n"] == 1
+    assert captured["body"]["response_format"] == {"type": "json_object"}
+    assert captured["accept"] == "text/event-stream"
+    assert "".join(chunk.content for chunk in chunks) == (
+        '{"status":"abstained","claims":[],"abstention_reason":"No evidence."}'
+    )
+    assert chunks[-1].finish_reason == "stop"
+    assert chunks[-1].provider == "groq"
+
+
+def test_provider_rejects_stream_without_done_marker():
+    event = (
+        'data: {"model":"test-model","choices":[{"index":0,'
+        '"delta":{"content":"partial"},"finish_reason":"stop"}]}\n\n'
+    )
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=event)
+
+    provider, client = make_provider(handler)
+    try:
+        with pytest.raises(GroqResponseError, match="terminal marker"):
+            list(provider.stream(make_request()))
+    finally:
+        client.close()
+
+
+def test_provider_rejects_non_text_stream_delta():
+    event = (
+        'data: {"model":"test-model","choices":[{"index":0,'
+        '"delta":{"content":0},"finish_reason":"stop"}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=event)
+
+    provider, client = make_provider(handler)
+    try:
+        with pytest.raises(GroqResponseError, match="non-text content"):
+            list(provider.stream(make_request()))
+    finally:
+        client.close()
+
+
 def test_provider_retries_temporary_server_errors_then_succeeds():
     attempts = []
     delays = []

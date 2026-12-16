@@ -5,6 +5,7 @@ import pytest
 from backend.conversations.schema import ConversationMessage
 from backend.generation.citations import render_markdown_answer
 from backend.generation.providers.base import (
+    ChatCompletionChunk,
     ChatCompletionRequest,
     ChatCompletionResponse,
 )
@@ -46,6 +47,22 @@ class FakeProvider:
             model="fake-model",
             finish_reason="stop",
             provider="fake",
+        )
+
+    def stream(self, request: ChatCompletionRequest):
+        self.requests.append(request)
+        if self.error:
+            raise self.error
+        # Deliberately split JSON to exercise accumulation of provider deltas.
+        midpoint = len(self.content) // 2
+        yield ChatCompletionChunk(
+            content=self.content[:midpoint], model="fake-model", provider="fake"
+        )
+        yield ChatCompletionChunk(
+            content=self.content[midpoint:], model="fake-model", provider="fake"
+        )
+        yield ChatCompletionChunk(
+            model="fake-model", finish_reason="stop", provider="fake"
         )
 
 
@@ -212,6 +229,97 @@ def test_calibrated_test_gate_generates_then_semantically_verifies():
         "claims",
         "abstention_reason",
     }
+
+
+def test_streamed_answer_withholds_text_until_citation_and_semantic_checks_pass():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    verifier = FakeClaimVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    events = list(service.answer_stream(make_request()))
+
+    assert [event.event for event in events] == [
+        "retrieval.started",
+        "retrieval.completed",
+        "evidence.gate",
+        "generation.started",
+        "generation.progress",
+        "answer.verified",
+    ]
+    assert all("The token TTL" not in str(event.data) for event in events)
+    assert events[-1].response is not None
+    assert events[-1].response.answer.status == "answered"
+    assert events[-1].response.citation_validation.valid is True
+    assert events[-1].response.semantic_decision.valid is True
+    assert len(verifier.calls) == 1
+    assert len(provider.requests) == 1
+
+
+def test_streamed_answer_abstains_before_provider_when_gate_is_uncalibrated():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(retriever, provider)
+
+    events = list(service.answer_stream(make_request()))
+
+    assert [event.event for event in events] == [
+        "retrieval.started",
+        "retrieval.completed",
+        "evidence.gate",
+        "answer.verified",
+    ]
+    assert events[-1].response.answer.status == "abstained"
+    assert provider.requests == []
+
+
+def test_closing_streamed_answer_closes_provider_and_never_verifies_partial_json():
+    class CloseTrackingProvider(FakeProvider):
+        def __init__(self):
+            super().__init__()
+            self.stream_closed = False
+
+        def stream(self, request):
+            self.requests.append(request)
+            try:
+                yield ChatCompletionChunk(
+                    content="x" * 200,
+                    model="fake-model",
+                    provider="fake",
+                )
+                yield ChatCompletionChunk(
+                    model="fake-model",
+                    finish_reason="stop",
+                    provider="fake",
+                )
+            finally:
+                self.stream_closed = True
+
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = CloseTrackingProvider()
+    verifier = FakeClaimVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+    events = service.answer_stream(make_request())
+
+    assert next(events).event == "retrieval.started"
+    assert next(events).event == "retrieval.completed"
+    assert next(events).event == "evidence.gate"
+    assert next(events).event == "generation.started"
+    assert next(events).event == "generation.progress"
+    events.close()
+
+    assert provider.stream_closed is True
+    assert verifier.calls == []
 
 
 def test_service_passes_conversation_history_as_untrusted_prompt_context():

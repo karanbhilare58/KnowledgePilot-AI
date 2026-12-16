@@ -1,5 +1,6 @@
 """Provider-neutral chat-completion contracts."""
 
+from collections.abc import Iterator
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,9 +44,23 @@ class ChatCompletionResponse(BaseModel):
     provider: str = Field(min_length=1)
 
 
+class ChatCompletionChunk(BaseModel):
+    """One provider stream delta or its terminal completion metadata."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    content: str = ""
+    model: str | None = None
+    finish_reason: str | None = None
+    provider: str | None = None
+
+
 @runtime_checkable
 class ChatCompletionProvider(Protocol):
     """Structural interface implemented by real and fake LLM providers."""
 
     def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         """Return one completion or raise a provider-specific exception."""
+
+    def stream(self, request: ChatCompletionRequest) -> Iterator[ChatCompletionChunk]:
+        """Yield text deltas followed by one chunk with finish metadata."""

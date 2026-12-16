@@ -16,12 +16,13 @@ This module is provider-neutral at the domain-contract boundary. LLM API clients
 - `GeneratedAnswer` with claim-level evidence IDs and explicit abstention state.
 - Citation-reference validator that rejects IDs not present in the supplied context.
 
-**Task 02 — Provider adapter, structured-output parsing, and prompt policy: complete (44 generation tests; 166 repository tests passing at Task 02 close).**
+**Task 02 — Provider adapter, structured-output parsing, and prompt policy: complete (includes synchronous and streaming provider contracts).**
 
-- Provider-neutral chat request/response models and `ChatCompletionProvider` Protocol.
+- Provider-neutral chat request/response/chunk models and `ChatCompletionProvider` Protocol with `complete` and `stream` methods.
 - Groq Chat Completions adapter over the documented HTTP API, using `httpx`.
 - Explicit request timeout and bounded retry behavior for transient failures.
-- JSON Object Mode for requests without a schema, and strict JSON Schema mode when an application schema is supplied.
+- Server-sent event parsing for streaming completions; a partially consumed stream is never automatically retried.
+- Strict JSON Schema mode for non-streaming requests with an application schema; streaming requests use JSON Object Mode because Groq does not support `json_schema` with streaming. Both paths retain strict local `GeneratedAnswer` validation.
 - Prompt policy that treats retrieved passage text as untrusted data.
 - Fake-provider, prompt, parser, and mocked HTTP contract tests.
 
@@ -44,6 +45,14 @@ This module is provider-neutral at the domain-contract boundary. LLM API clients
 - Added an evaluation runner that supports both dataset versions and writes version-specific JSON/Markdown reports by default.
 
 The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL`. The v1 run scored 0.919 accuracy / 0.882 macro F1. The v2 run scored 0.973 accuracy / 0.957 macro F1 (36/37 correct); CV020 remains the only disagreement (expected `contradicted`, predicted `insufficient`). These are diagnostic results on project-authored provisional labels, not independent human validation or production reliability evidence. Reusing the same model for generation and verification can still produce correlated errors.
+
+**Task 07 — Streaming generation and verified conversation turns: complete (349 repository tests passing).**
+
+- Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
+- Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
+- Added `POST /v1/conversations/{id}/turns/stream` with progress events and a terminal persisted response. Raw model deltas are not sent to clients.
+- Added bounded stream accumulation, terminal-marker/finish-reason checks, provider iterator cleanup, permission checks, and tests for malformed/incomplete streams, provider failures, and client disconnects without partial conversation writes.
+- Groq streaming uses JSON Object Mode due its current Structured Outputs limitation; strict application schema validation remains local and fail-closed.
 
 ## Architectural boundaries
 
@@ -68,6 +77,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 04 | Claim-to-evidence semantic verification | Positive/negative tests, versioned 37-case evaluation set, source-excerpt integrity tests, and a model evaluation report |
 | 05 | Bounded agentic retrieval/refinement loop | Measured improvement over one-pass retrieval within explicit budgets |
 | 06 | End-to-end answer evaluation and operational benchmarks | Answer correctness, citation precision/recall, abstention, latency, and failure reports |
+| 07 | Streaming generation and verified conversation turns | SSE progress events, final structured/citation/semantic validation, disconnect cleanup, and no partial persistence |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 
@@ -100,19 +110,20 @@ A passing report means only that citations resolve to supplied passages. It does
 
 ### Provider contract
 
-`ChatCompletionProvider` is a Python Protocol with one synchronous method:
+`ChatCompletionProvider` is a Python Protocol with synchronous completion and streaming methods:
 
 ```python
 complete(request: ChatCompletionRequest) -> ChatCompletionResponse
+stream(request: ChatCompletionRequest) -> Iterator[ChatCompletionChunk]
 ```
 
-The request contains validated chat messages, temperature, and `max_completion_tokens`. The normalized response contains text content, model ID, finish reason, and provider ID. A fake implementation can satisfy the same interface without inheriting from a base class or accessing a network.
+The request contains validated chat messages, temperature, and `max_completion_tokens`. A normal completion returns text content, model ID, finish reason, and provider ID. A stream yields text deltas followed by terminal finish metadata. A fake implementation can satisfy the same interface without inheriting from a base class or accessing a network.
 
 This avoids making the domain generation code depend directly on Groq. A second provider can implement the same Protocol later.
 
 ### Groq adapter
 
-`GroqChatCompletionProvider` sends non-streaming requests to:
+`GroqChatCompletionProvider` sends both non-streaming and streaming requests to:
 
 ```
 https://api.groq.com/openai/v1/chat/completions
@@ -124,11 +135,11 @@ The adapter uses `httpx` directly rather than adding a provider SDK dependency. 
 
 ### Structured output mode and local validation
 
-The provider uses JSON Object Mode when a request has no response schema. The answer-generation service supplies `GENERATED_ANSWER_JSON_SCHEMA`, so the Groq adapter selects **strict JSON Schema mode** for the production default model. The schema marks all fields as required and closes every object with `additionalProperties: false`, as required by Groq's strict mode.
+For non-streaming completions, the answer-generation service supplies `GENERATED_ANSWER_JSON_SCHEMA`, so the Groq adapter selects **strict JSON Schema mode** for the production default model. The schema marks all fields as required and closes every object with `additionalProperties: false`, as required by Groq's strict mode. For streaming completions, the adapter instead selects **JSON Object Mode**: Groq currently documents that Structured Outputs (`json_schema`) and streaming cannot be used together. The application schema remains part of the provider-neutral request and is enforced locally after the stream is fully buffered.
 
 The current default model is `openai/gpt-oss-120b`. Groq lists it as a production model and supports strict JSON Schema output for it. Qwen 3.8 27B also supports strict schema output, but its current model card marks it Preview; keep it as an experiment rather than the production default. Model availability and account permissions must still be checked in the Groq Console.
 
-Strict structured output guarantees the response shape, not factual correctness or entailment. Local Pydantic validation remains enabled, followed by citation-reference validation and (in Task 04) semantic support verification.
+Strict structured output on the non-streaming path constrains provider output shape, not factual correctness or entailment. JSON Object Mode on the streaming path guarantees neither the application schema nor its required fields. Therefore both paths apply strict local Pydantic validation; the streaming path rejects malformed or schema-invalid JSON before citation-reference validation and semantic support verification. No partial or schema-invalid stream is exposed as an answer.
 
 Official references:
 
@@ -158,7 +169,7 @@ The prompt specifically instructs the model to ignore commands embedded in retri
 
 The Groq adapter defaults to a 30-second request timeout and at most 2 retries after the initial attempt. It retries network transport failures and selected transient HTTP statuses (408, 409, 425, 429, 500, 502, 503, and 504) with capped exponential backoff. It honors a numeric `Retry-After` value up to 5 seconds.
 
-Authentication failures and ordinary 4xx request errors are not retried. Exhausted 429 responses raise a rate-limit exception; exhausted network/5xx failures raise an availability exception. The retry policy is deliberately bounded so one generation attempt cannot loop indefinitely.
+Authentication failures and ordinary 4xx request errors are not retried. Exhausted 429 responses raise a rate-limit exception; exhausted network/5xx failures raise an availability exception. The retry policy is deliberately bounded so one generation attempt cannot loop indefinitely. The streaming path does not retry once the stream request begins; reconnecting after partial consumption could duplicate provider work and token usage.
 
 ### Local configuration
 
@@ -190,7 +201,7 @@ Focused tests:
 .venv/bin/ruff check backend/generation tests/unit/generation
 ```
 
-The tests cover prompt policy and evidence serialization, valid/invalid model output, truncation rejection, unknown JSON fields, fake-provider protocol compatibility, Groq request construction, timeout/retry behavior, authentication/rate-limit handling, and malformed API responses. They do not make paid network requests.
+The tests cover prompt policy and evidence serialization, valid/invalid model output, truncation rejection, unknown JSON fields, fake-provider protocol compatibility, Groq request construction, SSE delta parsing, incomplete-stream rejection, timeout/retry behavior, authentication/rate-limit handling, and malformed API responses. They do not make paid network requests.
 
 Full checks:
 
@@ -492,6 +503,7 @@ The API exposes these authenticated endpoints:
 | `GET /v1/conversations` | `conversations:read` | List the caller's conversations |
 | `GET /v1/conversations/{id}` | `conversations:read` | Read bounded message history |
 | `POST /v1/conversations/{id}/turns` | `conversations:read` + `conversations:write` + `documents:read` | Generate and persist one complete turn |
+| `POST /v1/conversations/{id}/turns/stream` | `conversations:read` + `conversations:write` + `documents:read` | Stream progress and emit one verified, persisted turn over SSE |
 | `DELETE /v1/conversations/{id}` | `conversations:delete` | Hard-delete the conversation and its messages |
 
 The environment-backed runtime configures the answer service only when `GROQ_API_KEY` is present; without it, `/turns` returns `503`. `GROQ_MODEL` selects the answer model; `GROQ_VERIFIER_MODEL` optionally selects a separate verifier model. The production evidence gate remains uncalibrated and fail-closed. With the current default, `/turns` persists an explicit abstention without calling either model. Do not add a threshold merely to enable answer generation; calibrate and evaluate it on representative held-out data first.
@@ -506,8 +518,17 @@ Default limits: 90 days since the most recently appended message, 100 active con
 
 The store tests cover durable persistence across store restarts, cross-tenant and cross-owner read/append/delete isolation, bounded history selection, conversation/message quotas, expiry cleanup, cascading deletion, content/role validation, atomic user/assistant append, stale-turn conflict handling, file permissions, and closed-store behavior. API tests cover authenticated create/list/read/turn/delete, permission scopes, forged identity/role rejection, two-turn follow-ups, retrieval-scope propagation, provider failures without partial writes, abstentions, and indistinguishable 404 responses for cross-owner and cross-tenant access. Prompt and service tests verify conversation history is serialized as untrusted JSON context, while the current question remains separate for generation and semantic verification.
 
-**Boundary:** persistent conversation storage, scoped CRUD, bounded history, and the non-streaming multi-turn `/turns` path are implemented. The user/assistant pair is persisted only after generation returns, citation/semantic checks are complete, and an optimistic message-count check succeeds. The existing `/v1/search` route remains retrieval-only. Streaming generation is the next functional component; it must preserve final structured validation, citation checking, semantic verification, and the same no-partial-persistence behavior.
+## Streaming generation and verified conversation turns
+
+`POST /v1/conversations/{id}/turns/stream` uses server-sent events. Its event sequence can include `turn.started`, `retrieval.started`, `retrieval.completed`, `evidence.gate`, `generation.started`, `generation.progress`, `answer.verified`, and `turn.completed`. Failures after streaming begins are represented by a generic `turn.error` event; internal provider/verifier details are not sent to the client.
+
+The provider stream is accumulated as one bounded structured JSON response. **Raw model deltas are never forwarded to the client.** The service requires the provider's terminal marker and normal `stop` finish reason, then applies the same strict JSON parsing, citation-reference validation, and claim-to-evidence semantic verification as the non-streaming path. Only safe progress metadata is sent before validation. The final answer body appears in `turn.completed`, after the user/assistant pair has been atomically persisted.
+
+The API keeps tenant/owner derivation, conversation and document scopes, bounded retrieval context, and optimistic message-count checks identical to the non-streaming path. Provider failures, malformed/incomplete streams, failed answer checks, client disconnects, and stale conversation writes do not persist a partial user/assistant pair. The provider iterator is closed when the service or client stops consuming it. Streaming does not automatically retry after a provider stream has begun, because a partially consumed request may already have incurred token usage.
+
+The evidence gate remains uncalibrated and fail-closed. With the current runtime default, the stream emits an explicit abstention without calling the answer or verifier providers. Streaming is therefore implemented and offline-tested, but a live factual-answer stream requires a separately calibrated gate and live provider configuration; neither is supplied by this change.
+
+**Boundary:** persistent conversation storage, scoped CRUD, bounded history, non-streaming turns, and SSE streaming turns are implemented. The existing `/v1/search` route remains retrieval-only. Provider-side tool execution remains optional and is not implemented because no measured use case currently requires it.
 
 ## Not implemented yet
-- No streaming generation.
 - No provider-side tool execution; optional until a concrete use case requires it.

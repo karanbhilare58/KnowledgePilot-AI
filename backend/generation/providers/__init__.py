@@ -1,6 +1,7 @@
 """Provider-neutral chat-completion contract models."""
 
 from backend.generation.providers.base import (
+    ChatCompletionChunk,
     ChatCompletionProvider,
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -8,6 +9,7 @@ from backend.generation.providers.base import (
 )
 
 __all__ = [
+    "ChatCompletionChunk",
     "ChatCompletionProvider",
     "ChatCompletionRequest",
     "ChatCompletionResponse",

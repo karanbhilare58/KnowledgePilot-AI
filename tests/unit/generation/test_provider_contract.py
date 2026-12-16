@@ -1,6 +1,7 @@
 from backend.generation.parsing import parse_generated_answer
 from backend.generation.prompts import build_generation_messages
 from backend.generation.providers import (
+    ChatCompletionChunk,
     ChatCompletionProvider,
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -23,6 +24,11 @@ class FakeChatCompletionProvider:
             finish_reason="stop",
             provider="fake",
         )
+
+    def stream(self, request: ChatCompletionRequest):
+        self.requests.append(request)
+        yield ChatCompletionChunk(content=self.content, model="fake-model", provider="fake")
+        yield ChatCompletionChunk(model="fake-model", finish_reason="stop", provider="fake")
 
 
 def test_fake_provider_satisfies_provider_contract_and_round_trips_answer():

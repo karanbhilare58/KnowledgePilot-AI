@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Self
 
 import httpx
 
 from backend.generation.providers.base import (
+    ChatCompletionChunk,
     ChatCompletionRequest,
     ChatCompletionResponse,
 )
@@ -19,6 +21,7 @@ from backend.generation.providers.base import (
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 _RETRYABLE_STATUS_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
+_MAX_STREAM_CHARACTERS = 100_000
 
 
 class GroqProviderError(RuntimeError):
@@ -170,6 +173,166 @@ class GroqChatCompletionProvider:
             return self._parse_response(response)
 
         raise GroqAvailabilityError("Groq request exhausted its retry budget")
+
+    def stream(
+        self,
+        request: ChatCompletionRequest,
+    ) -> Iterator[ChatCompletionChunk]:
+        """Yield Groq SSE deltas without retrying a partially consumed stream.
+
+        The caller is responsible for buffering and validating the complete
+        structured answer before exposing any generated content to a client.
+        Retrying after response headers have arrived can duplicate provider
+        token usage, so streaming deliberately has no automatic retry loop.
+        """
+
+        if time.monotonic() < self._daily_quota_reset_at:
+            raise GroqRateLimitError(
+                "Groq daily token quota is exhausted; request skipped until "
+                "the provider's reported reset time"
+            )
+
+        payload = {
+            "model": self.model,
+            "messages": [message.model_dump() for message in request.messages],
+            "temperature": request.temperature,
+            "max_completion_tokens": request.max_completion_tokens,
+            "stream": True,
+            "n": 1,
+        }
+        # Groq currently does not support Structured Outputs (json_schema)
+        # together with streaming. Keep the application schema in the request
+        # contract and enforce it locally after the complete stream is buffered.
+        payload["response_format"] = {"type": "json_object"}
+
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        }
+        model = self.model
+        finish_reason: str | None = None
+        saw_done = False
+        received_characters = 0
+
+        try:
+            with self._client.stream(
+                "POST",
+                GROQ_CHAT_COMPLETIONS_URL,
+                headers=headers,
+                json=payload,
+                timeout=self._timeout_seconds,
+            ) as response:
+                if not response.is_success:
+                    response.read()
+                    if (
+                        response.status_code == 429
+                        and self._is_daily_token_limit(response)
+                    ):
+                        reset_delay = self._daily_token_reset_delay(response)
+                        if reset_delay is not None:
+                            self._daily_quota_reset_at = (
+                                time.monotonic() + reset_delay
+                            )
+                    self._raise_http_error(response)
+
+                for line in response.iter_lines():
+                    if not line or line.startswith(":"):
+                        continue
+                    if not line.startswith("data:"):
+                        continue
+
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        saw_done = True
+                        break
+                    try:
+                        payload_chunk: Any = json.loads(data)
+                    except json.JSONDecodeError as exc:
+                        raise GroqResponseError(
+                            "Groq stream contained a malformed JSON event"
+                        ) from exc
+
+                    if not isinstance(payload_chunk, dict):
+                        raise GroqResponseError(
+                            "Groq stream event must be a JSON object"
+                        )
+                    if isinstance(payload_chunk.get("error"), dict):
+                        raise GroqResponseError(
+                            "Groq stream returned an error event"
+                        )
+
+                    response_model = payload_chunk.get("model")
+                    if isinstance(response_model, str) and response_model:
+                        model = response_model
+
+                    choices = payload_chunk.get("choices")
+                    if not isinstance(choices, list):
+                        raise GroqResponseError(
+                            "Groq stream event is missing its choices list"
+                        )
+                    if not choices:
+                        # Some compatible APIs may send a usage-only event.
+                        continue
+                    if len(choices) != 1 or not isinstance(choices[0], dict):
+                        raise GroqResponseError(
+                            "Groq stream must contain exactly one choice"
+                        )
+
+                    choice = choices[0]
+                    delta = choice.get("delta")
+                    if not isinstance(delta, dict):
+                        raise GroqResponseError(
+                            "Groq stream choice is missing its delta object"
+                        )
+                    content = delta.get("content", "")
+                    if content is None:
+                        content = ""
+                    if not isinstance(content, str):
+                        raise GroqResponseError(
+                            "Groq stream returned non-text content"
+                        )
+                    received_characters += len(content)
+                    if received_characters > _MAX_STREAM_CHARACTERS:
+                        raise GroqResponseError(
+                            "Groq stream exceeded the configured response limit"
+                        )
+
+                    chunk_finish_reason = choice.get("finish_reason")
+                    if chunk_finish_reason is not None:
+                        if not isinstance(chunk_finish_reason, str) or not chunk_finish_reason:
+                            raise GroqResponseError(
+                                "Groq stream returned an invalid finish reason"
+                            )
+                        finish_reason = chunk_finish_reason
+
+                    if content:
+                        yield ChatCompletionChunk(
+                            content=content,
+                            model=model,
+                            provider="groq",
+                        )
+
+                if not saw_done:
+                    raise GroqResponseError(
+                        "Groq stream ended before its terminal marker"
+                    )
+                if not finish_reason:
+                    raise GroqResponseError(
+                        "Groq stream is missing its finish reason"
+                    )
+                if received_characters == 0:
+                    raise GroqResponseError("Groq stream returned empty content")
+
+                yield ChatCompletionChunk(
+                    model=model,
+                    finish_reason=finish_reason,
+                    provider="groq",
+                )
+        except httpx.TransportError as exc:
+            raise GroqAvailabilityError(
+                "Groq streaming request was interrupted"
+            ) from exc
 
     def close(self) -> None:
         """Close the HTTP client only when this adapter created it."""

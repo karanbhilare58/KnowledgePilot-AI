@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import Protocol
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -148,6 +150,13 @@ class ConversationTurnResponse(BaseModel):
     history_truncated: bool
     provider: str | None = None
     model: str | None = None
+
+
+def _sse_event(event: str, payload: dict[str, object]) -> str:
+    """Serialize one server-sent event with compact JSON data."""
+
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return f"event: {event}\ndata: {data}\n\n"
 
 
 def create_app(
@@ -485,6 +494,186 @@ def create_app(
             history_truncated=detail.history_truncated,
             provider=generation.provider,
             model=generation.model,
+        )
+
+    @app.post(
+        "/v1/conversations/{conversation_id}/turns/stream",
+        response_class=StreamingResponse,
+        tags=["conversations"],
+        summary="Stream a verified conversation turn using server-sent events",
+    )
+    def create_conversation_turn_stream(
+        conversation_id: UUID,
+        body: ConversationTurnRequest,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
+        answerer: AnswerService = Depends(get_answer_service),  # noqa: B008
+    ) -> StreamingResponse:
+        """Stream progress but withhold answer content until all checks pass."""
+
+        required_scopes = {"conversations:read", "conversations:write"}
+        if not required_scopes.issubset(principal.scopes):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to create a conversation turn",
+            )
+        try:
+            document_scope = authorization_policy.authorize(principal)
+        except AuthorizationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to search documents",
+            ) from exc
+
+        conversation_id_value = str(conversation_id)
+        try:
+            detail = store.get_conversation(
+                tenant_id=principal.tenant_id,
+                owner_id=principal.subject,
+                conversation_id=conversation_id_value,
+            )
+        except ConversationNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found",
+            ) from exc
+
+        if detail.messages and detail.messages[-1].role != "assistant":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Conversation has an unfinished user message",
+            )
+
+        retrieval_query = build_conversation_retrieval_query(
+            body.question,
+            detail.messages,
+        )
+        retrieval_request = RetrievalRequest(
+            query=retrieval_query,
+            top_k=body.top_k,
+            file_types=body.file_types,
+            tenant_id=document_scope.tenant_id,
+            owner_id=document_scope.owner_id,
+            document_ids=document_scope.document_ids,
+        )
+
+        def event_stream():
+            generation: AnswerGenerationResponse | None = None
+            generation_events = None
+            yield _sse_event(
+                "turn.started",
+                {"conversation_id": conversation_id_value},
+            )
+            try:
+                stream_method = getattr(answerer, "answer_stream", None)
+                if callable(stream_method):
+                    generation_events = stream_method(
+                        retrieval_request,
+                        conversation_history=detail.messages,
+                        current_question=body.question,
+                    )
+                    for event in generation_events:
+                        if event.response is not None:
+                            generation = event.response
+                        yield _sse_event(event.event, event.data)
+                else:
+                    # Compatibility for injected test services and adapters
+                    # that implement only the original synchronous contract.
+                    yield _sse_event("generation.started", {})
+                    generation = answerer.answer(
+                        retrieval_request,
+                        conversation_history=detail.messages,
+                        current_question=body.question,
+                    )
+                    yield _sse_event(
+                        "answer.verified",
+                        {"status": generation.answer.status},
+                    )
+
+                if generation is None:
+                    raise RuntimeError(
+                        "Answer stream ended without a verified response"
+                    )
+                if generation.answer.status == "answered" and (
+                    generation.citation_validation is None
+                    or not generation.citation_validation.valid
+                    or generation.semantic_decision is None
+                    or not generation.semantic_decision.valid
+                    or generation.semantic_verification is None
+                ):
+                    raise RuntimeError(
+                        "Answer service returned factual claims without completed checks"
+                    )
+                answer_markdown = render_markdown_answer(
+                    generation.answer,
+                    generation.evidence_context,
+                )
+            except GeneratorExit:
+                raise
+            except Exception:  # noqa: BLE001 - convert post-header failures to SSE errors
+                yield _sse_event(
+                    "turn.error",
+                    {
+                        "code": "generation_failed",
+                        "message": "Answer generation failed; this turn was not saved",
+                    },
+                )
+                return
+            finally:
+                close_events = getattr(generation_events, "close", None)
+                if callable(close_events):
+                    close_events()
+
+            try:
+                user_message, assistant_message = store.append_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    user_content=body.question,
+                    assistant_content=answer_markdown,
+                    expected_message_count=detail.conversation.message_count,
+                )
+            except ConversationNotFoundError:
+                yield _sse_event(
+                    "turn.error", {"code": "conversation_not_found"}
+                )
+                return
+            except ConversationConflictError:
+                yield _sse_event(
+                    "turn.error",
+                    {
+                        "code": "conversation_conflict",
+                        "message": "Conversation changed during generation; retry this turn",
+                    },
+                )
+                return
+            except ConversationLimitError:
+                yield _sse_event("turn.error", {"code": "conversation_limit"})
+                return
+            except ValueError:
+                yield _sse_event("turn.error", {"code": "invalid_turn"})
+                return
+
+            completed = ConversationTurnResponse(
+                conversation_id=conversation_id_value,
+                user_message=user_message,
+                assistant_message=assistant_message,
+                answer=generation.answer,
+                answer_markdown=answer_markdown,
+                evidence_decision=generation.evidence_decision,
+                history_truncated=detail.history_truncated,
+                provider=generation.provider,
+                model=generation.model,
+            )
+            yield _sse_event("turn.completed", completed.model_dump(mode="json"))
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
         )
 
     return app
