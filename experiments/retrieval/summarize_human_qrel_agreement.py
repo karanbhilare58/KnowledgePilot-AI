@@ -127,6 +127,14 @@ def build_agreement_summary(
     """Build pairwise metrics and an adjudication queue without label mutation."""
 
     identity_issues = validate_reviewer_independence(reviewer_1, reviewer_2)
+    identity_blockers = [
+        issue
+        for issue in identity_issues
+        if "must identify exactly one reviewer_id" in issue
+    ]
+    identity_conflicts = [
+        issue for issue in identity_issues if issue not in identity_blockers
+    ]
     validation_issues = [
         f"Reviewer 1: {issue}" for issue in reviewer_1["issues"]
     ] + [f"Reviewer 2: {issue}" for issue in reviewer_2["issues"]]
@@ -225,9 +233,6 @@ def build_agreement_summary(
         else None
     )
 
-    identity_conflict = any(
-        "must have distinct reviewer_id" in issue for issue in identity_issues
-    )
     return {
         "schema_version": 1,
         "dataset_version": dataset_version,
@@ -235,6 +240,8 @@ def build_agreement_summary(
         "reviewer_1_id": first_id or None,
         "reviewer_2_id": second_id or None,
         "reviewer_identity_issues": identity_issues,
+        "reviewer_identity_blockers": identity_blockers,
+        "reviewer_identity_conflicts": identity_conflicts,
         "validation_issues": validation_issues,
         "expected_query_count": max(reviewer_1["expected"], reviewer_2["expected"]),
         "reviewed_by_both_count": len(paired_answers_a),
@@ -251,7 +258,7 @@ def build_agreement_summary(
         "adjudication_queue": adjudication_rows,
         "review_status": (
             "invalid"
-            if validation_issues or identity_conflict
+            if validation_issues or identity_conflicts
             else "complete"
             if not identity_issues
             and not pending_ids
@@ -375,11 +382,17 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
     else:
         lines.append("No rows currently qualify for the adjudication queue.")
 
-    if summary["reviewer_identity_issues"] or summary["validation_issues"]:
+    if summary["reviewer_identity_blockers"]:
+        lines.extend(["", "## Reviewer setup", ""])
+        lines.extend(
+            f"- {issue}" for issue in summary["reviewer_identity_blockers"]
+        )
+
+    if summary["reviewer_identity_conflicts"] or summary["validation_issues"]:
         lines.extend(["", "## Validation issues", ""])
         lines.extend(
             f"- {issue}"
-            for issue in summary["reviewer_identity_issues"]
+            for issue in summary["reviewer_identity_conflicts"]
             + summary["validation_issues"]
         )
 

@@ -1,13 +1,18 @@
 {
   "schema_version": 1,
   "dataset_version": "4.0.0",
-  "generated_at_utc": "2026-12-21T17:08:25.644842+00:00",
+  "generated_at_utc": "2026-12-21T17:13:32.073052+00:00",
   "reviewer_1_id": null,
   "reviewer_2_id": null,
   "reviewer_identity_issues": [
     "Reviewer 1 worksheet must identify exactly one reviewer_id",
     "Reviewer 2 worksheet must identify exactly one reviewer_id"
   ],
+  "reviewer_identity_blockers": [
+    "Reviewer 1 worksheet must identify exactly one reviewer_id",
+    "Reviewer 2 worksheet must identify exactly one reviewer_id"
+  ],
+  "reviewer_identity_conflicts": [],
   "validation_issues": [],
   "expected_query_count": 64,
   "reviewed_by_both_count": 0,

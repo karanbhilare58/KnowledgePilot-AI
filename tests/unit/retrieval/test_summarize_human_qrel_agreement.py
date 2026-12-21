@@ -132,7 +132,11 @@ def test_unstarted_blinded_worksheets_are_in_progress_not_invalid():
     assert summary["review_status"] == "in_progress"
     assert summary["pending_or_missing_count"] == 1
     assert summary["answerability_agreement"] is None
-    assert "Reviewer 1 worksheet must identify exactly one reviewer_id" in build_markdown_report(summary)
+    assert summary["validation_issues"] == []
+    assert len(summary["reviewer_identity_blockers"]) == 2
+    report = build_markdown_report(summary)
+    assert "## Reviewer setup" in report
+    assert "## Validation issues" not in report
 
 
 def test_report_and_adjudication_queue_are_written_with_only_disputed_rows(tmp_path):

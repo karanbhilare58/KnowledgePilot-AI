@@ -1,7 +1,7 @@
 # Human qrel review agreement
 
 - Dataset version: 4.0.0
-- Generated (UTC): 2026-12-21T17:08:25.644842+00:00
+- Generated (UTC): 2026-12-21T17:13:32.073052+00:00
 - Review status: **in_progress**
 - Reviewer IDs: not set / not set
 
@@ -28,7 +28,7 @@ Kappa is calculated only for rows marked `reviewed` by both reviewers. A kappa v
 
 No rows currently qualify for the adjudication queue.
 
-## Validation issues
+## Reviewer setup
 
 - Reviewer 1 worksheet must identify exactly one reviewer_id
 - Reviewer 2 worksheet must identify exactly one reviewer_id
