@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 from experiments.generation.run_answer_evaluation import (
@@ -168,9 +169,15 @@ def _gate_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     tn = sum((not row["answerable"]) and row["gate_status"] == "insufficient" for row in eligible)
     answerable_acceptance = tp / (tp + fn) if tp + fn else 0.0
     unanswerable_rejection = tn / (tn + fp) if tn + fp else 0.0
+    answerable_count = tp + fn
+    unanswerable_count = tn + fp
     return {
         "query_count": len(eligible),
         "retrieval_failures_excluded": sum(not row.get("retrieval_succeeded") for row in rows),
+        "no_candidate_count": sum(
+            not row.get("top_results")
+            for row in eligible
+        ),
         "undetermined_gate_decisions": sum(
             row.get("retrieval_succeeded")
             and row.get("gate_status") not in {"sufficient", "insufficient"}
@@ -182,9 +189,60 @@ def _gate_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "unanswerable_accepted": fp,
             "unanswerable_rejected": tn,
         },
+        "answerable_count": answerable_count,
+        "unanswerable_count": unanswerable_count,
         "answerable_acceptance": answerable_acceptance,
         "unanswerable_rejection": unanswerable_rejection,
         "balanced_accuracy": (answerable_acceptance + unanswerable_rejection) / 2.0,
+        "false_acceptance_count": fp,
+        "false_abstention_count": fn,
+        "false_acceptance_rate": fp / unanswerable_count if unanswerable_count else None,
+        "false_abstention_rate": fn / answerable_count if answerable_count else None,
+        "false_acceptance_rate_wilson_95": wilson_interval(fp, unanswerable_count),
+        "false_abstention_rate_wilson_95": wilson_interval(fn, answerable_count),
+        "answerable_acceptance_wilson_95": wilson_interval(tp, answerable_count),
+        "unanswerable_rejection_wilson_95": wilson_interval(tn, unanswerable_count),
+    }
+
+
+def wilson_interval(
+    successes: int,
+    trials: int,
+    *,
+    confidence: float = 0.95,
+) -> dict[str, float] | None:
+    """Return a two-sided Wilson score interval for a binomial proportion.
+
+    The interval describes finite-sample uncertainty only. It does not correct
+    for label errors, clustered queries, or a mismatch between evaluation and
+    deployment distributions. A missing denominator returns ``None``.
+    """
+
+    if isinstance(successes, bool) or not isinstance(successes, int):
+        raise TypeError("successes must be an integer")
+    if isinstance(trials, bool) or not isinstance(trials, int):
+        raise TypeError("trials must be an integer")
+    if trials < 0 or successes < 0 or successes > trials:
+        raise ValueError("Require 0 <= successes <= trials")
+    if not 0.0 < confidence < 1.0:
+        raise ValueError("confidence must be between 0 and 1")
+    if trials == 0:
+        return None
+
+    z = NormalDist().inv_cdf(0.5 + confidence / 2.0)
+    proportion = successes / trials
+    z_squared = z * z
+    denominator = 1.0 + z_squared / trials
+    centre = (proportion + z_squared / (2.0 * trials)) / denominator
+    margin = (
+        z
+        * (proportion * (1.0 - proportion) / trials + z_squared / (4.0 * trials**2))
+        ** 0.5
+        / denominator
+    )
+    return {
+        "lower": max(0.0, centre - margin),
+        "upper": min(1.0, centre + margin),
     }
 
 
@@ -256,7 +314,11 @@ def build_out_of_fold_summary(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 "calibration_query_count": report["evidence_gate"]["calibration_query_count"],
                 "calibration_threshold": report["evidence_gate"]["threshold"],
                 "calibration_diagnostic": report["evidence_gate"]["calibration_diagnostic"],
-                "held_out_gate": report["evidence_gate"]["held_out_test"],
+                "held_out_gate": {
+                    **_gate_metrics(report["queries"]),
+                    "score_type": report["evidence_gate"].get("score_type"),
+                    "threshold_from_calibration": report["evidence_gate"]["threshold"],
+                },
             }
             for report in sorted(reports, key=lambda item: item["fold_id"])
         ],
@@ -287,6 +349,11 @@ def build_markdown_report(report: dict[str, Any]) -> str:
 
     def format_metric(value: float | None) -> str:
         return "n/a" if value is None else f"{value:.3f}"
+
+    def format_interval(value: dict[str, float] | None) -> str:
+        if value is None:
+            return "n/a"
+        return f"{value['lower']:.3f}–{value['upper']:.3f}"
 
     lines = [
         "# End-to-end answer evaluation — dataset v4 out-of-fold summary",
@@ -327,20 +394,36 @@ def build_markdown_report(report: dict[str, Any]) -> str:
         f"- Answerable acceptance: {gate['answerable_acceptance']:.3f}",
         f"- Unanswerable rejection: {gate['unanswerable_rejection']:.3f}",
         f"- Balanced accuracy: {gate['balanced_accuracy']:.3f}",
+        (
+            f"- False acceptance: {format_metric(gate['false_acceptance_rate'])} "
+            f"(95% Wilson CI {format_interval(gate['false_acceptance_rate_wilson_95'])})"
+        ),
+        (
+            f"- False abstention: {format_metric(gate['false_abstention_rate'])} "
+            f"(95% Wilson CI {format_interval(gate['false_abstention_rate_wilson_95'])})"
+        ),
         "",
         "Each fold uses its own threshold selected from that fold's calibration sources. The out-of-fold result combines the decisions actually made under those two thresholds; it does not pool or recalibrate score values.",
         "",
         "## Fold-specific calibration and held-out diagnostics",
         "",
-        "| Fold | Test queries | Calibration threshold | Held-out gate balanced accuracy |",
-        "|---|---:|---:|---:|",
+        "| Fold | Test queries | Calibration threshold | Balanced accuracy | False acceptance (95% CI) | False abstention (95% CI) |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for fold in report["folds"]:
+        held_out_gate = fold["held_out_gate"]
         lines.append(
-            f"| {fold['fold_id']} | {fold['query_count']} | {fold['calibration_threshold']:.6f} | {fold['held_out_gate']['balanced_accuracy']:.3f} |"
+            f"| {fold['fold_id']} | {fold['query_count']} | {fold['calibration_threshold']:.6f} "
+            f"| {held_out_gate['balanced_accuracy']:.3f} "
+            f"| {format_metric(held_out_gate['false_acceptance_rate'])} "
+            f"({format_interval(held_out_gate['false_acceptance_rate_wilson_95'])}) "
+            f"| {format_metric(held_out_gate['false_abstention_rate'])} "
+            f"({format_interval(held_out_gate['false_abstention_rate_wilson_95'])}) |"
         )
     lines.extend(
         [
+            "",
+            "The 95% Wilson intervals describe binomial sampling uncertainty only. They do not account for provisional AI-authored labels, dependence among questions from the same source document, or deployment distribution shift. The small per-fold sample sizes therefore remain a major limitation.",
             "",
             "## Semantic verifier diagnostics",
             "",
@@ -376,7 +459,7 @@ def build_markdown_report(report: dict[str, Any]) -> str:
             "",
             "## Limitations",
             "",
-            "Answerability metrics evaluate answer-versus-abstain decisions, not exact answer correctness or completeness. Citation metrics measure overlap with provisional annotated source spans. Semantic verifier outcomes are model judgments. The v4 labels are project-authored and AI-audited, not independent human annotations. Neither fold threshold is a production configuration.",
+            "Answerability metrics evaluate answer-versus-abstain decisions, not exact answer correctness or completeness; the dataset has no canonical natural-language answer keys. Citation metrics measure overlap with provisional annotated source spans, not full factual correctness. Semantic verifier outcomes are model judgments. The v4 labels are project-authored and AI-audited, not independent human annotations. The fold thresholds are evaluation diagnostics, not production configuration.",
             "",
             "See the JSON report for the two fold details and all 64 per-query records.",
         ]

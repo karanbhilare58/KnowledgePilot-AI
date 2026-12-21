@@ -3,6 +3,7 @@ import pytest
 from experiments.generation.summarize_answer_evaluation_folds import (
     build_out_of_fold_summary,
     validate_full_fold_reports,
+    wilson_interval,
 )
 
 
@@ -130,6 +131,53 @@ def test_out_of_fold_summary_flags_provider_daily_quota_failures():
     summary = build_out_of_fold_summary([fold_a, fold_b])
 
     assert summary["provider_quota_limited_query_count"] == 1
+
+
+def test_gate_summary_reports_false_accept_and_false_abstention_intervals():
+    fold_a = make_report(
+        "fold_a",
+        [
+            make_row("A1", answerable=True, outcome="answered", gate_status="sufficient"),
+            make_row("A2", answerable=True, outcome="abstained", gate_status="insufficient"),
+            make_row("A3", answerable=False, outcome="answered", gate_status="sufficient"),
+            make_row("A4", answerable=False, outcome="abstained", gate_status="insufficient"),
+        ],
+        test_source="source-a.md",
+    )
+    fold_b = make_report(
+        "fold_b",
+        [
+            make_row("B1", answerable=True, outcome="answered", gate_status="sufficient"),
+            make_row("B2", answerable=False, outcome="abstained", gate_status="insufficient"),
+        ],
+        test_source="source-b.md",
+    )
+
+    summary = build_out_of_fold_summary([fold_a, fold_b])
+    gate = summary["gate_out_of_fold"]
+
+    assert gate["false_acceptance_count"] == 1
+    assert gate["false_abstention_count"] == 1
+    assert gate["false_acceptance_rate"] == pytest.approx(1 / 3)
+    assert gate["false_abstention_rate"] == pytest.approx(1 / 3)
+    assert gate["false_acceptance_rate_wilson_95"]["lower"] < 1 / 3
+    assert gate["false_acceptance_rate_wilson_95"]["upper"] > 1 / 3
+    assert summary["folds"][0]["held_out_gate"]["false_acceptance_count"] == 1
+
+
+def test_wilson_interval_handles_zero_events_and_invalid_counts():
+    interval = wilson_interval(0, 16)
+
+    assert interval is not None
+    assert interval["lower"] == 0.0
+    assert interval["upper"] == pytest.approx(0.1936, abs=0.001)
+    assert wilson_interval(0, 0) is None
+
+    with pytest.raises(ValueError, match="0 <= successes <= trials"):
+        wilson_interval(2, 1)
+
+    with pytest.raises(ValueError, match="confidence"):
+        wilson_interval(1, 2, confidence=1.0)
 
 
 def test_full_fold_validation_requires_expected_non_overlapping_queries():

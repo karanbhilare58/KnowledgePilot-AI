@@ -82,6 +82,7 @@ def validate_review_file(
     pending = 0
     needs_adjudication = 0
     rows_by_id: dict[str, dict[str, str]] = {}
+    reviewer_ids: set[str] = set()
     documents = source_metadata["__documents__"]
 
     for line_number, row in enumerate(rows, start=2):
@@ -122,6 +123,7 @@ def validate_review_file(
         grade_text = row["reviewer_grade"].strip()
         evidence_or_reason = row["reviewer_evidence_or_reason"].strip()
         notes = row["reviewer_notes"].strip()
+        reviewer_id = row["reviewer_id"].strip()
 
         if status not in ALLOWED_STATUSES:
             issues.append(f"{query_id}: invalid review_status {status!r}")
@@ -141,6 +143,10 @@ def validate_review_file(
         if status == "pending":
             pending += 1
             continue
+        if reviewer_id:
+            reviewer_ids.add(reviewer_id)
+        else:
+            issues.append(f"{query_id}: non-pending review requires reviewer_id")
         if status == "needs_adjudication":
             needs_adjudication += 1
             if not notes:
@@ -174,7 +180,12 @@ def validate_review_file(
                     issues.append(
                         f"{query_id}: evidence item {part_index} is not an exact span "
                         f"in normalized {Path(source).name}"
-                    )
+                )
+
+    if len(reviewer_ids) > 1:
+        issues.append(
+            "reviewer_id must identify one reviewer consistently within a worksheet"
+        )
 
     missing = set(expected_queries) - seen
     for query_id in sorted(missing):
@@ -186,8 +197,26 @@ def validate_review_file(
         "reviewed": reviewed,
         "pending": pending,
         "needs_adjudication": needs_adjudication,
+        "reviewer_ids": sorted(reviewer_ids),
         "expected": len(expected_queries),
     }
+
+
+def validate_reviewer_independence(
+    reviewer_1: dict[str, Any], reviewer_2: dict[str, Any]
+) -> list[str]:
+    """Require attributable, distinct identities before claiming dual review."""
+
+    issues: list[str] = []
+    first_ids = reviewer_1.get("reviewer_ids", [])
+    second_ids = reviewer_2.get("reviewer_ids", [])
+    if len(first_ids) != 1:
+        issues.append("Reviewer 1 worksheet must identify exactly one reviewer_id")
+    if len(second_ids) != 1:
+        issues.append("Reviewer 2 worksheet must identify exactly one reviewer_id")
+    if len(first_ids) == 1 and len(second_ids) == 1 and first_ids[0] == second_ids[0]:
+        issues.append("Reviewer 1 and Reviewer 2 must have distinct reviewer_id values")
+    return issues
 
 
 def compare_reviews(
@@ -251,7 +280,16 @@ def main() -> int:
         for result in (first, second)
     )
     invalid = bool(first["issues"] or second["issues"])
-    if args.require_complete and (incomplete or invalid or disagreements):
+    independence_issues = (
+        validate_reviewer_independence(first, second)
+        if args.require_complete
+        else []
+    )
+    for issue in independence_issues:
+        print(f"  ERROR: {issue}")
+    if args.require_complete and (
+        incomplete or invalid or disagreements or independence_issues
+    ):
         return 1
     return 1 if invalid else 0
 

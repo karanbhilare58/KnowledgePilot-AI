@@ -25,7 +25,7 @@ For every row, open the exact `source_url` revision (not the current default bra
 | `reviewer_grade` | Integer `0`, `1`, `2`, or `3` |
 | `reviewer_evidence_or_reason` | Exact source quotation for supported/partial, or a concise reason for unsupported |
 | `reviewer_notes` | Optional explanation, ambiguity, page limitation, or concern |
-| `reviewer_id` | Reviewer identifier or initials agreed by the team |
+| `reviewer_id` | One stable reviewer identifier or initials, repeated consistently on every reviewed row in that worksheet; Reviewer 1 and Reviewer 2 must use different identifiers |
 | `review_status` | `reviewed` when the row is completed; `needs_adjudication` when the reviewer cannot decide confidently; otherwise leave `pending` |
 
 ### Answerability definitions
@@ -67,7 +67,7 @@ Choose `needs_adjudication` when wording is ambiguous, the document appears inco
    .venv/bin/python -m experiments.retrieval.validate_human_qrels
    ```
 
-4. The validator checks row coverage, unchanged question/source metadata, allowed values, grade/answerability consistency, and whether quoted evidence exists in the normalized source. It also reports answerability and grade disagreements.
+4. The validator checks row coverage, unchanged question/source metadata, allowed values, reviewer identity attribution, grade/answerability consistency, and whether quoted evidence exists in the normalized source. It also reports answerability and grade disagreements.
 5. Discuss every disagreement and every `needs_adjudication` row with a third reviewer or agreed adjudicator. Record the resolved judgment and rationale in a separate adjudication log before updating the canonical dataset labels.
 6. After all rows are resolved, run:
 

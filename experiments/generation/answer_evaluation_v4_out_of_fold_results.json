@@ -1,7 +1,7 @@
 {
   "dataset_version": "4.0.0",
   "evaluation_mode": "two_fold_grouped_source_holdout",
-  "run_timestamp_utc": "2026-12-13T12:07:15.940206+00:00",
+  "run_timestamp_utc": "2026-12-21T16:57:34.326209+00:00",
   "fold_count": 2,
   "query_count": 64,
   "answerable_query_count": 32,
@@ -64,19 +64,43 @@
         "best_in_sample_unanswerable_rejection": 0.4375
       },
       "held_out_gate": {
-        "score_type": "rrf",
-        "threshold_from_calibration": 0.03239446668849102,
         "query_count": 32,
+        "retrieval_failures_excluded": 0,
+        "no_candidate_count": 0,
+        "undetermined_gate_decisions": 0,
+        "confusion_matrix": {
+          "answerable_accepted": 14,
+          "answerable_rejected": 2,
+          "unanswerable_accepted": 7,
+          "unanswerable_rejected": 9
+        },
         "answerable_count": 16,
         "unanswerable_count": 16,
-        "no_candidate_count": 0,
-        "answerable_accepted": 14,
-        "unanswerable_rejected": 9,
         "answerable_acceptance": 0.875,
         "unanswerable_rejection": 0.5625,
-        "false_abstention_rate": 0.125,
+        "balanced_accuracy": 0.71875,
+        "false_acceptance_count": 7,
+        "false_abstention_count": 2,
         "false_acceptance_rate": 0.4375,
-        "balanced_accuracy": 0.71875
+        "false_abstention_rate": 0.125,
+        "false_acceptance_rate_wilson_95": {
+          "lower": 0.23098652405492354,
+          "upper": 0.6682144360118809
+        },
+        "false_abstention_rate_wilson_95": {
+          "lower": 0.03497748774324047,
+          "upper": 0.36022827265758683
+        },
+        "answerable_acceptance_wilson_95": {
+          "lower": 0.6397717273424132,
+          "upper": 0.9650225122567596
+        },
+        "unanswerable_rejection_wilson_95": {
+          "lower": 0.33178556398811904,
+          "upper": 0.7690134759450764
+        },
+        "score_type": "rrf",
+        "threshold_from_calibration": 0.03239446668849102
       }
     },
     {
@@ -121,19 +145,43 @@
         "best_in_sample_unanswerable_rejection": 0.4375
       },
       "held_out_gate": {
-        "score_type": "rrf",
-        "threshold_from_calibration": 0.032262261506047864,
         "query_count": 32,
+        "retrieval_failures_excluded": 0,
+        "no_candidate_count": 0,
+        "undetermined_gate_decisions": 0,
+        "confusion_matrix": {
+          "answerable_accepted": 16,
+          "answerable_rejected": 0,
+          "unanswerable_accepted": 12,
+          "unanswerable_rejected": 4
+        },
         "answerable_count": 16,
         "unanswerable_count": 16,
-        "no_candidate_count": 0,
-        "answerable_accepted": 16,
-        "unanswerable_rejected": 4,
         "answerable_acceptance": 1.0,
         "unanswerable_rejection": 0.25,
-        "false_abstention_rate": 0.0,
+        "balanced_accuracy": 0.625,
+        "false_acceptance_count": 12,
+        "false_abstention_count": 0,
         "false_acceptance_rate": 0.75,
-        "balanced_accuracy": 0.625
+        "false_abstention_rate": 0.0,
+        "false_acceptance_rate_wilson_95": {
+          "lower": 0.5050168346449122,
+          "upper": 0.8981793250878696
+        },
+        "false_abstention_rate_wilson_95": {
+          "lower": 0.0,
+          "upper": 0.19360768053443644
+        },
+        "answerable_acceptance_wilson_95": {
+          "lower": 0.8063923194655636,
+          "upper": 1.0
+        },
+        "unanswerable_rejection_wilson_95": {
+          "lower": 0.10182067491213048,
+          "upper": 0.49498316535508774
+        },
+        "score_type": "rrf",
+        "threshold_from_calibration": 0.032262261506047864
       }
     }
   ],
@@ -191,6 +239,7 @@
   "gate_out_of_fold": {
     "query_count": 64,
     "retrieval_failures_excluded": 0,
+    "no_candidate_count": 0,
     "undetermined_gate_decisions": 0,
     "confusion_matrix": {
       "answerable_accepted": 30,
@@ -198,9 +247,31 @@
       "unanswerable_accepted": 19,
       "unanswerable_rejected": 13
     },
+    "answerable_count": 32,
+    "unanswerable_count": 32,
     "answerable_acceptance": 0.9375,
     "unanswerable_rejection": 0.40625,
-    "balanced_accuracy": 0.671875
+    "balanced_accuracy": 0.671875,
+    "false_acceptance_count": 19,
+    "false_abstention_count": 2,
+    "false_acceptance_rate": 0.59375,
+    "false_abstention_rate": 0.0625,
+    "false_acceptance_rate_wilson_95": {
+      "lower": 0.4226002487538287,
+      "upper": 0.7448036515733456
+    },
+    "false_abstention_rate_wilson_95": {
+      "lower": 0.01731056703164098,
+      "upper": 0.20147123144154577
+    },
+    "answerable_acceptance_wilson_95": {
+      "lower": 0.7985287685584542,
+      "upper": 0.982689432968359
+    },
+    "unanswerable_rejection_wilson_95": {
+      "lower": 0.2551963484266544,
+      "upper": 0.5773997512461714
+    }
   },
   "latency": {
     "retrieval": {

@@ -4,6 +4,7 @@ from pathlib import Path
 from experiments.retrieval.validate_human_qrels import (
     compare_reviews,
     validate_review_file,
+    validate_reviewer_independence,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -87,6 +88,25 @@ def test_completed_supported_review_requires_exact_source_evidence(tmp_path):
 
     assert result["issues"] == []
     assert result["reviewed"] == 1
+    assert result["reviewer_ids"] == ["reviewer-a"]
+
+
+def test_completed_review_requires_attributable_reviewer_identity(tmp_path):
+    expected, metadata, row = make_context()
+    row.update(
+        {
+            "reviewer_answerability": "supported",
+            "reviewer_grade": "3",
+            "reviewer_evidence_or_reason": "The source says exactly this.",
+            "review_status": "reviewed",
+        }
+    )
+    path = tmp_path / "review.csv"
+    write_review(path, row)
+
+    result = validate_review_file(path, expected, metadata)
+
+    assert any("requires reviewer_id" in issue for issue in result["issues"])
 
 
 def test_completed_review_rejects_non_source_quote_and_grade_mismatch(tmp_path):
@@ -137,6 +157,19 @@ def test_two_reviewer_comparison_reports_answerability_and_grade_disagreements(t
     disagreements = compare_reviews(first, second)
 
     assert disagreements == [{"query_id": "Q001", "fields": "answerability, grade"}]
+
+
+def test_independent_review_requires_distinct_attributable_reviewer_ids():
+    first = {"reviewer_ids": ["reviewer-a"]}
+    second = {"reviewer_ids": ["reviewer-b"]}
+    assert validate_reviewer_independence(first, second) == []
+
+    assert validate_reviewer_independence(first, {"reviewer_ids": ["reviewer-a"]}) == [
+        "Reviewer 1 and Reviewer 2 must have distinct reviewer_id values"
+    ]
+    assert validate_reviewer_independence(first, {"reviewer_ids": []}) == [
+        "Reviewer 2 worksheet must identify exactly one reviewer_id"
+    ]
 
 
 def test_real_blinded_reviewer_worksheets_have_same_64_ids_and_no_provisional_fields():

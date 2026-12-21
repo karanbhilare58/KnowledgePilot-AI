@@ -64,6 +64,14 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 - A search query or current conversation question that exceeds the model's token budget is rejected with HTTP 422 before retrieval or answer generation; it is never silently truncated.
 - Retrievers without a tokenizer-budget capability retain the existing provider-neutral character limit.
 
+**Task 10 — Evidence-gate calibration readiness diagnostics: implemented; runtime gate remains closed.**
+
+- The grouped source-holdout answer-evaluation summary now reports false-acceptance and false-abstention counts/rates with two-sided 95% Wilson intervals, both out-of-fold and per held-out fold.
+- These intervals expose sampling uncertainty at the actual class denominators; they do not repair provisional labels, query clustering by source, or distribution shift.
+- The blinded human-qrel validator now requires a reviewer identity on every non-pending row, enforces one consistent identity per worksheet, and requires distinct identities across the two worksheets when `--require-complete` is used.
+- The two reviewer worksheets still contain 64 pending rows each. The current v4 labels therefore remain project-authored and AI-audited, not independently human-adjudicated.
+- The existing grouped source-holdout gate accepted 19/32 unanswerable questions (false acceptance 0.594) and rejected 2/32 answerable questions (false abstention 0.063). These results do not support a production threshold; the default runtime gate remains unconfigured and fail-closed.
+
 - Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
 - Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
 - Added `POST /v1/conversations/{id}/turns/stream` with progress events and a terminal persisted response. Raw model deltas are not sent to clients.
@@ -96,6 +104,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 07 | Streaming generation and verified conversation turns | SSE progress events, final structured/citation/semantic validation, disconnect cleanup, and no partial persistence |
 | 08 | Idempotent conversation turns | Atomic result cache, request fingerprinting, lease reservation, concurrent retry conflicts, stale-worker fencing, and replay tests |
 | 09 | Token-aware conversation retrieval budgets | Count query prefix and special tokens; trim complete old history; reject over-limit current questions before embedding |
+| 10 | Evidence-gate calibration readiness | Independent reviewer identity/coverage validation; false-accept and false-abstain uncertainty reported on source-held-out folds; no production threshold without human adjudication |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 
