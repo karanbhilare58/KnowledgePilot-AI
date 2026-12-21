@@ -56,6 +56,14 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 - The verified message pair and replay metadata are committed atomically. Matching retries return the original response without another model call.
 - Failed generation and SSE disconnects release reservations; expired reservations are cleaned during store operations, and stale workers cannot commit after lease reclamation.
 
+**Task 09 — Token-aware conversation retrieval budgets: implemented and tested.**
+
+- The sentence-transformer encoder exposes its actual query-token limit and counts the complete query text, including the configured query instruction and tokenizer special tokens.
+- Dense, cached, hybrid, reranking, and query-refinement retrieval compositions forward the active dense query-token budget to the API.
+- Conversation query construction keeps the current question intact and includes only the newest complete history messages that fit both the existing character limit and the embedding model's token limit.
+- A search query or current conversation question that exceeds the model's token budget is rejected with HTTP 422 before retrieval or answer generation; it is never silently truncated.
+- Retrievers without a tokenizer-budget capability retain the existing provider-neutral character limit.
+
 - Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
 - Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
 - Added `POST /v1/conversations/{id}/turns/stream` with progress events and a terminal persisted response. Raw model deltas are not sent to clients.
@@ -87,6 +95,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 06 | End-to-end answer evaluation and operational benchmarks | Answer correctness, citation precision/recall, abstention, latency, and failure reports |
 | 07 | Streaming generation and verified conversation turns | SSE progress events, final structured/citation/semantic validation, disconnect cleanup, and no partial persistence |
 | 08 | Idempotent conversation turns | Atomic result cache, request fingerprinting, lease reservation, concurrent retry conflicts, stale-worker fencing, and replay tests |
+| 09 | Token-aware conversation retrieval budgets | Count query prefix and special tokens; trim complete old history; reject over-limit current questions before embedding |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 
@@ -549,7 +558,17 @@ Before generation, a request with a key reserves the turn using a 15-minute leas
 
 Regression coverage includes completed replay after restart, response and message identity preservation, key/body mismatch, same-key in-flight conflicts for both endpoints, expired-lease reclamation and cleanup, stale-worker fencing, claim-token enforcement, safe retry after release, and SSE replay/disconnect cleanup. The 15-minute reservation is a bounded lease; if a worker exceeds it, another request may reclaim the key, but the old worker is fenced from commit. Idempotency is opt-in for clients: requests without the header retain their existing behavior.
 
-The full repository validation after this change passed: 362 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
+The Task 08 full repository validation passed: 362 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
+
+## Follow-up — tokenizer-aware conversation retrieval queries
+
+The character limit remains a coarse secondary bound. The active sentence-transformer encoder now exposes `max_query_tokens` and `count_query_tokens`. Counting uses the exact query text embedded by the model, so it includes the configured query instruction and tokenizer-added special tokens. The maximum is the encoder's `max_sequence_length`.
+
+`DenseRetriever` exposes the encoder budget, and `CachedQueryEncoder`, `HybridRetriever`, `RerankingRetriever`, and `QueryRefinementRetriever` forward it without coupling the conversation package to Sentence Transformers or a specific retrieval composition. The API asks the configured retriever for this optional capability; BM25-only or other retrievers that do not expose a model-token budget continue to use the 2,000-character bound.
+
+When a tokenizer budget is available, the query builder verifies that the current question fits by itself, then adds recent complete messages from newest to oldest only while the fully formatted query remains within both character and token limits. It never truncates the current question or a history message. The `/v1/search`, non-streaming conversation-turn, and SSE conversation-turn endpoints reject a query that exceeds the encoder limit with HTTP 422 before any embedding, retrieval, or answer-generation work. Conversation endpoints use the same history-aware builder.
+
+Regression tests cover query-instruction and special-token accounting, capability forwarding through the encoder/retriever wrappers, history trimming, over-limit current questions, and all three API paths. The full repository validation after this change passed: 373 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
 
 ## Not implemented yet
 - No provider-side tool execution; optional until a concrete use case requires it.

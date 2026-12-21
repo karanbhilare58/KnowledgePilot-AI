@@ -32,6 +32,8 @@ def make_hit(chunk_id: str, rank: int, score: float) -> RetrievalHit:
 
 
 class RecordingBaseRetriever:
+    max_query_tokens = 256
+
     def __init__(self, hits: list[RetrievalHit]) -> None:
         self.hits = hits
         self.requests: list[RetrievalRequest] = []
@@ -47,6 +49,10 @@ class RecordingBaseRetriever:
             result_count=len(candidates),
             results=candidates,
         )
+
+    @staticmethod
+    def count_query_tokens(query: str) -> int:
+        return len(query.split())
 
 
 class FakeScorer:
@@ -65,6 +71,9 @@ def test_reranking_changes_order_and_preserves_original_retrieval_score():
     )
     scorer = FakeScorer([0.1, 0.9])
     retriever = RerankingRetriever(base, scorer, candidate_k=10)
+
+    assert retriever.max_query_tokens == 256
+    assert retriever.count_query_tokens("rerank this query") == 3
 
     response = retriever.retrieve(
         RetrievalRequest(

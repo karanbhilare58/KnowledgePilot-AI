@@ -6,6 +6,7 @@ from backend.retrieval import CachedQueryEncoder
 class FakeEncoder:
     model_name = "fake-embedding-model"
     query_instruction = "query: "
+    max_query_tokens = 512
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
@@ -13,6 +14,10 @@ class FakeEncoder:
     def embed_queries(self, queries: list[str]) -> list[list[float]]:
         self.calls.append(list(queries))
         return [[float(len(query)), float(index)] for index, query in enumerate(queries)]
+
+    @staticmethod
+    def count_query_tokens(query: str) -> int:
+        return len(("query: " + query).split())
 
 
 def test_cache_encodes_unique_misses_and_reuses_vectors():
@@ -30,6 +35,13 @@ def test_cache_encodes_unique_misses_and_reuses_vectors():
         "entries": 2,
         "max_entries": 4,
     }
+
+
+def test_cache_forwards_the_wrapped_encoder_query_token_budget():
+    cached = CachedQueryEncoder(FakeEncoder())
+
+    assert cached.max_query_tokens == 512
+    assert cached.count_query_tokens("find relevant documents") == 4
 
 
 def test_cache_returns_copies_so_callers_cannot_mutate_cached_vectors():

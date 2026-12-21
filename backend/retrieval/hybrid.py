@@ -38,6 +38,21 @@ class HybridRetriever:
         self.candidate_k = candidate_k
         self.rank_constant = rank_constant
 
+    @property
+    def max_query_tokens(self) -> int | None:
+        """Forward the dense encoder's query-token limit when available."""
+
+        value = getattr(self.dense_retriever, "max_query_tokens", None)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def count_query_tokens(self, query: str) -> int:
+        """Use the dense branch's tokenizer to count the shared query."""
+
+        counter = getattr(self.dense_retriever, "count_query_tokens", None)
+        if not callable(counter):
+            raise TypeError("The dense retriever cannot count query tokens")
+        return counter(query)
+
     def retrieve(self, request: RetrievalRequest) -> RetrievalResponse:
         """Retrieve from both branches and combine their ranked candidates."""
 

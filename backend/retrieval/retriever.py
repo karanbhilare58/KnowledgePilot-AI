@@ -50,6 +50,21 @@ class DenseRetriever:
         self.encoder = encoder
         self.vector_store = vector_store
 
+    @property
+    def max_query_tokens(self) -> int | None:
+        """Return the encoder's query limit when it exposes one."""
+
+        value = getattr(self.encoder, "max_query_tokens", None)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def count_query_tokens(self, query: str) -> int:
+        """Count query tokens using the same encoder used for dense retrieval."""
+
+        counter = getattr(self.encoder, "count_query_tokens", None)
+        if not callable(counter):
+            raise TypeError("The configured query encoder cannot count query tokens")
+        return counter(query)
+
     @staticmethod
     def _build_filter(request: RetrievalRequest) -> models.Filter | None:
         conditions: list[models.FieldCondition] = []

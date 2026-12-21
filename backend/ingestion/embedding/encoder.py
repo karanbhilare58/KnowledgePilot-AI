@@ -51,6 +51,20 @@ class SentenceTransformerEncoder:
             model_name=model_name,
         )
 
+    def count_query_tokens(self, query: str) -> int:
+        """Count the exact query text sent to the model, including its prefix."""
+
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a non-empty string")
+        text = f"{self.query_instruction or ''}{query}"
+        return self.count_model_tokens(text, include_special_tokens=True)
+
+    @property
+    def max_query_tokens(self) -> int:
+        """Maximum tokenizer tokens available to an encoded search query."""
+
+        return self.max_sequence_length
+
     def count_model_tokens(self, text: str, include_special_tokens: bool = True) -> int:
         """Count actual model tokenizer tokens, including special tokens by default."""
 

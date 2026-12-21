@@ -106,6 +106,19 @@ def test_encoder_adds_query_instruction_only_to_queries(
     ]
 
 
+def test_encoder_counts_query_instruction_and_special_tokens_in_query_budget(
+    fake_sentence_transformers,
+):
+    encoder = SentenceTransformerEncoder(
+        model_name="test-model",
+        query_instruction="Search: ",
+    )
+
+    assert encoder.max_query_tokens == 6
+    assert encoder.count_query_tokens("one two") == 6
+    assert encoder.count_query_tokens("one two three four") == 8
+
+
 def test_encoder_rejects_text_exceeding_model_sequence_length(
     fake_sentence_transformers,
 ):

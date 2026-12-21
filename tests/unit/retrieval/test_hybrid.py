@@ -13,8 +13,14 @@ from backend.vectorstore import QdrantVectorStore
 
 
 class FakeEncoder:
+    max_query_tokens = 512
+
     def embed_queries(self, queries: list[str]) -> list[list[float]]:
         return [[1.0, 0.0] for _ in queries]
+
+    @staticmethod
+    def count_query_tokens(query: str) -> int:
+        return len(query.split())
 
 
 class RecordingRetriever:
@@ -80,6 +86,9 @@ def test_hybrid_retriever_combines_dense_and_bm25_candidates():
     dense = DenseRetriever(FakeEncoder(), store)
     sparse = BM25Retriever(chunks)
     hybrid = HybridRetriever(dense, sparse, candidate_k=3)
+
+    assert hybrid.max_query_tokens == 512
+    assert hybrid.count_query_tokens("dense query tokens") == 3
 
     response = hybrid.retrieve(
         RetrievalRequest(query="Qdrant retrieval", top_k=2)

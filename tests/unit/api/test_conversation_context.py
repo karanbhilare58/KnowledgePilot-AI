@@ -61,3 +61,41 @@ def test_retrieval_query_validates_limits():
         build_conversation_retrieval_query("too long", [], max_query_characters=2)
     with pytest.raises(ValueError, match="cannot be negative"):
         build_conversation_retrieval_query("question", [], max_history_messages=-1)
+
+
+def test_retrieval_query_uses_token_budget_and_drops_oldest_complete_messages():
+    history = [
+        make_message(1, "user", "legacy topic"),
+        make_message(2, "assistant", "latest detail"),
+    ]
+
+    query = build_conversation_retrieval_query(
+        "what changed?",
+        history,
+        max_query_tokens=14,
+        token_counter=lambda value: len(value.split()),
+    )
+
+    assert "latest detail" in query
+    assert "legacy topic" not in query
+    assert query.endswith("Current question: what changed?")
+    assert len(query.split()) <= 14
+
+
+def test_retrieval_query_rejects_question_that_exceeds_token_budget():
+    with pytest.raises(ValueError, match="exceeding the model limit of 1"):
+        build_conversation_retrieval_query(
+            "two tokens",
+            [],
+            max_query_tokens=1,
+            token_counter=lambda value: len(value.split()),
+        )
+
+
+def test_retrieval_query_requires_token_counter_and_limit_together():
+    with pytest.raises(ValueError, match="must be provided together"):
+        build_conversation_retrieval_query(
+            "question",
+            [],
+            max_query_tokens=10,
+        )

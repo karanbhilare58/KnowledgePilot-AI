@@ -238,6 +238,35 @@ def _response_from_idempotent_turn(
         raise RuntimeError("Stored idempotent response could not be reconstructed") from exc
 
 
+def _build_retrieval_query(
+    retriever: RetrievalService,
+    current_question: str,
+    history: list[ConversationMessage],
+) -> str:
+    """Build bounded history context using the active embedding tokenizer when available."""
+
+    max_query_tokens = getattr(retriever, "max_query_tokens", None)
+    if max_query_tokens is None:
+        return build_conversation_retrieval_query(current_question, history)
+    if (
+        isinstance(max_query_tokens, bool)
+        or not isinstance(max_query_tokens, int)
+        or max_query_tokens <= 0
+    ):
+        raise RuntimeError("Retriever exposes an invalid max_query_tokens value")
+    token_counter = getattr(retriever, "count_query_tokens", None)
+    if not callable(token_counter):
+        raise TypeError(
+            "Retriever exposes max_query_tokens without a query-token counter"
+        )
+    return build_conversation_retrieval_query(
+        current_question,
+        history,
+        max_query_tokens=max_query_tokens,
+        token_counter=token_counter,
+    )
+
+
 def create_app(
     retriever: RetrievalService,
     token_verifier: TokenVerifier,
@@ -305,8 +334,16 @@ def create_app(
                 detail="Insufficient permission to search documents",
             ) from exc
 
+        try:
+            retrieval_query = _build_retrieval_query(retriever, body.query, [])
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
         retrieval_request = RetrievalRequest(
-            query=body.query,
+            query=retrieval_query,
             top_k=body.top_k,
             file_types=body.file_types,
             tenant_id=scope.tenant_id,
@@ -526,10 +563,15 @@ def create_app(
                 detail="Answer generation is not configured",
             )
 
-        retrieval_query = build_conversation_retrieval_query(
-            body.question,
-            detail.messages,
-        )
+        try:
+            retrieval_query = _build_retrieval_query(
+                retriever, body.question, detail.messages
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
         retrieval_request = RetrievalRequest(
             query=retrieval_query,
             top_k=body.top_k,
@@ -788,10 +830,15 @@ def create_app(
                 detail="Answer generation is not configured",
             )
 
-        retrieval_query = build_conversation_retrieval_query(
-            body.question,
-            detail.messages,
-        )
+        try:
+            retrieval_query = _build_retrieval_query(
+                retriever, body.question, detail.messages
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
         retrieval_request = RetrievalRequest(
             query=retrieval_query,
             top_k=body.top_k,

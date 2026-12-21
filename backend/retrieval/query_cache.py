@@ -99,6 +99,21 @@ class CachedQueryEncoder:
             raise RuntimeError("Query embedding cache did not fill every result slot")
         return [vector for vector in results if vector is not None]
 
+    @property
+    def max_query_tokens(self) -> int | None:
+        """Expose the wrapped model's query-token budget when available."""
+
+        value = getattr(self.encoder, "max_query_tokens", None)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def count_query_tokens(self, query: str) -> int:
+        """Delegate exact query-token counting to the wrapped encoder."""
+
+        counter = getattr(self.encoder, "count_query_tokens", None)
+        if not callable(counter):
+            raise TypeError("The wrapped query encoder cannot count query tokens")
+        return counter(query)
+
     def cache_info(self) -> dict[str, int]:
         """Return a thread-safe snapshot of cache counters and capacity."""
 

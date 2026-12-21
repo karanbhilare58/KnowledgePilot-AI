@@ -10,6 +10,11 @@ class FakeEncoder:
     def __init__(self, vector: list[float] | None = None) -> None:
         self.vector = vector or [1.0, 0.0, 0.0]
         self.calls: list[str] = []
+        self.max_query_tokens = 128
+
+    @staticmethod
+    def count_query_tokens(query: str) -> int:
+        return len(query.split())
 
     def embed_queries(self, queries: list[str]) -> list[list[float]]:
         self.calls.extend(queries)
@@ -79,6 +84,14 @@ def test_retrieves_ranked_hits_with_pdf_citations(retrieval_setup):
     assert response.results[0].rank == 1
     assert response.results[0].score >= response.results[1].score
     assert response.results[0].text == "Evidence from manual.pdf"
+
+
+def test_dense_retriever_exposes_the_encoder_query_token_budget(retrieval_setup):
+    retriever, encoder = retrieval_setup
+
+    assert retriever.max_query_tokens == 128
+    assert retriever.count_query_tokens("search these passages") == 3
+    assert encoder.calls == []
 
 
 def test_non_pdf_citation_does_not_invent_a_page_number(retrieval_setup):

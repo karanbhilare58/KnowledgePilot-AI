@@ -307,6 +307,33 @@ def test_owner_search_uses_only_identity_derived_tenant_and_owner_filters(api_se
     assert request.file_types == ["pdf"]
 
 
+def test_search_rejects_query_over_embedding_token_limit_before_retrieval():
+    class TokenAwareRetriever(RecordingRetriever):
+        max_query_tokens = 3
+
+        @staticmethod
+        def count_query_tokens(query: str) -> int:
+            return len(query.split())
+
+    retriever = TokenAwareRetriever()
+    app = create_app(
+        retriever,
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/search",
+            json={"query": "this query has four words"},
+            headers=auth(),
+        )
+
+    assert response.status_code == 422
+    assert "exceeding the model limit" in response.json()["detail"]
+    assert retriever.requests == []
+
+
 def test_tenant_reader_can_read_other_owners_but_not_other_tenants(api_setup):
     client, retriever = api_setup
 
@@ -392,6 +419,53 @@ def test_chat_turn_returns_conflict_while_matching_request_is_in_flight(
     assert "already in progress" in response.json()["detail"]
     assert answerer.calls == []
     assert detail.messages == []
+    store.close()
+
+
+@pytest.mark.parametrize("endpoint", ["turns", "turns/stream"])
+def test_conversation_turn_drops_old_history_to_fit_embedding_token_budget(
+    tmp_path, endpoint
+):
+    class TokenAwareRetriever(RecordingRetriever):
+        max_query_tokens = 14
+
+        @staticmethod
+        def count_query_tokens(query: str) -> int:
+            return len(query.split())
+
+    retriever = TokenAwareRetriever()
+    store = SQLiteConversationStore(tmp_path / "query-token-trim.sqlite3")
+    answerer = RecordingAnswerService()
+    app = create_app(
+        retriever,
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        store.append_message(
+            "tenant-a", "owner-1", conversation_id, "user", "legacy topic"
+        )
+        store.append_message(
+            "tenant-a", "owner-1", conversation_id, "assistant", "latest detail"
+        )
+        response = client.post(
+            f"/v1/conversations/{conversation_id}/{endpoint}",
+            json={"question": "what changed?"},
+            headers=auth(),
+        )
+
+    expected_status = 201 if endpoint == "turns" else 200
+    assert response.status_code == expected_status
+    retrieval_query = answerer.calls[0][0].query
+    assert "latest detail" in retrieval_query
+    assert "legacy topic" not in retrieval_query
+    assert retrieval_query.endswith("Current question: what changed?")
+    assert len(retrieval_query.split()) <= 14
     store.close()
 
 
@@ -534,6 +608,46 @@ def test_conversation_endpoints_enforce_separate_scopes(conversation_api):
     assert cannot_create.status_code == 403
     assert cannot_append.status_code == 403
     assert cannot_delete.status_code == 403
+
+
+@pytest.mark.parametrize("endpoint", ["turns", "turns/stream"])
+def test_conversation_turn_rejects_question_over_embedding_token_limit(
+    tmp_path, endpoint
+):
+    class TokenAwareRetriever(RecordingRetriever):
+        max_query_tokens = 3
+
+        @staticmethod
+        def count_query_tokens(query: str) -> int:
+            return len(query.split())
+
+    retriever = TokenAwareRetriever()
+    store = SQLiteConversationStore(tmp_path / "query-token-budget.sqlite3")
+    answerer = RecordingAnswerService()
+    app = create_app(
+        retriever,
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        response = client.post(
+            f"/v1/conversations/{conversation_id}/{endpoint}",
+            json={"question": "this question has four words"},
+            headers=auth(),
+        )
+        detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert response.status_code == 422
+    assert "exceeding the model limit" in response.json()["detail"]
+    assert retriever.requests == []
+    assert answerer.calls == []
+    assert detail.messages == []
+    store.close()
 
 
 def test_conversation_delete_hard_deletes_owned_history(conversation_api):

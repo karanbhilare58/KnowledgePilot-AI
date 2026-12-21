@@ -34,6 +34,21 @@ class RerankingRetriever:
         self.reranker = reranker
         self.candidate_k = candidate_k
 
+    @property
+    def max_query_tokens(self) -> int | None:
+        """Forward the base retriever's query-token limit when available."""
+
+        value = getattr(self.base_retriever, "max_query_tokens", None)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def count_query_tokens(self, query: str) -> int:
+        """Delegate query counting to the base retriever's embedding path."""
+
+        counter = getattr(self.base_retriever, "count_query_tokens", None)
+        if not callable(counter):
+            raise TypeError("The base retriever cannot count query tokens")
+        return counter(query)
+
     def retrieve(self, request: RetrievalRequest) -> RetrievalResponse:
         """Fetch candidates, score query-passage pairs, and sort by relevance."""
 

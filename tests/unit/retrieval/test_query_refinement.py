@@ -10,6 +10,8 @@ from backend.retrieval import (
 
 
 class RecordingRetriever:
+    max_query_tokens = 256
+
     def __init__(self, results_by_query: dict[str, list[str]]) -> None:
         self.results_by_query = results_by_query
         self.requests: list[RetrievalRequest] = []
@@ -28,6 +30,10 @@ class RecordingRetriever:
             result_count=len(hits),
             results=hits,
         )
+
+    @staticmethod
+    def count_query_tokens(query: str) -> int:
+        return len(query.split())
 
 
 class FakeQueryRefiner:
@@ -75,6 +81,9 @@ def test_refinement_runs_at_most_two_alternatives_and_fuses_rankings():
     )
     refiner = FakeQueryRefiner(["alternative one", "alternative two"])
     retriever = QueryRefinementRetriever(base, refiner, candidate_k=4)
+
+    assert retriever.max_query_tokens == 256
+    assert retriever.count_query_tokens("refined query terms") == 3
 
     response = retriever.retrieve(
         RetrievalRequest(query="original question", top_k=4)
