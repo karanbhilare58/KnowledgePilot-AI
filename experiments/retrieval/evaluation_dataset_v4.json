@@ -1,6 +1,6 @@
 {
   "version": "4.0.0",
-  "description": "Expanded retrieval evaluation corpus with repository-derived development questions and eight independently sourced official technical documents. External positive labels use exact spans in normalized source text; unsupported labels are scoped to the declared source corpus. External qrels remain provisional model-authored labels pending independent human review.",
+  "description": "Expanded retrieval evaluation corpus with repository-derived development questions and eight independently sourced official technical documents. External positive labels use exact spans in normalized source text; unsupported labels are scoped to the declared source corpus. External qrels are provisional AI-authored labels with a completed AI source-grounded audit; they are not independent human annotations or externally verified gold labels.",
   "documents": [
     "backend/ingestion/chunking/chunker.py",
     "backend/ingestion/chunking/schema.py",

@@ -655,9 +655,9 @@ There are 44 exact evidence spans across 42 answerable queries. Every evidence s
 
 Threshold evaluation uses **two-fold grouped source-document holdout**. Fold A calibrates on FastAPI/Sentence Transformers and tests on Kubernetes/Qdrant; Fold B reverses those groups. Each side gets a separate index containing the six shared repository development documents plus only its two assigned external documents. Each external source is tested once out of fold. The base `split` column in the dataset and worksheet records Fold A; `fold_b_split` records the reverse assignment.
 
-### Provisional qrels and human review
+### Provisional qrels and review status
 
-The 32 external prompts and their provisional labels are also exported to `experiments/retrieval/corpus/HUMAN_QREL_REVIEW.csv`. Those initial judgments are model-authored from the source files; they are not independent human relevance judgments. A reviewer should check whether each question is answerable from its cited source, whether the selected evidence really supports it, and whether its grade is appropriate. The blank reviewer fields are intentionally left unfilled. Do not describe these qrels as human-reviewed until a reviewer has completed that worksheet.
+The external qrels began as model-authored source-scoped labels. Task 13 later completed an AI-only source-grounded audit for all 64 v4 external questions, recorded in `experiments/retrieval/corpus/AI_QREL_REVIEW.csv`. The older human worksheets are retained as optional legacy research artefacts; they are not a requirement or a gate in the active project workflow.
 
 ### Calibration and held-out results
 
@@ -680,7 +680,7 @@ The retrieval relevance metrics below are macro-averaged over all 42 answerable 
 
 The earlier one-direction cutoff table has been superseded. Task 11 corrects the evaluator so calibration and test use separate source-specific indexes, then reverses the source groups in a second fold. Use the Task 11 fold-level and out-of-fold results below; do not copy the earlier single-split thresholds into configuration.
 
-The runtime `EvidenceSufficiencyGate` remains unconfigured by default. Human-reviewed qrels, more source documents, and a larger untouched test set are still required before choosing a production cutoff.
+The runtime `EvidenceSufficiencyGate` remains unconfigured by default. The AI qrel audit does not overcome the measured false-acceptance risk or limited source coverage; a larger representative corpus and untouched test set are still required before choosing a production cutoff.
 
 ### Implementation and validation
 
@@ -874,7 +874,7 @@ The runtime `EvidenceSufficiencyGate` remains unconfigured. The next meaningful 
 2. **Retrieval quality and abstention quality are different metrics:** high Recall@10 does not automatically mean unsupported prompts are safely rejected.
 3. **The fastest method may be a useful first-stage filter:** BM25 is very cheap locally, but it still makes false accepts and false abstentions.
 4. **Hybrid retrieval has a permissiveness trade-off:** it recovered most answerable prompts but allowed many unsupported prompts through its current score policy.
-5. **A model audit is not human annotation:** exact substring and source-scope checks reduce mechanical qrel errors, but human relevance review is still required.
+5. **An AI audit has a defined scope:** source-grounded model review and deterministic checks provide an AI-only validation path, but they do not establish human agreement or externally verified gold labels.
 
 ## Task 13 — AI source-grounded qrel audit (completed)
 

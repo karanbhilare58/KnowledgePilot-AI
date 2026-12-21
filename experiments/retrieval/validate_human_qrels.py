@@ -13,33 +13,19 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 from pathlib import Path
 from typing import Any
 
-from experiments.retrieval.run_retrieval_evaluation import load_documents
+from experiments.retrieval.qrel_dataset import (
+    ROOT,
+    load_external_context,
+)
 
-ROOT = Path(__file__).resolve().parents[2]
-DATASET_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v4.json"
 REVIEWER_1_PATH = ROOT / "experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_1.csv"
 REVIEWER_2_PATH = ROOT / "experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_2.csv"
 ALLOWED_ANSWERS = {"supported", "unsupported", "partial"}
 ALLOWED_STATUSES = {"pending", "reviewed", "needs_adjudication"}
 EVIDENCE_SEPARATOR = "\n---\n"
-
-
-def load_external_context() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    if dataset.get("version") != "4.0.0":
-        raise ValueError("Human qrel review currently expects evaluation dataset v4")
-    metadata = dataset["document_metadata"]
-    queries = {
-        item["id"]: item
-        for item in dataset["queries"]
-        if item.get("scope_source")
-    }
-    documents = load_documents(dataset["documents"])
-    return dataset, queries, {**metadata, "__documents__": documents}
 
 
 def validate_review_file(

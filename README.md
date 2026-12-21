@@ -352,28 +352,20 @@ The grouped out-of-fold answerability results aggregate all 64 external question
 
 BM25 has the best measured balance and lowest false-acceptance rate in this provisional evaluation, but it still accepts 5 of 32 unsupported prompts and rejects 9 of 32 answerable prompts. Hybrid accepts 30 of 32 answerable prompts but also accepts 19 of 32 unsupported prompts. Dense rejects 25 of 32 unsupported prompts but falsely abstains on 11 of 32 answerable prompts. There is no universally safe operating point here; each fold has a different cutoff, so the aggregate is a grouped cross-validation diagnostic, not one production threshold.
 
-The two blinded reviewer worksheets now contain 64 external qrels each. **All 64 remain pending for both reviewers.** The audit is model-only and does not count as independent annotation. `HUMAN_QREL_REVIEW_GUIDE.md` explains the review rubric; `validate_human_qrels.py` validates both completed files and reports disagreements. `HUMAN_QREL_REVIEW.csv` is retained as an unblinded provisional-label audit ledger, not the primary review form. Keep `EvidenceSufficiencyGate` thresholds empty until independent review, disagreement adjudication, broader source coverage, and a suitably large untouched evaluation set are available.
-
-Begin Task 13 by giving each reviewer only their own file:
-
-- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_1.csv`
-- `experiments/retrieval/corpus/HUMAN_QREL_REVIEWER_2.csv`
-
-After both files are completed, run:
-
-```bash
-.venv/bin/python -m experiments.retrieval.validate_human_qrels
-.venv/bin/python -m experiments.retrieval.validate_human_qrels --require-complete
-```
-
-The second command should pass only when every row is reviewed, source quotes validate, and no disagreement or adjudication flag remains.
+The project uses an **AI-only source-grounded qrel audit** as its validation path; independent human annotation is not a project requirement. The two blinded reviewer worksheets are retained as optional legacy research artefacts, are not used by the active validation path, and may remain pending. The earlier human-review scripts are not a completion gate.
 
 
 ### AI source-grounded qrel audit
 
-At the user's request, an AI-only source audit was completed for all 64 v4 external questions. It found 32 supported and 32 unsupported questions, matched all 64 provisional labels, and passed exact-span validation for all 32 positive evidence quotations. The row-level output is experiments/retrieval/corpus/AI_QREL_REVIEW.csv; the report is experiments/retrieval/corpus/AI_QREL_REVIEW.md. Re-run it with .venv/bin/python -m experiments.retrieval.create_ai_qrel_review and validate it with .venv/bin/python -m experiments.retrieval.validate_ai_qrel_review.
+The AI source audit covers all 64 v4 external questions: 32 supported and 32 unsupported on their declared pinned source; all 32 positive evidence quotations resolve in normalized source text, and all 64 judgments match the current dataset labels. The row-level output is `experiments/retrieval/corpus/AI_QREL_REVIEW.csv`; the report is `experiments/retrieval/corpus/AI_QREL_REVIEW.md`.
 
-This is not two independent human reviews and does not establish inter-annotator agreement. Independent human annotation is not required for the agreed project scope; the optional blinded worksheets remain unused. The provisional qrels have not been promoted to human-validated ground truth, and the runtime EvidenceSufficiencyGate remains unconfigured because this small evaluation set does not justify a production threshold.
+Run the active validation path:
+
+```bash
+.venv/bin/python -m experiments.retrieval.validate_ai_qrel_review
+```
+
+The validator checks complete row coverage, pinned source metadata, label/grade consistency, exact evidence spans, audit attribution, and label disagreements. It exits non-zero on any disagreement or validation issue. This is an AI source-grounded audit, not independent human agreement or an externally verified gold standard. The runtime `EvidenceSufficiencyGate` remains unconfigured because the current small corpus still exhibits an unacceptable false-acceptance rate; AI qrel validation alone is not sufficient to justify a production threshold.
 
 Run the controlled comparison:
 
@@ -481,10 +473,10 @@ The service supports document-ID and file-type filters, top-k limits, and an opt
 
 The next retrieval improvements are intentionally separate experiments:
 
-1. **Human-reviewed and broader evaluation:** independently review the 32 external qrels, add more technical manuals and source families, and repeat grouped document-holdout evaluation on a larger corpus.
+1. **AI-audited and broader evaluation:** maintain the source-grounded AI qrel audit, add more technical manuals and source families, and repeat grouped document-holdout evaluation on a larger corpus.
 2. **Persistent lexical indexing:** replace the in-process BM25 prototype with a persistent search backend or Qdrant sparse vectors, then verify update/deletion synchronization.
 3. **Deployed latency tests:** profile remote Qdrant, API serialization, concurrency, cache hit rate, and p95/p99 behavior before setting an SLA.
-4. **Answerability/abstention:** keep the runtime gate unconfigured until human-reviewed labels and a larger document-level held-out set validate the false-acceptance/false-abstention trade-off.
+4. **Answerability/abstention:** keep the runtime gate unconfigured until a larger, representative, untouched document-level test set demonstrates an acceptable false-acceptance/false-abstention trade-off.
 5. **Reranker suitability:** reconsider cross-encoders only after the larger evaluation corpus proves quality gains worth the added latency.
 
 Keeping these stages separate makes it possible to measure whether each one improves retrieval quality enough to justify its latency and operational cost.

@@ -1,8 +1,13 @@
 # Independent human qrel review — dataset v4
 
+> **Legacy / optional:** This worksheet workflow is retained for a future research
+> extension only. The active project validation path is the AI source-grounded audit
+> in `AI_QREL_REVIEW.csv`, checked by `experiments.retrieval.validate_ai_qrel_review`.
+> Completing these human worksheets is not required for the current project scope.
+
 ## Purpose
 
-Dataset v4 contains 64 model-authored external questions: 32 provisionally answerable and 32 provisionally unsupported. These labels are not ground truth yet. This process is designed to obtain independent human judgments before calibrating the evidence-sufficiency gate.
+Dataset v4 contains 64 AI-authored external questions: 32 provisionally answerable and 32 provisionally unsupported. This legacy worksheet process is optional; the active project uses the completed AI source-grounded audit and deterministic validator. Neither process alone establishes externally verified gold labels or a production-safe evidence threshold.
 
 ## Review files
 

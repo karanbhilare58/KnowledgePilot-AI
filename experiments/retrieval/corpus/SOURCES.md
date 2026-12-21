@@ -27,8 +27,8 @@ Fold A calibrates on FastAPI, Sentence Transformers, Docker Compose, and OpenTel
 
 `development` contains the original repository-derived questions and is excluded from threshold calibration. Unanswerable labels only mean the requested fact is not supported by the declared 14-document corpus; they do not establish global absence.
 
-## Human review status
+## AI qrel audit status
 
-AI_QREL_REVIEW.csv and AI_QREL_REVIEW.md record a separate AI-only source-grounded audit performed at the user's request. It agrees with all 64 provisional labels and validates all 32 positive evidence quotes against normalized source text. This is not human annotation or inter-annotator agreement; the two blinded human worksheets remain untouched and pending.
+`AI_QREL_REVIEW.csv` and `AI_QREL_REVIEW.md` record the AI-only source-grounded audit. It covers all 64 external questions, agrees with all 64 provisional labels, and validates all 32 positive evidence quotes against normalized source text. Run `.venv/bin/python -m experiments.retrieval.validate_ai_qrel_review` to recheck the audit ledger against the pinned local sources and dataset metadata.
 
-All 64 rows in each optional blinded reviewer worksheet remain pending; they were not used because independent human annotation is not required for the agreed project scope. Exact-span validation and AI source review do not constitute human relevance review or reviewer agreement. The human review guide and validator remain available if human review is introduced in a future research iteration.
+This is AI source-grounded validation, not independent human annotation, inter-annotator agreement, or an externally verified gold standard. The old blinded reviewer worksheets and their validator are retained only as optional legacy research artefacts; they are not a requirement or a gate in the active workflow.

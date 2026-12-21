@@ -1,6 +1,9 @@
-"""Create the explicitly AI-only source audit for dataset v4.
+"""Serialize the recorded AI-only source audit for dataset v4.
 
-This is not a human annotation or a replacement for inter-annotator agreement.
+The source-grounded judgments are the recorded GPT-6 audit decisions below.
+This script writes those decisions to CSV; it does not make a live LLM/API call.
+The deterministic validator separately checks the ledger against local sources.
+
 Run from the repository root:
     .venv/bin/python -m experiments.retrieval.create_ai_qrel_review
 """
@@ -11,7 +14,7 @@ import csv
 from pathlib import Path
 from typing import Any
 
-from experiments.retrieval.validate_human_qrels import load_external_context
+from experiments.retrieval.qrel_dataset import load_external_context
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PATH = ROOT / "experiments/retrieval/corpus/AI_QREL_REVIEW.csv"

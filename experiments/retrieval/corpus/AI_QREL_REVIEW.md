@@ -8,7 +8,7 @@ Status: completed AI-only source audit; independent human annotation was not per
 
 All 64 external questions in evaluation_dataset_v4.json were checked against the exact pinned local source snapshot named by each row. The review considered the complete requested fact, not merely keyword overlap. Positive judgments include the exact source passage used as evidence. Negative judgments include a source-scoped explanation and do not claim that the fact is absent from all documentation or every version.
 
-The audit is recorded row by row in AI_QREL_REVIEW.csv. Source URLs, immutable commit IDs, query text, source paths, and fold assignments are retained in that file. The generator is experiments/retrieval/create_ai_qrel_review.py; the mechanical validator is experiments/retrieval/validate_ai_qrel_review.py.
+The audit is recorded row by row in AI_QREL_REVIEW.csv. Source URLs, immutable commit IDs, query text, source paths, and fold assignments are retained in that file. The script `experiments/retrieval/create_ai_qrel_review.py` serializes the recorded GPT-6 judgments into CSV; it does not make a live LLM/API call. The mechanical validator is `experiments/retrieval/validate_ai_qrel_review.py`.
 
 ## Results
 
@@ -47,6 +47,6 @@ The validator checks all expected query IDs, duplicates and omissions, immutable
 
 ## Important methodological limitation
 
-This is an AI source-grounded review, not two independent human reviews. It does not measure inter-annotator agreement, eliminate model-judgment error, or establish human-validated gold labels. The two blinded human worksheets remain untouched and all their rows remain pending. Do not describe this report as human review.
+This is an AI source-grounded review, not two independent human reviews. It does not measure inter-annotator agreement, eliminate model-judgment error, or establish externally verified gold labels. The optional blinded human worksheets are outside the active project workflow and may remain pending. Do not describe this report as human review.
 
-The existing provisional labels remain provisional. Keep EvidenceSufficiencyGate thresholds unconfigured until a sufficiently representative untouched test set and the required validation standard are agreed. If a course, mentor, paper, or publication explicitly requires human-annotated qrels, independent human review and adjudication are still outstanding.
+The qrels remain provisional AI-audited research labels. Keep `EvidenceSufficiencyGate` thresholds unconfigured until a sufficiently representative untouched test set demonstrates an acceptable false-acceptance/false-abstention trade-off. This restriction comes from the measured evaluation risk and limited corpus size, not from a missing human-review step.

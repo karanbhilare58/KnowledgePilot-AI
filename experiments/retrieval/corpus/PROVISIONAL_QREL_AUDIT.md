@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-06
 Auditor: model-only source consistency review
-Status: provisional; AI source-grounded follow-up audit complete; human annotation is not required for the agreed project scope
+Status: AI source-grounded follow-up audit complete; qrels remain provisional research labels
 
 Follow-up: a second, item-level AI source-grounded audit is recorded in
 AI_QREL_REVIEW.md and AI_QREL_REVIEW.csv. It agrees with all 64 provisional
@@ -60,5 +60,5 @@ Fold A calibration sources: FastAPI, Sentence Transformers, Docker Compose, Open
 2. Positive labels each use one grade-3 span. A single span may not capture every valid evidence passage or multi-part answer requirement.
 3. Exact substring validation does not prove that independent reviewers agree the span is best or that a generated answer would be fully entailed.
 4. The corpus now has eight external documents, but four documents per fold side and 16 examples per class remain small. Confidence intervals and further source-family replication are still needed.
-5. All 64 rows in both blinded worksheets (`HUMAN_QREL_REVIEWER_1.csv` and `HUMAN_QREL_REVIEWER_2.csv`) remain `pending`. A human reviewer must complete the worksheets before these qrels are promoted.
-6. The blinded reviewer files intentionally omit provisional labels and evidence to reduce anchoring. `HUMAN_QREL_REVIEW.csv` remains as an unblinded model-qrel audit ledger only; it is not the primary human-review form.
+5. The two blinded reviewer worksheets are optional legacy artefacts and are not required for the active project workflow. Their pending status does not block validation or project completion.
+6. The active audit record is `AI_QREL_REVIEW.csv`; run `python -m experiments.retrieval.validate_ai_qrel_review` to revalidate coverage, pinned source metadata, label alignment, and exact supported-evidence spans.
