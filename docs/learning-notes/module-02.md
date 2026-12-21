@@ -48,6 +48,12 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 
 **Task 07 — Streaming generation and verified conversation turns: complete.**
 
+- Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
+- Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
+- Added `POST /v1/conversations/{id}/turns/stream` with progress events and a terminal persisted response. Raw model deltas are not sent to clients.
+- Added bounded stream accumulation, terminal-marker/finish-reason checks, provider iterator cleanup, permission checks, and tests for malformed/incomplete streams, provider failures, and client disconnects without partial conversation writes.
+- Groq streaming uses JSON Object Mode due its current Structured Outputs limitation; strict application schema validation remains local and fail-closed.
+
 **Task 08 — Idempotent conversation turns: complete (362 repository tests passing).**
 
 - Both JSON and SSE turn endpoints accept an optional conversation-scoped `Idempotency-Key`.
@@ -72,11 +78,13 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 - The two reviewer worksheets still contain 64 pending rows each. The current v4 labels therefore remain project-authored and AI-audited, not independently human-adjudicated.
 - The existing grouped source-holdout gate accepted 19/32 unanswerable questions (false acceptance 0.594) and rejected 2/32 answerable questions (false abstention 0.063). These results do not support a production threshold; the default runtime gate remains unconfigured and fail-closed.
 
-- Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
-- Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
-- Added `POST /v1/conversations/{id}/turns/stream` with progress events and a terminal persisted response. Raw model deltas are not sent to clients.
-- Added bounded stream accumulation, terminal-marker/finish-reason checks, provider iterator cleanup, permission checks, and tests for malformed/incomplete streams, provider failures, and client disconnects without partial conversation writes.
-- Groq streaming uses JSON Object Mode due its current Structured Outputs limitation; strict application schema validation remains local and fail-closed.
+**Task 11 — Independent qrel agreement and adjudication workflow: implemented; awaiting actual reviewer input.**
+
+- Added `summarize_human_qrel_agreement.py` to calculate nominal Cohen's kappa for answerability and quadratic-weighted Cohen's kappa for evidence grades, using only rows marked `reviewed` by both distinct reviewers.
+- The report distinguishes aligned, disputed, reviewer-flagged, and pending/missing rows. It exports a third-reviewer CSV containing only disputed or explicitly flagged rows.
+- Agreement statistics are withheld when either worksheet has validation errors or reviewer identities are not distinct. Empty review templates are reported as `in_progress`, not as failed annotation data.
+- The workflow never changes `evaluation_dataset_v4.json` and does not turn reviewer consensus into ground truth automatically; adjudication remains a separate step.
+- The current worksheets still have 0/64 dual-reviewed rows, so no kappa values are estimable and the runtime evidence gate remains closed.
 
 ## Architectural boundaries
 
@@ -105,6 +113,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 08 | Idempotent conversation turns | Atomic result cache, request fingerprinting, lease reservation, concurrent retry conflicts, stale-worker fencing, and replay tests |
 | 09 | Token-aware conversation retrieval budgets | Count query prefix and special tokens; trim complete old history; reject over-limit current questions before embedding |
 | 10 | Evidence-gate calibration readiness | Independent reviewer identity/coverage validation; false-accept and false-abstain uncertainty reported on source-held-out folds; no production threshold without human adjudication |
+| 11 | Independent qrel agreement and adjudication workflow | Nominal/ordinal agreement metrics on dual-reviewed rows; explicit pending and adjudication queues; no automatic canonical-label mutation |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 

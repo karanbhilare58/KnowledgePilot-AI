@@ -68,8 +68,9 @@ Choose `needs_adjudication` when wording is ambiguous, the document appears inco
    ```
 
 4. The validator checks row coverage, unchanged question/source metadata, allowed values, reviewer identity attribution, grade/answerability consistency, and whether quoted evidence exists in the normalized source. It also reports answerability and grade disagreements.
-5. Discuss every disagreement and every `needs_adjudication` row with a third reviewer or agreed adjudicator. Record the resolved judgment and rationale in a separate adjudication log before updating the canonical dataset labels.
-6. After all rows are resolved, run:
+5. Generate the agreement report and third-reviewer queue with `.venv/bin/python -m experiments.retrieval.summarize_human_qrel_agreement`. It writes `HUMAN_QREL_AGREEMENT.json`, `HUMAN_QREL_AGREEMENT.md`, and `HUMAN_QREL_ADJUDICATION_QUEUE.csv`. Cohen's kappa is calculated only for rows marked `reviewed` by both distinct reviewers; answerability uses nominal kappa and evidence grades use quadratic-weighted kappa. Pending rows are not treated as disagreements.
+6. Discuss every queue row with a third reviewer or agreed adjudicator. Record the resolved judgment and rationale in a separate adjudication log. Do not edit the original blinded reviewer worksheets to force agreement.
+7. After all rows are resolved, run:
 
    ```bash
    .venv/bin/python -m experiments.retrieval.validate_human_qrels --require-complete
