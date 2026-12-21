@@ -11,6 +11,11 @@ from backend.conversations.sqlite_store import (
     ConversationConflictError,
     ConversationLimitError,
     ConversationNotFoundError,
+    IdempotencyConflictError,
+    IdempotencyInProgressError,
+    IdempotencyReservationLostError,
+    IdempotentConversationTurn,
+    IdempotentTurnReservation,
     SQLiteConversationStore,
 )
 
@@ -22,6 +27,11 @@ __all__ = [
     "ConversationNotFoundError",
     "ConversationRole",
     "ConversationSummary",
+    "IdempotencyConflictError",
+    "IdempotencyInProgressError",
+    "IdempotencyReservationLostError",
+    "IdempotentConversationTurn",
+    "IdempotentTurnReservation",
     "SQLiteConversationStore",
     "build_conversation_retrieval_query",
 ]

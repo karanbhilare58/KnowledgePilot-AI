@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
+from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend.api.scope import (
     AuthorizationError,
@@ -27,6 +29,10 @@ from backend.conversations import (
     ConversationMessage,
     ConversationNotFoundError,
     ConversationSummary,
+    IdempotencyConflictError,
+    IdempotencyInProgressError,
+    IdempotencyReservationLostError,
+    IdempotentConversationTurn,
     build_conversation_retrieval_query,
 )
 from backend.conversations.sqlite_store import ConversationStore
@@ -35,6 +41,8 @@ from backend.generation.schema import GeneratedAnswer
 from backend.generation.service import AnswerGenerationResponse
 from backend.retrieval.evidence_gate import EvidenceGateDecision
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+
+logger = logging.getLogger(__name__)
 
 
 class TokenVerifier(Protocol):
@@ -150,6 +158,7 @@ class ConversationTurnResponse(BaseModel):
     history_truncated: bool
     provider: str | None = None
     model: str | None = None
+    idempotency_replayed: bool = False
 
 
 def _sse_event(event: str, payload: dict[str, object]) -> str:
@@ -157,6 +166,76 @@ def _sse_event(event: str, payload: dict[str, object]) -> str:
 
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return f"event: {event}\ndata: {data}\n\n"
+
+
+def _validated_idempotency_key(value: str | None) -> str | None:
+    # Direct endpoint invocation is used by the generator-disconnect tests;
+    # FastAPI's Header sentinel must behave like its documented None default.
+    if value is None or not isinstance(value, str):
+        return None
+    if (
+        not value
+        or len(value) > 128
+        or any(ord(character) < 33 or ord(character) > 126 for character in value)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Idempotency-Key must contain 1..128 visible ASCII characters",
+        )
+    return value
+
+
+def _conversation_turn_request_hash(body: ConversationTurnRequest) -> str:
+    normalized = json.dumps(
+        {
+            "question": body.question,
+            "top_k": body.top_k,
+            "file_types": sorted(body.file_types) if body.file_types else None,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _turn_response_metadata(
+    generation: AnswerGenerationResponse,
+    answer_markdown: str,
+    history_truncated: bool,
+) -> dict[str, object]:
+    return {
+        "answer": generation.answer.model_dump(mode="json"),
+        "answer_markdown": answer_markdown,
+        "evidence_decision": generation.evidence_decision.model_dump(mode="json"),
+        "history_truncated": history_truncated,
+        "provider": generation.provider,
+        "model": generation.model,
+    }
+
+
+def _response_from_idempotent_turn(
+    conversation_id: str,
+    record: IdempotentConversationTurn,
+) -> ConversationTurnResponse:
+    metadata = record.response_metadata
+    try:
+        return ConversationTurnResponse(
+            conversation_id=conversation_id,
+            user_message=record.user_message,
+            assistant_message=record.assistant_message,
+            answer=GeneratedAnswer.model_validate(metadata["answer"], strict=True),
+            answer_markdown=metadata["answer_markdown"],
+            evidence_decision=EvidenceGateDecision.model_validate(
+                metadata["evidence_decision"], strict=True
+            ),
+            history_truncated=metadata["history_truncated"],
+            provider=metadata.get("provider"),
+            model=metadata.get("model"),
+            idempotency_replayed=record.replayed,
+        )
+    except (KeyError, TypeError, ValidationError) as exc:
+        raise RuntimeError("Stored idempotent response could not be reconstructed") from exc
 
 
 def create_app(
@@ -250,6 +329,9 @@ def create_app(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Answer generation is not configured",
             )
+        return app.state.answer_service
+
+    def get_optional_answer_service() -> AnswerService | None:
         return app.state.answer_service
 
     @app.post(
@@ -376,9 +458,11 @@ def create_app(
     def create_conversation_turn(
         conversation_id: UUID,
         body: ConversationTurnRequest,
+        response: Response,
         principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
         store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
-        answerer: AnswerService = Depends(get_answer_service),  # noqa: B008
+        answerer: AnswerService | None = Depends(get_optional_answer_service),  # noqa: B008
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> ConversationTurnResponse:
         required_scopes = {"conversations:read", "conversations:write"}
         if not required_scopes.issubset(principal.scopes):
@@ -395,6 +479,29 @@ def create_app(
             ) from exc
 
         conversation_id_value = str(conversation_id)
+        idempotency_key = _validated_idempotency_key(idempotency_key)
+        request_hash = _conversation_turn_request_hash(body)
+        if idempotency_key is not None:
+            try:
+                cached_turn = store.get_idempotent_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                )
+            except IdempotencyConflictError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            if cached_turn is not None:
+                response.status_code = status.HTTP_200_OK
+                response.headers["Idempotency-Replayed"] = "true"
+                return _response_from_idempotent_turn(
+                    conversation_id_value, cached_turn
+                )
+
         try:
             detail = store.get_conversation(
                 tenant_id=principal.tenant_id,
@@ -413,6 +520,12 @@ def create_app(
                 detail="Conversation has an unfinished user message",
             )
 
+        if answerer is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Answer generation is not configured",
+            )
+
         retrieval_query = build_conversation_retrieval_query(
             body.question,
             detail.messages,
@@ -425,6 +538,50 @@ def create_app(
             owner_id=document_scope.owner_id,
             document_ids=document_scope.document_ids,
         )
+
+        claim_token: str | None = None
+        if idempotency_key is not None:
+            try:
+                reservation = store.reserve_idempotent_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                )
+            except IdempotencyConflictError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            except IdempotencyInProgressError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            if reservation.cached_turn is not None:
+                response.status_code = status.HTTP_200_OK
+                response.headers["Idempotency-Replayed"] = "true"
+                return _response_from_idempotent_turn(
+                    conversation_id_value, reservation.cached_turn
+                )
+            claim_token = reservation.claim_token
+
+        def release_turn_claim() -> None:
+            if claim_token is not None and idempotency_key is not None:
+                try:
+                    store.release_idempotent_turn(
+                        tenant_id=principal.tenant_id,
+                        owner_id=principal.subject,
+                        conversation_id=conversation_id_value,
+                        idempotency_key=idempotency_key,
+                        claim_token=claim_token,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Unable to release an idempotency reservation; "
+                        "its lease will expire"
+                    )
 
         try:
             generation = answerer.answer(
@@ -449,12 +606,35 @@ def create_app(
         except Exception as exc:
             # No messages have been written yet. Provider/verifier failures are
             # retryable without leaving an incomplete user turn in memory.
+            release_turn_claim()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Answer generation failed; this turn was not saved",
             ) from exc
 
         try:
+            if idempotency_key is not None:
+                persisted_turn = store.append_idempotent_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    user_content=body.question,
+                    assistant_content=answer_markdown,
+                    expected_message_count=detail.conversation.message_count,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                    response_metadata=_turn_response_metadata(
+                        generation, answer_markdown, detail.history_truncated
+                    ),
+                    claim_token=claim_token,
+                )
+                if persisted_turn.replayed:
+                    response.status_code = status.HTTP_200_OK
+                    response.headers["Idempotency-Replayed"] = "true"
+                return _response_from_idempotent_turn(
+                    conversation_id_value, persisted_turn
+                )
+
             user_message, assistant_message = store.append_turn(
                 tenant_id=principal.tenant_id,
                 owner_id=principal.subject,
@@ -464,25 +644,44 @@ def create_app(
                 expected_message_count=detail.conversation.message_count,
             )
         except ConversationNotFoundError as exc:
+            release_turn_claim()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Conversation not found",
             ) from exc
         except ConversationConflictError as exc:
+            release_turn_claim()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Conversation changed during generation; retry this turn",
             ) from exc
         except ConversationLimitError as exc:
+            release_turn_claim()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except IdempotencyConflictError as exc:
+            release_turn_claim()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        except IdempotencyReservationLostError as exc:
+            release_turn_claim()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
             ) from exc
         except ValueError as exc:
+            release_turn_claim()
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=str(exc),
             ) from exc
+        except Exception:
+            release_turn_claim()
+            raise
 
         return ConversationTurnResponse(
             conversation_id=conversation_id_value,
@@ -507,7 +706,8 @@ def create_app(
         body: ConversationTurnRequest,
         principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
         store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
-        answerer: AnswerService = Depends(get_answer_service),  # noqa: B008
+        answerer: AnswerService | None = Depends(get_optional_answer_service),  # noqa: B008
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> StreamingResponse:
         """Stream progress but withhold answer content until all checks pass."""
 
@@ -526,6 +726,44 @@ def create_app(
             ) from exc
 
         conversation_id_value = str(conversation_id)
+        idempotency_key = _validated_idempotency_key(idempotency_key)
+        request_hash = _conversation_turn_request_hash(body)
+        if idempotency_key is not None:
+            try:
+                cached_turn = store.get_idempotent_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                )
+            except IdempotencyConflictError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            if cached_turn is not None:
+                completed = _response_from_idempotent_turn(
+                    conversation_id_value, cached_turn
+                )
+
+                def replay_stream():
+                    yield _sse_event(
+                        "turn.started", {"conversation_id": conversation_id_value}
+                    )
+                    yield _sse_event("turn.replayed", {"status": completed.answer.status})
+                    yield _sse_event("turn.completed", completed.model_dump(mode="json"))
+
+                return StreamingResponse(
+                    replay_stream(),
+                    media_type="text/event-stream",
+                    headers={
+                        "Cache-Control": "no-cache",
+                        "X-Accel-Buffering": "no",
+                        "Idempotency-Replayed": "true",
+                    },
+                )
+
         try:
             detail = store.get_conversation(
                 tenant_id=principal.tenant_id,
@@ -544,6 +782,12 @@ def create_app(
                 detail="Conversation has an unfinished user message",
             )
 
+        if answerer is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Answer generation is not configured",
+            )
+
         retrieval_query = build_conversation_retrieval_query(
             body.question,
             detail.messages,
@@ -556,6 +800,49 @@ def create_app(
             owner_id=document_scope.owner_id,
             document_ids=document_scope.document_ids,
         )
+
+        claim_token: str | None = None
+        if idempotency_key is not None:
+            try:
+                reservation = store.reserve_idempotent_turn(
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    conversation_id=conversation_id_value,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                )
+            except IdempotencyConflictError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            except IdempotencyInProgressError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=str(exc),
+                ) from exc
+            if reservation.cached_turn is not None:
+                completed = _response_from_idempotent_turn(
+                    conversation_id_value, reservation.cached_turn
+                )
+
+                def replay_stream():
+                    yield _sse_event(
+                        "turn.started", {"conversation_id": conversation_id_value}
+                    )
+                    yield _sse_event("turn.replayed", {"status": completed.answer.status})
+                    yield _sse_event("turn.completed", completed.model_dump(mode="json"))
+
+                return StreamingResponse(
+                    replay_stream(),
+                    media_type="text/event-stream",
+                    headers={
+                        "Cache-Control": "no-cache",
+                        "X-Accel-Buffering": "no",
+                        "Idempotency-Replayed": "true",
+                    },
+                )
+            claim_token = reservation.claim_token
 
         def event_stream():
             generation: AnswerGenerationResponse | None = None
@@ -625,14 +912,48 @@ def create_app(
                     close_events()
 
             try:
-                user_message, assistant_message = store.append_turn(
-                    tenant_id=principal.tenant_id,
-                    owner_id=principal.subject,
-                    conversation_id=conversation_id_value,
-                    user_content=body.question,
-                    assistant_content=answer_markdown,
-                    expected_message_count=detail.conversation.message_count,
-                )
+                if idempotency_key is not None:
+                    persisted_turn = store.append_idempotent_turn(
+                        tenant_id=principal.tenant_id,
+                        owner_id=principal.subject,
+                        conversation_id=conversation_id_value,
+                        user_content=body.question,
+                        assistant_content=answer_markdown,
+                        expected_message_count=detail.conversation.message_count,
+                        idempotency_key=idempotency_key,
+                        request_hash=request_hash,
+                        response_metadata=_turn_response_metadata(
+                            generation, answer_markdown, detail.history_truncated
+                        ),
+                        claim_token=claim_token,
+                    )
+                    completed = _response_from_idempotent_turn(
+                        conversation_id_value, persisted_turn
+                    )
+                    if persisted_turn.replayed:
+                        yield _sse_event(
+                            "turn.replayed", {"status": completed.answer.status}
+                        )
+                else:
+                    user_message, assistant_message = store.append_turn(
+                        tenant_id=principal.tenant_id,
+                        owner_id=principal.subject,
+                        conversation_id=conversation_id_value,
+                        user_content=body.question,
+                        assistant_content=answer_markdown,
+                        expected_message_count=detail.conversation.message_count,
+                    )
+                    completed = ConversationTurnResponse(
+                        conversation_id=conversation_id_value,
+                        user_message=user_message,
+                        assistant_message=assistant_message,
+                        answer=generation.answer,
+                        answer_markdown=answer_markdown,
+                        evidence_decision=generation.evidence_decision,
+                        history_truncated=detail.history_truncated,
+                        provider=generation.provider,
+                        model=generation.model,
+                    )
             except ConversationNotFoundError:
                 yield _sse_event(
                     "turn.error", {"code": "conversation_not_found"}
@@ -650,25 +971,42 @@ def create_app(
             except ConversationLimitError:
                 yield _sse_event("turn.error", {"code": "conversation_limit"})
                 return
+            except IdempotencyConflictError:
+                yield _sse_event(
+                    "turn.error", {"code": "idempotency_conflict"}
+                )
+                return
+            except IdempotencyReservationLostError:
+                yield _sse_event(
+                    "turn.error", {"code": "idempotency_reservation_lost"}
+                )
+                return
             except ValueError:
                 yield _sse_event("turn.error", {"code": "invalid_turn"})
                 return
-
-            completed = ConversationTurnResponse(
-                conversation_id=conversation_id_value,
-                user_message=user_message,
-                assistant_message=assistant_message,
-                answer=generation.answer,
-                answer_markdown=answer_markdown,
-                evidence_decision=generation.evidence_decision,
-                history_truncated=detail.history_truncated,
-                provider=generation.provider,
-                model=generation.model,
-            )
             yield _sse_event("turn.completed", completed.model_dump(mode="json"))
 
+        def guarded_event_stream():
+            try:
+                yield from event_stream()
+            finally:
+                if claim_token is not None and idempotency_key is not None:
+                    try:
+                        store.release_idempotent_turn(
+                            tenant_id=principal.tenant_id,
+                            owner_id=principal.subject,
+                            conversation_id=conversation_id_value,
+                            idempotency_key=idempotency_key,
+                            claim_token=claim_token,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Unable to release an idempotency reservation; "
+                            "its lease will expire"
+                        )
+
         return StreamingResponse(
-            event_stream(),
+            guarded_event_stream(),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

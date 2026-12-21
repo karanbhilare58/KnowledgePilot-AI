@@ -12,6 +12,7 @@ from backend.api import (
     apply_principal_scope,
     create_app,
 )
+from backend.api.app import _conversation_turn_request_hash
 from backend.conversations import SQLiteConversationStore
 from backend.generation.schema import (
     AnswerClaim,
@@ -360,6 +361,40 @@ def conversation_api(tmp_path):
     store.close()
 
 
+def test_chat_turn_returns_conflict_while_matching_request_is_in_flight(
+    conversation_api,
+):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    body = ConversationTurnRequest(question="What is Redis eviction?")
+    key = "turn-request-in-flight"
+    request_hash = _conversation_turn_request_hash(body)
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        conversation_id,
+        key,
+        request_hash,
+    )
+
+    response = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": body.question},
+        headers={**auth(), "Idempotency-Key": key},
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+    store.release_idempotent_turn(
+        "tenant-a", "owner-1", conversation_id, key, reservation.claim_token
+    )
+
+    assert response.status_code == 409
+    assert "already in progress" in response.json()["detail"]
+    assert answerer.calls == []
+    assert detail.messages == []
+    store.close()
+
+
 def auth(token="owner-token"):
     return {"Authorization": f"Bearer {token}"}
 
@@ -554,6 +589,132 @@ def test_chat_turn_persists_user_and_verified_assistant_response(conversation_ap
     assert len(answerer.calls) == 1
 
 
+def test_chat_turn_idempotency_replays_cached_response_without_regeneration(
+    conversation_api,
+):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    headers = {**auth(), "Idempotency-Key": "turn-request-001"}
+    body = {"question": "What is Redis eviction?", "top_k": 5}
+
+    first = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json=body,
+        headers=headers,
+    )
+    replay = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json=body,
+        headers=headers,
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert first.status_code == 201
+    assert replay.status_code == 200
+    assert replay.headers["idempotency-replayed"] == "true"
+    assert first.json()["idempotency_replayed"] is False
+    assert replay.json()["idempotency_replayed"] is True
+    assert first.json()["user_message"] == replay.json()["user_message"]
+    assert first.json()["assistant_message"] == replay.json()["assistant_message"]
+    assert first.json()["answer"] == replay.json()["answer"]
+    assert len(answerer.calls) == 1
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    store.close()
+
+
+def test_streamed_chat_turn_rejects_matching_request_while_in_flight(
+    conversation_api,
+):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    body = ConversationTurnRequest(question="What is Redis eviction?")
+    key = "stream-request-in-flight"
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        conversation_id,
+        key,
+        _conversation_turn_request_hash(body),
+    )
+
+    response = client.post(
+        f"/v1/conversations/{conversation_id}/turns/stream",
+        json={"question": body.question},
+        headers={**auth(), "Idempotency-Key": key},
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+    store.release_idempotent_turn(
+        "tenant-a", "owner-1", conversation_id, key, reservation.claim_token
+    )
+
+    assert response.status_code == 409
+    assert "already in progress" in response.json()["detail"]
+    assert answerer.calls == []
+    assert detail.messages == []
+    store.close()
+
+
+def test_chat_turn_idempotency_key_rejects_changed_request_body(conversation_api):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    headers = {**auth(), "Idempotency-Key": "turn-request-002"}
+
+    first = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "What is Redis eviction?"},
+        headers=headers,
+    )
+    conflict = client.post(
+        f"/v1/conversations/{conversation_id}/turns",
+        json={"question": "What is Redis persistence?"},
+        headers=headers,
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert first.status_code == 201
+    assert conflict.status_code == 409
+    assert "different request" in conflict.json()["detail"]
+    assert len(answerer.calls) == 1
+    assert len(detail.messages) == 2
+    store.close()
+
+
+def test_chat_turn_replay_works_when_answer_service_is_unconfigured(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "idempotent-without-answerer.sqlite3")
+    answerer = RecordingAnswerService()
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        store,
+        answerer,
+    )
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        headers = {**auth(), "Idempotency-Key": "turn-request-003"}
+        first = client.post(
+            f"/v1/conversations/{conversation_id}/turns",
+            json={"question": "What is Redis eviction?"},
+            headers=headers,
+        )
+        app.state.answer_service = None
+        replay = client.post(
+            f"/v1/conversations/{conversation_id}/turns",
+            json={"question": "What is Redis eviction?"},
+            headers=headers,
+        )
+
+    assert first.status_code == 201
+    assert replay.status_code == 200
+    assert replay.json()["idempotency_replayed"] is True
+    assert len(answerer.calls) == 1
+    store.close()
+
+
 def test_streamed_chat_turn_relays_progress_and_persists_only_verified_result(
     tmp_path,
 ):
@@ -652,6 +813,35 @@ def test_streamed_chat_turn_failure_emits_error_and_saves_no_partial_messages(
     store.close()
 
 
+def test_streamed_chat_turn_replays_idempotent_result_without_regeneration(
+    conversation_api,
+):
+    client, store, answerer = conversation_api
+    created = client.post("/v1/conversations", json={}, headers=auth()).json()
+    conversation_id = created["conversation_id"]
+    headers = {**auth(), "Idempotency-Key": "stream-request-001"}
+    body = {"question": "What is Redis eviction?"}
+
+    first = client.post(
+        f"/v1/conversations/{conversation_id}/turns/stream",
+        json=body,
+        headers=headers,
+    )
+    replay = client.post(
+        f"/v1/conversations/{conversation_id}/turns/stream",
+        json=body,
+        headers=headers,
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+
+    assert first.status_code == replay.status_code == 200
+    assert "event: turn.replayed" in replay.text
+    assert '"idempotency_replayed":true' in replay.text
+    assert len(answerer.calls) == 1
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    store.close()
+
+
 def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_path):
     class DisconnectableAnswerService(RecordingAnswerService):
         def __init__(self):
@@ -705,6 +895,7 @@ def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_p
         principal=StaticTokenVerifier().verify("owner-token"),
         store=store,
         answerer=answerer,
+        idempotency_key="disconnect-retry-001",
     )
 
     async def disconnect_after_progress():
@@ -716,9 +907,30 @@ def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_p
 
     asyncio.run(disconnect_after_progress())
     detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
+    reservations_after_disconnect = store._connection.execute(
+        "SELECT COUNT(*) FROM conversation_turn_reservations"
+    ).fetchone()[0]
+
+    retry_response = stream_route.endpoint(
+        conversation_id=UUID(conversation_id),
+        body=ConversationTurnRequest(question="What is Redis eviction?"),
+        principal=StaticTokenVerifier().verify("owner-token"),
+        store=store,
+        answerer=answerer,
+        idempotency_key="disconnect-retry-001",
+    )
+
+    async def consume_retry():
+        return "".join([event async for event in retry_response.body_iterator])
+
+    retry_body = asyncio.run(consume_retry())
+    final_detail = store.get_conversation("tenant-a", "owner-1", conversation_id)
 
     assert answerer.stream_closed is True
     assert detail.messages == []
+    assert reservations_after_disconnect == 0
+    assert "event: turn.completed" in retry_body
+    assert [message.role for message in final_detail.messages] == ["user", "assistant"]
     store.close()
 
 

@@ -206,8 +206,8 @@ The tests cover prompt policy and evidence serialization, valid/invalid model ou
 Full checks:
 
 ```bash
-.venv/bin/pytest -q
-.venv/bin/ruff check backend tests experiments
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check .
 .venv/bin/python -m compileall -q backend tests experiments
 .venv/bin/python -m pip check
 git diff --check
@@ -512,7 +512,7 @@ The `/turns` route requires `conversations:read` and `conversations:write`, then
 
 `build_generation_messages` serializes prior turns as JSON in one user payload rather than replaying them as privileged provider roles. The system policy treats all stored history as untrusted context, allows it only to resolve references, and prohibits using old assistant claims as factual evidence. Answer claims still require current retrieved evidence, citation validation, and semantic verification.
 
-A turn is committed with `SQLiteConversationStore.append_turn` only after the answer service returns. The user and assistant messages are inserted in one SQLite transaction. Factual answers must pass citation validation and semantic verification; an explicit evidence-gate abstention can also be persisted as an abstention. A provider/verifier failure writes neither message. The store checks `expected_message_count` under an immediate write transaction, so if another request changes the conversation during generation the stale request receives a conflict instead of interleaving messages. An abstention is a valid assistant turn and is stored with its explanation; unverified factual claims are never persisted.
+A turn is committed only after the answer service returns. Requests without an idempotency key use `SQLiteConversationStore.append_turn`; requests with a key use `append_idempotent_turn`. In both cases the user and assistant messages are inserted in one SQLite transaction. Factual answers must pass citation validation and semantic verification; an explicit evidence-gate abstention can also be persisted as an abstention. A provider/verifier failure writes neither message. The store checks `expected_message_count` under an immediate write transaction, so if another request changes the conversation during generation the stale request receives a conflict instead of interleaving messages. An abstention is a valid assistant turn and is stored with its explanation; unverified factual claims are never persisted.
 
 Default limits: 90 days since the most recently appended message, 100 active conversations per owner, 200 messages per conversation, 8,000 characters per message, and a read-history window of at most 20 messages and 16,000 characters. The expiry is sliding and is extended on each append; merely listing or reading a conversation does not extend it. Expired conversations are purged at application startup and on store operations; the deletion cascades to messages. History reads select the newest complete messages in chronological display order, without truncating message content. `history_truncated` reports that older messages were omitted. Limits are configurable through `CONVERSATION_*` environment variables; the history character budget must fit at least one maximum-sized message.
 
@@ -529,6 +529,18 @@ The API keeps tenant/owner derivation, conversation and document scopes, bounded
 The evidence gate remains uncalibrated and fail-closed. With the current runtime default, the stream emits an explicit abstention without calling the answer or verifier providers. Streaming is therefore implemented and offline-tested, but a live factual-answer stream requires a separately calibrated gate and live provider configuration; neither is supplied by this change.
 
 **Boundary:** persistent conversation storage, scoped CRUD, bounded history, non-streaming turns, and SSE streaming turns are implemented. The existing `/v1/search` route remains retrieval-only. Provider-side tool execution remains optional and is not implemented because no measured use case currently requires it.
+
+## Follow-up — idempotent conversation turns
+
+Both `POST /v1/conversations/{id}/turns` and `POST /v1/conversations/{id}/turns/stream` accept an optional `Idempotency-Key` header (1–128 visible ASCII characters). The request fingerprint is calculated from the normalized question, `top_k`, and file-type filters. The key is scoped to the authenticated tenant, owner, and conversation; the client cannot provide or override any identity field.
+
+For a completed request, the store keeps the original user/assistant message IDs and the response metadata in the same transaction as the message append. A retry using the same key and same request returns the stored result without another model call. The non-streaming endpoint returns `200` and `Idempotency-Replayed: true` for a replay (the first completed request remains `201`). The streaming endpoint emits `turn.replayed` followed by the original `turn.completed` payload, and also sets `Idempotency-Replayed: true`.
+
+Before generation, a request with a key reserves the turn using a 15-minute lease and a unique fencing token. A concurrent matching request receives `409` rather than invoking the model a second time. Reusing the key with a different normalized request also receives `409`. If a worker outlives its lease and another retry takes ownership, the old fencing token cannot commit. Normal generation/commit failures and SSE disconnects release the reservation where possible; if a process terminates before cleanup, the lease can be reclaimed after expiry. The completed message pair and replay metadata remain atomic, and the existing tenant/owner checks and optimistic message-count check still apply.
+
+Regression coverage includes completed replay after restart, response and message identity preservation, key/body mismatch, same-key in-flight conflicts for both endpoints, expired-lease reclamation, stale-worker fencing, and SSE replay/disconnect behavior. Idempotency is opt-in for clients: requests without the header retain their existing behavior.
+
+The full repository validation after this change passed: 360 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
 
 ## Not implemented yet
 - No provider-side tool execution; optional until a concrete use case requires it.

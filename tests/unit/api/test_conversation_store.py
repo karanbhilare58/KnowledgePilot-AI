@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -6,6 +7,9 @@ from backend.conversations import (
     ConversationConflictError,
     ConversationLimitError,
     ConversationNotFoundError,
+    IdempotencyConflictError,
+    IdempotencyInProgressError,
+    IdempotencyReservationLostError,
     SQLiteConversationStore,
 )
 
@@ -60,6 +64,114 @@ def test_cross_tenant_and_cross_owner_reads_and_appends_are_indistinguishable(
     assert store.get_conversation(
         "tenant-a", "owner-1", created.conversation_id
     ).conversation.message_count == 0
+    store.close()
+
+
+def test_idempotent_turn_reservation_prevents_duplicate_work_and_commits_atomically(
+    tmp_path,
+):
+    store = SQLiteConversationStore(tmp_path / "idempotency-reservation.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    request_hash = "e" * 64
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-reserved-001",
+        request_hash,
+    )
+
+    assert reservation.claim_token
+    assert reservation.cached_turn is None
+    with pytest.raises(IdempotencyInProgressError, match="already in progress"):
+        store.reserve_idempotent_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "request-reserved-001",
+            request_hash,
+        )
+
+    completed = store.append_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "question",
+        "verified answer",
+        expected_message_count=0,
+        idempotency_key="request-reserved-001",
+        request_hash=request_hash,
+        response_metadata={"result": "verified"},
+        claim_token=reservation.claim_token,
+    )
+    replay_reservation = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-reserved-001",
+        request_hash,
+    )
+    detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
+
+    assert completed.replayed is False
+    assert replay_reservation.claim_token is None
+    assert replay_reservation.cached_turn is not None
+    assert replay_reservation.cached_turn.replayed is True
+    assert len(detail.messages) == 2
+    assert (
+        store._connection.execute(
+            "SELECT COUNT(*) FROM conversation_turn_reservations"
+        ).fetchone()[0]
+        == 0
+    )
+    store.close()
+
+
+def test_expired_idempotency_reservation_is_fenced_from_late_commit(
+    tmp_path, monkeypatch
+):
+    store = SQLiteConversationStore(tmp_path / "idempotency-reservation-expiry.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    original_now = datetime.now(UTC)
+    monkeypatch.setattr(store, "_now", lambda: original_now)
+    original = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-reserved-002",
+        "f" * 64,
+        lease_seconds=30,
+    )
+
+    monkeypatch.setattr(
+        store, "_now", lambda: original_now + timedelta(seconds=31)
+    )
+    reclaimed = store.reserve_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-reserved-002",
+        "f" * 64,
+        lease_seconds=30,
+    )
+
+    assert original.claim_token != reclaimed.claim_token
+    with pytest.raises(IdempotencyReservationLostError, match="no longer owns"):
+        store.append_idempotent_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "stale question",
+            "stale answer",
+            expected_message_count=0,
+            idempotency_key="request-reserved-002",
+            request_hash="f" * 64,
+            response_metadata={"result": "stale"},
+            claim_token=original.claim_token,
+        )
+
+    detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
+    assert detail.messages == []
     store.close()
 
 
@@ -275,6 +387,140 @@ def test_append_turn_message_quota_failure_writes_neither_message(tmp_path):
     assert store.get_conversation(
         "tenant-a", "owner-1", created.conversation_id
     ).messages == []
+    store.close()
+
+
+def test_idempotent_turn_replays_original_messages_and_response_after_restart(tmp_path):
+    database = tmp_path / "idempotent-turn.sqlite3"
+    store = SQLiteConversationStore(database)
+    created = store.create_conversation("tenant-a", "owner-1")
+    metadata = {
+        "answer": {"status": "abstained", "claims": [], "abstention_reason": "No evidence."},
+        "answer_markdown": "No evidence.",
+        "history_truncated": False,
+    }
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a", "owner-1", created.conversation_id, "request-001", "a" * 64
+    )
+
+    first = store.append_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "What is RRF?",
+        "No evidence.",
+        expected_message_count=0,
+        idempotency_key="request-001",
+        request_hash="a" * 64,
+        response_metadata=metadata,
+        claim_token=reservation.claim_token,
+    )
+    replay = store.get_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-001",
+        "a" * 64,
+    )
+    store.close()
+
+    restarted = SQLiteConversationStore(database)
+    replay_after_restart = restarted.get_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "request-001",
+        "a" * 64,
+    )
+    detail = restarted.get_conversation(
+        "tenant-a", "owner-1", created.conversation_id
+    )
+
+    assert first.replayed is False
+    assert replay is not None and replay.replayed is True
+    assert replay_after_restart is not None and replay_after_restart.replayed is True
+    assert replay_after_restart.user_message == first.user_message
+    assert replay_after_restart.assistant_message == first.assistant_message
+    assert replay_after_restart.response_metadata == metadata
+    assert len(detail.messages) == 2
+    restarted.close()
+
+
+def test_idempotent_turn_key_cannot_be_reused_for_a_different_request(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "idempotency-conflict.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a", "owner-1", created.conversation_id, "request-002", "b" * 64
+    )
+    store.append_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "first question",
+        "first answer",
+        expected_message_count=0,
+        idempotency_key="request-002",
+        request_hash="b" * 64,
+        response_metadata={"result": "first"},
+        claim_token=reservation.claim_token,
+    )
+
+    with pytest.raises(IdempotencyConflictError, match="different request"):
+        store.get_idempotent_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "request-002",
+            "c" * 64,
+        )
+
+    detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
+    assert [message.content for message in detail.messages] == [
+        "first question",
+        "first answer",
+    ]
+    store.close()
+
+
+def test_idempotent_turn_replay_is_scoped_to_the_conversation_owner(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "idempotency-scope.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    reservation = store.reserve_idempotent_turn(
+        "tenant-a", "owner-1", created.conversation_id, "request-003", "d" * 64
+    )
+    store.append_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "private question",
+        "private answer",
+        expected_message_count=0,
+        idempotency_key="request-003",
+        request_hash="d" * 64,
+        response_metadata={"result": "private"},
+        claim_token=reservation.claim_token,
+    )
+
+    assert (
+        store.get_idempotent_turn(
+            "tenant-b",
+            "owner-1",
+            created.conversation_id,
+            "request-003",
+            "d" * 64,
+        )
+        is None
+    )
+    assert (
+        store.get_idempotent_turn(
+            "tenant-a",
+            "owner-2",
+            created.conversation_id,
+            "request-003",
+            "d" * 64,
+        )
+        is None
+    )
     store.close()
 
 
