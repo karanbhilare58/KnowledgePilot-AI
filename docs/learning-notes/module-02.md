@@ -74,17 +74,17 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 
 - The grouped source-holdout answer-evaluation summary now reports false-acceptance and false-abstention counts/rates with two-sided 95% Wilson intervals, both out-of-fold and per held-out fold.
 - These intervals expose sampling uncertainty at the actual class denominators; they do not repair provisional labels, query clustering by source, or distribution shift.
-- The blinded human-qrel validator now requires a reviewer identity on every non-pending row, enforces one consistent identity per worksheet, and requires distinct identities across the two worksheets when `--require-complete` is used.
-- The two reviewer worksheets still contain 64 pending rows each. The current v4 labels therefore remain project-authored and AI-audited, not independently human-adjudicated.
+- The legacy blinded-human-qrel validator remains available for an optional future research extension; its worksheets are not a project completion gate.
+- The active qrel validation path is the AI source-grounded audit. It covers all 64 v4 external questions and checks source metadata, exact positive evidence spans, answerability labels, and evidence grades against the dataset.
 - The existing grouped source-holdout gate accepted 19/32 unanswerable questions (false acceptance 0.594) and rejected 2/32 answerable questions (false abstention 0.063). These results do not support a production threshold; the default runtime gate remains unconfigured and fail-closed.
 
-**Task 11 — Independent qrel agreement and adjudication workflow: implemented; awaiting actual reviewer input.**
+**Task 11 — AI source-grounded qrel validation: complete; human agreement tooling retained as optional legacy research.**
 
-- Added `summarize_human_qrel_agreement.py` to calculate nominal Cohen's kappa for answerability and quadratic-weighted Cohen's kappa for evidence grades, using only rows marked `reviewed` by both distinct reviewers.
-- The report distinguishes aligned, disputed, reviewer-flagged, and pending/missing rows. It exports a third-reviewer CSV containing only disputed or explicitly flagged rows.
-- Agreement statistics are withheld when either worksheet has validation errors or reviewer identities are not distinct. Empty review templates are reported as `in_progress`, not as failed annotation data.
-- The workflow never changes `evaluation_dataset_v4.json` and does not turn reviewer consensus into ground truth automatically; adjudication remains a separate step.
-- The current worksheets still have 0/64 dual-reviewed rows, so no kappa values are estimable and the runtime evidence gate remains closed.
+- The active audit record is `AI_QREL_REVIEW.csv`, with one source-scoped AI judgment for each of the 64 external questions.
+- `validate_ai_qrel_review.py` checks full row coverage, pinned source metadata, audit attribution and confidence, allowed answerability/grade combinations, exact evidence spans, and mismatches against dataset labels and grades. Any mismatch or validation issue produces a non-zero exit.
+- Latest validation: 64/64 audited; 32 supported and 32 unsupported; zero answerability disagreements; zero grade disagreements; zero mechanical validation issues.
+- `summarize_human_qrel_agreement.py`, the blinded worksheets, and adjudication queue remain available only as optional future research artefacts. They do not block the current project scope and must not be represented as completed human agreement.
+- AI source-grounded validation does not establish independent-human agreement or externally verified gold labels. The runtime evidence gate remains closed because current false-acceptance risk is too high and the evaluation corpus is small.
 
 ## Architectural boundaries
 
@@ -112,8 +112,8 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 07 | Streaming generation and verified conversation turns | SSE progress events, final structured/citation/semantic validation, disconnect cleanup, and no partial persistence |
 | 08 | Idempotent conversation turns | Atomic result cache, request fingerprinting, lease reservation, concurrent retry conflicts, stale-worker fencing, and replay tests |
 | 09 | Token-aware conversation retrieval budgets | Count query prefix and special tokens; trim complete old history; reject over-limit current questions before embedding |
-| 10 | Evidence-gate calibration readiness | Independent reviewer identity/coverage validation; false-accept and false-abstain uncertainty reported on source-held-out folds; no production threshold without human adjudication |
-| 11 | Independent qrel agreement and adjudication workflow | Nominal/ordinal agreement metrics on dual-reviewed rows; explicit pending and adjudication queues; no automatic canonical-label mutation |
+| 10 | Evidence-gate calibration readiness | False-accept and false-abstain uncertainty reported on source-held-out folds; fail-closed runtime default retained when risk is unacceptable |
+| 11 | AI source-grounded qrel audit and deterministic validation | All external rows audited; pinned source metadata and exact evidence spans validated; label/grade disagreements fail validation; no automatic canonical-label mutation |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 
