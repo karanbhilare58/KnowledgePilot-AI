@@ -156,6 +156,12 @@ def test_expired_idempotency_reservation_is_fenced_from_late_commit(
     )
 
     assert original.claim_token != reclaimed.claim_token
+    assert (
+        store._connection.execute(
+            "SELECT COUNT(*) FROM conversation_turn_reservations"
+        ).fetchone()[0]
+        == 1
+    )
     with pytest.raises(IdempotencyReservationLostError, match="no longer owns"):
         store.append_idempotent_turn(
             "tenant-a",
@@ -172,6 +178,54 @@ def test_expired_idempotency_reservation_is_fenced_from_late_commit(
 
     detail = store.get_conversation("tenant-a", "owner-1", created.conversation_id)
     assert detail.messages == []
+    store.close()
+
+
+def test_releasing_failed_idempotent_turn_allows_safe_retry(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "idempotency-release.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+    first = store.reserve_idempotent_turn(
+        "tenant-a", "owner-1", created.conversation_id, "retry-key-001", "1" * 64
+    )
+
+    store.release_idempotent_turn(
+        "tenant-a",
+        "owner-1",
+        created.conversation_id,
+        "retry-key-001",
+        first.claim_token,
+    )
+    retry = store.reserve_idempotent_turn(
+        "tenant-a", "owner-1", created.conversation_id, "retry-key-001", "1" * 64
+    )
+
+    assert retry.claim_token
+    assert retry.claim_token != first.claim_token
+    assert retry.cached_turn is None
+    store.close()
+
+
+def test_idempotent_turn_completion_requires_an_owned_claim_token(tmp_path):
+    store = SQLiteConversationStore(tmp_path / "idempotency-token-required.sqlite3")
+    created = store.create_conversation("tenant-a", "owner-1")
+
+    with pytest.raises(ValueError, match="claim_token is required"):
+        store.append_idempotent_turn(
+            "tenant-a",
+            "owner-1",
+            created.conversation_id,
+            "question",
+            "answer",
+            expected_message_count=0,
+            idempotency_key="token-required-001",
+            request_hash="2" * 64,
+            response_metadata={"result": "answer"},
+            claim_token="",
+        )
+
+    assert store.get_conversation(
+        "tenant-a", "owner-1", created.conversation_id
+    ).messages == []
     store.close()
 
 

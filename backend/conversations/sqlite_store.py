@@ -145,7 +145,7 @@ class ConversationStore(Protocol):
         idempotency_key: str,
         request_hash: str,
         response_metadata: dict[str, object],
-        claim_token: str,
+        claim_token: str | None = None,
     ) -> IdempotentConversationTurn:
         """Atomically append and cache the verified response for later retries."""
 
@@ -591,7 +591,7 @@ class SQLiteConversationStore:
         idempotency_key: str,
         request_hash: str,
         response_metadata: dict[str, object],
-        claim_token: str,
+        claim_token: str | None = None,
     ) -> IdempotentConversationTurn:
         """Append a completed turn and its replay payload in one transaction.
 
@@ -601,6 +601,8 @@ class SQLiteConversationStore:
         """
 
         self._validate_idempotency_arguments(idempotency_key, request_hash)
+        if claim_token is not None and not claim_token:
+            raise ValueError("claim_token is required when supplied")
         if not isinstance(response_metadata, dict):
             raise TypeError("response_metadata must be an object")
         try:

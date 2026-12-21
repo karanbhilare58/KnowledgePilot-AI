@@ -46,7 +46,15 @@ This module is provider-neutral at the domain-contract boundary. LLM API clients
 
 The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL`. The v1 run scored 0.919 accuracy / 0.882 macro F1. The v2 run scored 0.973 accuracy / 0.957 macro F1 (36/37 correct); CV020 remains the only disagreement (expected `contradicted`, predicted `insufficient`). These are diagnostic results on project-authored provisional labels, not independent human validation or production reliability evidence. Reusing the same model for generation and verification can still produce correlated errors.
 
-**Task 07 — Streaming generation and verified conversation turns: complete (349 repository tests passing).**
+**Task 07 — Streaming generation and verified conversation turns: complete.**
+
+**Task 08 — Idempotent conversation turns: complete (362 repository tests passing).**
+
+- Both JSON and SSE turn endpoints accept an optional conversation-scoped `Idempotency-Key`.
+- Canonical request fingerprints bind the key to the normalized question, `top_k`, and file-type filters.
+- A 15-minute reservation lease and unique fencing token prevent duplicate concurrent generation for the same key; changed requests receive a conflict.
+- The verified message pair and replay metadata are committed atomically. Matching retries return the original response without another model call.
+- Failed generation and SSE disconnects release reservations; expired reservations are cleaned during store operations, and stale workers cannot commit after lease reclamation.
 
 - Added provider-neutral completion chunks and a Groq server-sent-event stream adapter.
 - Added `AnswerGenerationService.answer_stream`, sharing the same strict local parsing, citation-reference validation, and semantic-verification pipeline as non-streaming generation.
@@ -78,6 +86,7 @@ This is a scoped working sequence, not a claim that a fixed total task count has
 | 05 | Bounded agentic retrieval/refinement loop | Measured improvement over one-pass retrieval within explicit budgets |
 | 06 | End-to-end answer evaluation and operational benchmarks | Answer correctness, citation precision/recall, abstention, latency, and failure reports |
 | 07 | Streaming generation and verified conversation turns | SSE progress events, final structured/citation/semantic validation, disconnect cleanup, and no partial persistence |
+| 08 | Idempotent conversation turns | Atomic result cache, request fingerprinting, lease reservation, concurrent retry conflicts, stale-worker fencing, and replay tests |
 
 Task order can be revised when experiments show a dependency or a simpler design.
 
@@ -538,9 +547,9 @@ For a completed request, the store keeps the original user/assistant message IDs
 
 Before generation, a request with a key reserves the turn using a 15-minute lease and a unique fencing token. A concurrent matching request receives `409` rather than invoking the model a second time. Reusing the key with a different normalized request also receives `409`. If a worker outlives its lease and another retry takes ownership, the old fencing token cannot commit. Normal generation/commit failures and SSE disconnects release the reservation where possible; if a process terminates before cleanup, the lease can be reclaimed after expiry. The completed message pair and replay metadata remain atomic, and the existing tenant/owner checks and optimistic message-count check still apply.
 
-Regression coverage includes completed replay after restart, response and message identity preservation, key/body mismatch, same-key in-flight conflicts for both endpoints, expired-lease reclamation, stale-worker fencing, and SSE replay/disconnect behavior. Idempotency is opt-in for clients: requests without the header retain their existing behavior.
+Regression coverage includes completed replay after restart, response and message identity preservation, key/body mismatch, same-key in-flight conflicts for both endpoints, expired-lease reclamation and cleanup, stale-worker fencing, claim-token enforcement, safe retry after release, and SSE replay/disconnect cleanup. The 15-minute reservation is a bounded lease; if a worker exceeds it, another request may reclaim the key, but the old worker is fenced from commit. Idempotency is opt-in for clients: requests without the header retain their existing behavior.
 
-The full repository validation after this change passed: 360 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
+The full repository validation after this change passed: 362 tests, the complete Ruff check, compileall, pip check, and `git diff --check`.
 
 ## Not implemented yet
 - No provider-side tool execution; optional until a concrete use case requires it.
