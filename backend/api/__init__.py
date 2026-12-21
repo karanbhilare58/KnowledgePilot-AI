@@ -6,7 +6,11 @@ from backend.api.app import (
     SearchRequest,
     create_app,
 )
-from backend.api.ingestion import apply_principal_scope
+from backend.api.ingestion import (
+    DocumentIngestionResult,
+    DocumentIngestionService,
+    apply_principal_scope,
+)
 from backend.api.scope import (
     AuthorizationError,
     AuthorizedDocumentScope,
@@ -28,6 +32,8 @@ __all__ = [
     "AuthorizedDocumentScope",
     "ConversationCreateRequest",
     "ConversationTurnRequest",
+    "DocumentIngestionResult",
+    "DocumentIngestionService",
     "JWTAuthenticator",
     "JWTSettings",
     "SearchRequest",

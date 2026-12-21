@@ -86,6 +86,41 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 - `summarize_human_qrel_agreement.py`, the blinded worksheets, and adjudication queue remain available only as optional future research artefacts. They do not block the current project scope and must not be represented as completed human agreement.
 - AI source-grounded validation does not establish independent-human agreement or externally verified gold labels. The runtime evidence gate remains closed because current false-acceptance risk is too high and the evaluation corpus is small.
 
+## Post-plan API hardening and production exit gate
+
+The 11 planned implementation tasks are complete. Additional API hardening was added after the plan review:
+
+- `POST /v1/documents` accepts a bounded raw upload body and an `X-Filename` header. It requires the verified `documents:write` scope.
+- The ingestion service accepts PDF, DOCX, TXT, and HTML; checks PDF signatures, UTF-8 text, and DOCX ZIP structure; rejects path-like filenames; and enforces file-byte, PDF-page, and chunk-count limits.
+- It also caps extracted text before tokenization/embedding, so small but highly compressed documents cannot trigger unbounded embedding work after parsing.
+- The upload service parses in a private temporary directory, strips the temporary source path from chunk metadata, assigns one generated document ID across all PDF pages, and overwrites tenant/owner scope from the verified JWT before chunking and indexing.
+- Authenticated API requests have a per-principal sliding-window limit; document uploads have a separate stricter per-principal limit. Both are in-process and therefore are not shared between workers or replicas.
+- Upload rejection, failure, and success events are emitted to the application logger without recording document contents. A production deployment must route these events to a durable, access-controlled audit sink.
+- New tests cover authenticated write-scope enforcement, body-size and media-type rejection, per-principal rate limits, filename and signature rejection, malformed DOCX files, trusted ownership propagation, and successful indexing behavior.
+
+These changes close several code-level gaps, but they do **not** make the system production-ready. Keep the remaining exit gate explicit:
+
+| Area | Current evidence | Required before production sign-off |
+|---|---|---|
+| Evidence sufficiency | Hybrid source-held-out diagnostics falsely accepted 19/32 unanswerable prompts (59.4%). The runtime gate is unconfigured and fail-closed. | Obtain a larger independently reviewed document-level holdout; improve false acceptance without hiding false abstention; calibrate and validate thresholds on data not used for tuning. |
+| End-to-end answer quality | Previous two-fold Groq run had 25 quota failures and only 34/64 completed answer/abstention decisions. Dataset v4 has no canonical natural-language answer keys. | Complete an adequately provisioned, quota-clean full run and add answer correctness/completeness judgments with documented limitations. Report every failure and abstention. |
+| Evaluation independence | The 64-row qrel file is AI source-audited and mechanically checked, not independently verified gold truth. | Expand the source corpus and create an untouched document-level evaluation set. Obtain independent labels where feasible; do not describe the AI audit as human agreement. |
+| Identity and index | OIDC issuer/JWKS/audience in `.env.example` are placeholders. Existing chunks may lack trusted tenant/owner payloads. | Configure and test the actual identity provider, then re-ingest/re-index documents with verified tenant/owner metadata. |
+| Upload and API perimeter | App-level byte/page/chunk quotas and per-principal rate limits exist. Rate counters are process-local; parsers run in the API process. | Add gateway-level request/rate limits, malware scanning or isolated parser workers, TLS termination, and production-specific ACL review. |
+| Audit and storage | Upload events reach the application logger. Conversation content is stored in single-host SQLite without encryption at rest. | Configure durable, access-controlled audit retention; protect/encrypt database volumes and backups; move to shared transactional storage before multi-replica operation. |
+
+The API upload endpoint expects a raw body rather than multipart form data. Example:
+
+```bash
+curl --fail-with-body -X POST http://127.0.0.1:8000/v1/documents \\
+  -H "Authorization: Bearer $ACCESS_TOKEN" \\
+  -H "X-Filename: engineering-handbook.pdf" \\
+  -H "Content-Type: application/pdf" \\
+  --data-binary @engineering-handbook.pdf
+```
+
+Configure `DOCUMENT_MAX_UPLOAD_BYTES`, `DOCUMENT_MAX_PAGES`, `DOCUMENT_MAX_CHUNKS`, `DOCUMENT_MAX_EXTRACTED_CHARACTERS`, `DOCUMENT_UPLOADS_PER_HOUR`, and `API_REQUESTS_PER_MINUTE` in `.env`. The local rate limits are useful protection for a single-process instance, not distributed limits.
+
 ## Architectural boundaries
 
 1. **Retrieval remains separate from generation.** Dense, BM25, hybrid, and reranked retrievers return evidence records. The generation layer consumes those records and does not access Qdrant directly.

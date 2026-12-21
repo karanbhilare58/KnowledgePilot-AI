@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from qdrant_client import QdrantClient
 
 from backend.api.app import create_app
+from backend.api.ingestion import DocumentIngestionService
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
 from backend.conversations import SQLiteConversationStore
@@ -105,6 +106,16 @@ def create_app_from_environment() -> FastAPI:
         )
         vector_store.ensure_collection()
         retriever = DenseRetriever(encoder, vector_store)
+        document_ingestion_service = DocumentIngestionService(
+            encoder,
+            vector_store,
+            max_upload_bytes=int(os.getenv("DOCUMENT_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
+            max_document_pages=int(os.getenv("DOCUMENT_MAX_PAGES", "250")),
+            max_chunks=int(os.getenv("DOCUMENT_MAX_CHUNKS", "500")),
+            max_extracted_characters=int(
+                os.getenv("DOCUMENT_MAX_EXTRACTED_CHARACTERS", "2000000")
+            ),
+        )
         conversation_store = SQLiteConversationStore(
             os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3"),
             retention_days=int(os.getenv("CONVERSATION_RETENTION_DAYS", "90")),
@@ -143,6 +154,9 @@ def create_app_from_environment() -> FastAPI:
             TenantOwnerDocumentPolicy(),
             conversation_store,
             answer_service,
+            document_ingestion_service,
+            upload_rate_limit=int(os.getenv("DOCUMENT_UPLOADS_PER_HOUR", "10")),
+            api_rate_limit=int(os.getenv("API_REQUESTS_PER_MINUTE", "300")),
         )
         app.add_event_handler("shutdown", qdrant_client.close)
         app.add_event_handler("shutdown", conversation_store.close)

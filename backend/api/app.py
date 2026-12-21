@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from collections import deque
 from hashlib import sha256
+from threading import Lock
 from typing import Protocol
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from backend.api.ingestion import DocumentIngestionResult
 from backend.api.scope import (
     AuthorizationError,
     DocumentAuthorizationPolicy,
@@ -70,6 +74,49 @@ class AnswerService(Protocol):
         current_question: str,
     ) -> AnswerGenerationResponse:
         """Generate and verify an answer using evidence and untrusted history."""
+
+
+class DocumentIngestionService(Protocol):
+    """Authenticated upload and indexing boundary."""
+
+    max_upload_bytes: int
+
+    def ingest(
+        self, filename: str, content: bytes, principal: AuthenticatedPrincipal
+    ) -> DocumentIngestionResult:
+        """Validate and index one tenant-owned document."""
+
+
+class _SlidingWindowRateLimiter:
+    """Small process-local limiter for expensive authenticated upload work."""
+
+    def __init__(self, limit: int, window_seconds: int) -> None:
+        if limit <= 0 or window_seconds <= 0:
+            raise ValueError("Upload rate limit and window must be positive")
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self._events: dict[tuple[str, str], deque[float]] = {}
+        self._lock = Lock()
+
+    def check(self, key: tuple[str, str]) -> int | None:
+        now = time.monotonic()
+        with self._lock:
+            events = self._events.setdefault(key, deque())
+            cutoff = now - self.window_seconds
+            while events and events[0] <= cutoff:
+                events.popleft()
+            if len(events) >= self.limit:
+                return max(1, int(events[0] + self.window_seconds - now + 0.999))
+            events.append(now)
+            if len(self._events) > 10_000:
+                stale_keys = [
+                    event_key
+                    for event_key, timestamps in self._events.items()
+                    if not timestamps or timestamps[-1] <= cutoff
+                ]
+                for event_key in stale_keys:
+                    self._events.pop(event_key, None)
+            return None
 
 
 class SearchRequest(BaseModel):
@@ -273,6 +320,11 @@ def create_app(
     authorization_policy: DocumentAuthorizationPolicy,
     conversation_store: ConversationStore | None = None,
     answer_service: AnswerService | None = None,
+    document_ingestion_service: DocumentIngestionService | None = None,
+    upload_rate_limit: int = 10,
+    upload_rate_window_seconds: int = 3_600,
+    api_rate_limit: int = 300,
+    api_rate_window_seconds: int = 60,
 ) -> FastAPI:
     """Create a secured API; no default/anonymous authenticator is provided."""
 
@@ -286,6 +338,11 @@ def create_app(
     )
     app.state.conversation_store = conversation_store
     app.state.answer_service = answer_service
+    app.state.document_ingestion_service = document_ingestion_service
+    upload_limiter = _SlidingWindowRateLimiter(
+        upload_rate_limit, upload_rate_window_seconds
+    )
+    api_limiter = _SlidingWindowRateLimiter(api_rate_limit, api_rate_window_seconds)
     bearer_scheme = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
     def get_principal(
@@ -300,7 +357,15 @@ def create_app(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         try:
-            return token_verifier.verify(credentials.credentials)
+            principal = token_verifier.verify(credentials.credentials)
+            retry_after = api_limiter.check((principal.tenant_id, principal.subject))
+            if retry_after is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Authenticated API rate limit exceeded",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            return principal
         except AuthenticationError as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -351,6 +416,128 @@ def create_app(
             document_ids=scope.document_ids,
         )
         return retriever.retrieve(retrieval_request)
+
+    @app.post(
+        "/v1/documents",
+        response_model=DocumentIngestionResult,
+        status_code=status.HTTP_201_CREATED,
+        tags=["documents"],
+        summary="Upload and index one tenant-owned technical document",
+    )
+    async def upload_document(
+        request: Request,
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+        filename: str = Header(alias="X-Filename"),
+    ) -> DocumentIngestionResult:
+        """Accept a bounded raw file body; ownership is taken only from JWT claims."""
+
+        if "documents:write" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to upload documents",
+            )
+        ingestion_service = app.state.document_ingestion_service
+        if ingestion_service is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Document ingestion is not configured",
+            )
+
+        if (
+            not filename
+            or len(filename) > 255
+            or "/" in filename
+            or "\\" in filename
+            or any(ord(character) < 32 or ord(character) == 127 for character in filename)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="X-Filename must be a plain basename without control characters",
+            )
+
+        suffix = filename.rsplit(".", 1)[-1].casefold() if "." in filename else ""
+        allowed_types = {
+            "pdf": {"application/pdf", "application/octet-stream"},
+            "docx": {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/octet-stream",
+            },
+            "txt": {"text/plain", "application/octet-stream"},
+            "html": {"text/html", "application/xhtml+xml", "application/octet-stream"},
+            "htm": {"text/html", "application/xhtml+xml", "application/octet-stream"},
+        }
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type not in allowed_types.get(suffix, set()):
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Content-Type does not match a supported document format",
+            )
+
+        max_upload_bytes = ingestion_service.max_upload_bytes
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_length = int(content_length)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Content-Length must be a valid integer",
+                ) from exc
+            if declared_length < 0 or declared_length > max_upload_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Upload exceeds the {max_upload_bytes}-byte limit",
+                )
+
+        retry_after = upload_limiter.check((principal.tenant_id, principal.subject))
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Document upload rate limit exceeded",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        body = bytearray()
+        async for part in request.stream():
+            if len(body) + len(part) > max_upload_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Upload exceeds the {max_upload_bytes}-byte limit",
+                )
+            body.extend(part)
+
+        try:
+            result = ingestion_service.ingest(filename, bytes(body), principal)
+        except (ValueError, OSError) as exc:
+            logger.warning(
+                "document_upload_rejected",
+                extra={"tenant_id": principal.tenant_id, "owner_id": principal.subject},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            logger.exception(
+                "document_upload_failed",
+                extra={"tenant_id": principal.tenant_id, "owner_id": principal.subject},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Document ingestion failed; the document was not confirmed indexed",
+            ) from exc
+
+        logger.info(
+            "document_upload_indexed",
+            extra={
+                "tenant_id": principal.tenant_id,
+                "owner_id": principal.subject,
+                "document_id": result.document_id,
+                "chunk_count": result.chunk_count,
+                "file_type": result.file_type,
+            },
+        )
+        return result
 
     def get_conversation_store() -> ConversationStore:
         if app.state.conversation_store is None:
