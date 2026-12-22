@@ -19620,6 +19620,9 @@
             "lower": 0.21875,
             "upper": 0.4375
           },
+          "false_acceptance_top_source_match_count": 7,
+          "false_acceptance_count": 7,
+          "false_acceptance_top_source_match_rate": 1.0,
           "per_source": {
             "experiments/retrieval/corpus/external/docker_compose_startup_order.md": {
               "query_count": 8,
@@ -39248,6 +39251,9 @@
             "lower": 0.1875,
             "upper": 0.375
           },
+          "false_acceptance_top_source_match_count": 5,
+          "false_acceptance_count": 5,
+          "false_acceptance_top_source_match_rate": 1.0,
           "per_source": {
             "experiments/retrieval/corpus/external/docker_compose_startup_order.md": {
               "query_count": 8,
@@ -58876,6 +58882,9 @@
             "lower": 0.0,
             "upper": 0.15625
           },
+          "false_acceptance_top_source_match_count": 19,
+          "false_acceptance_count": 19,
+          "false_acceptance_top_source_match_rate": 1.0,
           "per_source": {
             "experiments/retrieval/corpus/external/docker_compose_startup_order.md": {
               "query_count": 8,

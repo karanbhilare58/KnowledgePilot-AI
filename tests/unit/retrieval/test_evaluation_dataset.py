@@ -320,6 +320,25 @@ def test_saved_v4_source_holdout_report_retains_gate_decisions_and_query_scores(
                 assert row["gate_threshold"] == threshold
                 assert row["gate_accepted"] is expected_acceptance
 
+    false_acceptance_count = sum(
+        report["methods"][method]["document_holdout"]["source_cluster_diagnostics"][
+            "false_acceptance_count"
+        ]
+        for method in ("dense", "bm25", "hybrid_rrf")
+    )
+    in_scope_top_hit_count = sum(
+        report["methods"][method]["document_holdout"]["source_cluster_diagnostics"][
+            "false_acceptance_top_source_match_count"
+        ]
+        for method in ("dense", "bm25", "hybrid_rrf")
+    )
+    markdown_report = (ROOT / "experiments/retrieval/evaluation_v4_results.md").read_text(
+        encoding="utf-8"
+    )
+    assert false_acceptance_count == 31
+    assert in_scope_top_hit_count == false_acceptance_count
+    assert "31/31 false acceptances had a top-ranked passage" in markdown_report
+
 
 def test_external_dataset_v4_metadata_is_pinned_and_licensed():
     dataset = load_evaluation_dataset(DATASET_V4_PATH)

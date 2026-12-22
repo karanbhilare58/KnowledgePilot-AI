@@ -52,6 +52,41 @@ def test_source_cluster_bootstrap_is_deterministic_for_a_fixed_seed():
     assert first["bootstrap_replicates"] == 1_000
 
 
+def test_source_cluster_diagnostics_counts_top_hits_from_query_source():
+    rows = [
+        {
+            "scope_source": "source-a",
+            "answerable": True,
+            "gate_accepted": True,
+            "top_results": [{"source": "source-a"}],
+        },
+        {
+            "scope_source": "source-a",
+            "answerable": False,
+            "gate_accepted": True,
+            "top_results": [{"source": "source-a"}],
+        },
+        {
+            "scope_source": "source-b",
+            "answerable": True,
+            "gate_accepted": True,
+            "top_results": [{"source": "source-b"}],
+        },
+        {
+            "scope_source": "source-b",
+            "answerable": False,
+            "gate_accepted": True,
+            "top_results": [{"source": "other-source"}],
+        },
+    ]
+
+    result = source_cluster_diagnostics(rows, bootstrap_replicates=100)
+
+    assert result["false_acceptance_count"] == 2
+    assert result["false_acceptance_top_source_match_count"] == 1
+    assert result["false_acceptance_top_source_match_rate"] == 0.5
+
+
 def test_source_cluster_diagnostics_rejects_missing_source_or_class():
     with pytest.raises(ValueError, match="scope_source"):
         source_cluster_diagnostics(

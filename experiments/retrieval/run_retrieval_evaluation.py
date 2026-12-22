@@ -882,6 +882,14 @@ def source_cluster_diagnostics(
 
     bootstrap_false_acceptance.sort()
     bootstrap_false_abstention.sort()
+    false_acceptance_rows = [
+        row for row in rows if not row["answerable"] and row["gate_accepted"]
+    ]
+    false_acceptance_top_source_matches = sum(
+        bool(row.get("top_results"))
+        and row["top_results"][0].get("source") == row["scope_source"]
+        for row in false_acceptance_rows
+    )
     return {
         "source_count": len(sources),
         "bootstrap_replicates": bootstrap_replicates,
@@ -898,6 +906,13 @@ def source_cluster_diagnostics(
             "lower": _percentile(bootstrap_false_abstention, 0.025),
             "upper": _percentile(bootstrap_false_abstention, 0.975),
         },
+        "false_acceptance_top_source_match_count": false_acceptance_top_source_matches,
+        "false_acceptance_count": len(false_acceptance_rows),
+        "false_acceptance_top_source_match_rate": (
+            false_acceptance_top_source_matches / len(false_acceptance_rows)
+            if false_acceptance_rows
+            else None
+        ),
         "per_source": per_source,
     }
 
@@ -1083,8 +1098,22 @@ def build_report(result: dict[str, Any]) -> str:
                 f"{cluster['false_abstention_rate']:.1%} | "
                 f"{fab_ci['lower']:.1%}–{fab_ci['upper']:.1%} |"
             )
+        total_false_acceptances = sum(
+            result["methods"][method]["document_holdout"][
+                "source_cluster_diagnostics"
+            ]["false_acceptance_count"]
+            for method in ("dense", "bm25", "hybrid_rrf")
+        )
+        total_in_scope_top_hits = sum(
+            result["methods"][method]["document_holdout"][
+                "source_cluster_diagnostics"
+            ]["false_acceptance_top_source_match_count"]
+            for method in ("dense", "bm25", "hybrid_rrf")
+        )
         lines.extend(
             [
+                "",
+                f"Across all three methods, {total_in_scope_top_hits}/{total_false_acceptances} false acceptances had a top-ranked passage from the query's own source document. These are topical-but-non-answering matches, not primarily cross-source retrieval errors. A source-match rule alone would not solve the evidence-sufficiency problem; a separate answerability or claim-to-passage entailment check is needed.",
                 "",
                 "#### Per-source error rates",
                 "",
@@ -1104,6 +1133,45 @@ def build_report(result: dict[str, Any]) -> str:
                     f"{metrics['false_abstentions']}/{metrics['answerable_count']} | "
                     f"{metrics['false_abstention_rate']:.1%} |"
                 )
+        lines.extend(
+            [
+                "",
+                "#### Held-out false-acceptance case review",
+                "",
+                "These are unanswerable held-out queries that crossed the threshold calibrated on the opposite source group. They are listed for error analysis only; do not use this test-fold drilldown to retune the threshold.",
+                "",
+            ]
+        )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            holdout = result["methods"][method]["document_holdout"]
+            false_acceptances = [
+                row
+                for fold in holdout["folds"]
+                for row in fold["held_out_queries"]
+                if not row["answerable"] and row["gate_accepted"]
+            ]
+            lines.extend(
+                [
+                    f"##### {method} — {len(false_acceptances)} false acceptances",
+                    "",
+                    "| Query ID | Query | Query source | Top retrieved source | Top score | Calibrated cutoff |",
+                    "|---|---|---|---|---:|---:|",
+                ]
+            )
+            for row in sorted(false_acceptances, key=lambda item: item["id"]):
+                top_hit = row["top_results"][0] if row["top_results"] else {}
+                query_text = str(row["query"]).replace("|", "\\|").replace("\n", " ")
+                source_name = Path(row["scope_source"]).stem
+                retrieved_source = (
+                    Path(top_hit["source"]).stem if top_hit.get("source") else "n/a"
+                )
+                score = row["gate_score"]
+                cutoff = row["gate_threshold"]
+                lines.append(
+                    f"| {row['id']} | {query_text} | {source_name} | "
+                    f"{retrieved_source} | {score:.6f} | {cutoff:.6f} |"
+                )
+            lines.append("")
         lines.extend(
             [
                 "",

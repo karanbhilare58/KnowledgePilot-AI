@@ -108,6 +108,8 @@ The query-level rates above treat all queries as separate Bernoulli trials. Beca
 | bm25 | 8 | 15.6% | 3.1%–31.2% | 28.1% | 18.8%–37.5% |
 | hybrid_rrf | 8 | 59.4% | 37.5%–78.1% | 6.2% | 0.0%–15.6% |
 
+Across all three methods, 31/31 false acceptances had a top-ranked passage from the query's own source document. These are topical-but-non-answering matches, not primarily cross-source retrieval errors. A source-match rule alone would not solve the evidence-sufficiency problem; a separate answerability or claim-to-passage entailment check is needed.
+
 #### Per-source error rates
 
 | Method | Held-out source | Unanswerable accepted | False acceptance | Answerable rejected | False abstention |
@@ -136,6 +138,57 @@ The query-level rates above treat all queries as separate Bernoulli trials. Beca
 | hybrid_rrf | prometheus_data_model | 3/4 | 75.0% | 1/4 | 25.0% |
 | hybrid_rrf | qdrant_readme | 3/4 | 75.0% | 0/4 | 0.0% |
 | hybrid_rrf | sentence_transformers_usage | 2/4 | 50.0% | 0/4 | 0.0% |
+
+#### Held-out false-acceptance case review
+
+These are unanswerable held-out queries that crossed the threshold calibrated on the opposite source group. They are listed for error analysis only; do not use this test-fold drilldown to retune the threshold.
+
+##### dense — 7 false acceptances
+
+| Query ID | Query | Query source | Top retrieved source | Top score | Calibrated cutoff |
+|---|---|---|---|---:|---:|
+| Q067 | What embedding dimension is mandatory for every Sentence Transformer model? | sentence_transformers_usage | sentence_transformers_usage | 0.795610 | 0.792484 |
+| Q075 | What key-rotation interval does the ConfigMap documentation prescribe for Kubernetes encryption keys? | kubernetes_configmap | kubernetes_configmap | 0.787526 | 0.752866 |
+| Q078 | How many etcd replicas store each ConfigMap in a Kubernetes cluster by default? | kubernetes_configmap | kubernetes_configmap | 0.771543 | 0.752866 |
+| Q085 | What p99 search-latency guarantee does the Qdrant README provide for one million vectors? | qdrant_readme | qdrant_readme | 0.768305 | 0.752866 |
+| Q115 | What is the maximum number of indexes that PostgreSQL permits on a single table? | postgresql_indexes | postgresql_indexes | 0.791750 | 0.752866 |
+| Q117 | Does PostgreSQL automatically create an index on every foreign-key referencing column, and which one by default? | postgresql_indexes | postgresql_indexes | 0.804032 | 0.752866 |
+| Q118 | At what exact percentage of table rows does PostgreSQL switch from a sequential scan to an index scan? | postgresql_indexes | postgresql_indexes | 0.785891 | 0.752866 |
+
+##### bm25 — 5 false acceptances
+
+| Query ID | Query | Query source | Top retrieved source | Top score | Calibrated cutoff |
+|---|---|---|---|---:|---:|
+| Q091 | What is the default global timeout in seconds that Compose waits for every dependency to become ready? | docker_compose_startup_order | docker_compose_startup_order | 23.414602 | 16.129120 |
+| Q094 | Which default healthcheck interval is applied to all services when a Compose file omits interval? | docker_compose_startup_order | docker_compose_startup_order | 21.016622 | 16.129120 |
+| Q107 | What is the maximum number of labels allowed on a Prometheus time series? | prometheus_data_model | prometheus_data_model | 22.890121 | 15.636995 |
+| Q117 | Does PostgreSQL automatically create an index on every foreign-key referencing column, and which one by default? | postgresql_indexes | postgresql_indexes | 15.790884 | 15.636995 |
+| Q118 | At what exact percentage of table rows does PostgreSQL switch from a sequential scan to an index scan? | postgresql_indexes | postgresql_indexes | 15.797062 | 15.636995 |
+
+##### hybrid_rrf — 19 false acceptances
+
+| Query ID | Query | Query source | Top retrieved source | Top score | Calibrated cutoff |
+|---|---|---|---|---:|---:|
+| Q059 | What database connection-pool size does the dependency tutorial configure? | fastapi_dependencies | fastapi_dependencies | 0.032522 | 0.032262 |
+| Q060 | What timeout in seconds does FastAPI enforce before cancelling a slow dependency function? | fastapi_dependencies | fastapi_dependencies | 0.032522 | 0.032262 |
+| Q061 | How many automatic retries does the tutorial configure when a dependency encounters a database error? | fastapi_dependencies | fastapi_dependencies | 0.032787 | 0.032262 |
+| Q067 | What embedding dimension is mandatory for every Sentence Transformer model? | sentence_transformers_usage | sentence_transformers_usage | 0.032787 | 0.032262 |
+| Q070 | Which exact GPU model is required to run the Sentence Transformers usage examples? | sentence_transformers_usage | sentence_transformers_usage | 0.032266 | 0.032262 |
+| Q078 | How many etcd replicas store each ConfigMap in a Kubernetes cluster by default? | kubernetes_configmap | kubernetes_configmap | 0.032522 | 0.032394 |
+| Q083 | What is the default maximum vector dimensionality allowed by a Qdrant collection? | qdrant_readme | qdrant_readme | 0.032787 | 0.032394 |
+| Q084 | How many replicas does Qdrant create by default for every newly created collection? | qdrant_readme | qdrant_readme | 0.032522 | 0.032394 |
+| Q085 | What p99 search-latency guarantee does the Qdrant README provide for one million vectors? | qdrant_readme | qdrant_readme | 0.032522 | 0.032394 |
+| Q091 | What is the default global timeout in seconds that Compose waits for every dependency to become ready? | docker_compose_startup_order | docker_compose_startup_order | 0.032266 | 0.032262 |
+| Q092 | What is the maximum number of dependencies a Compose service may declare? | docker_compose_startup_order | docker_compose_startup_order | 0.032522 | 0.032262 |
+| Q093 | How many retries does Compose apply by default when a dependency uses service_started? | docker_compose_startup_order | docker_compose_startup_order | 0.032266 | 0.032262 |
+| Q094 | Which default healthcheck interval is applied to all services when a Compose file omits interval? | docker_compose_startup_order | docker_compose_startup_order | 0.032787 | 0.032262 |
+| Q099 | What is the default trace sampling probability configured by OpenTelemetry? | opentelemetry_signals | opentelemetry_signals | 0.032787 | 0.032262 |
+| Q100 | What is the default retention duration for OpenTelemetry metrics? | opentelemetry_signals | opentelemetry_signals | 0.032787 | 0.032262 |
+| Q101 | What is the maximum baggage payload size in bytes defined by this signals overview? | opentelemetry_signals | opentelemetry_signals | 0.032787 | 0.032262 |
+| Q107 | What is the maximum number of labels allowed on a Prometheus time series? | prometheus_data_model | prometheus_data_model | 0.032787 | 0.032394 |
+| Q108 | What scrape interval does Prometheus use by default according to this data-model page? | prometheus_data_model | prometheus_data_model | 0.032787 | 0.032394 |
+| Q109 | How many days of metric history does this page say Prometheus retains by default? | prometheus_data_model | prometheus_data_model | 0.032787 | 0.032394 |
+
 
 The out-of-fold table aggregates each source's predictions from the fold in which that source was held out. Different folds use different calibration cutoffs, so this is a grouped cross-validation diagnostic, not one universal cutoff. All labels remain model-authored provisional qrels and require independent human review.
 
