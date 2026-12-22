@@ -60,9 +60,18 @@ sent.
   environment file. Do not place secrets in this repository or in URLs.
 - Re-index documents with tenant and owner metadata derived from trusted
   principals, then test access with at least two tenants and two owners.
-- Run document parsing in an isolated worker/container with resource limits,
-  or add a malware/content-scanning stage before parsing. The current upload
-  parser runs in the API process.
+- The application now runs document loaders in a separate parser subprocess
+  with CPU (25 seconds), address-space (1,536 MiB), output-file (32 MiB),
+  file-descriptor (32), and wall-clock (30 seconds) limits by default;
+  provider and deployment secrets are not inherited by that process. Tune
+  wall-clock, memory, and CPU limits with `DOCUMENT_PARSER_TIMEOUT_SECONDS`,
+  `DOCUMENT_PARSER_MEMORY_MB`, and `DOCUMENT_PARSER_CPU_SECONDS`. This is
+  process/resource isolation, not a full sandbox: it still runs as the same OS
+  user and has the host's network/filesystem permissions. Before accepting
+  hostile public uploads, run the worker in a hardened container or sandbox
+  with a non-privileged UID, read-only root filesystem, private scratch space,
+  no network, and syscall restrictions; add malware/content scanning where
+  required by the deployment threat model.
 - Send upload audit events to durable, access-controlled storage with retention
   and alerting; application logs alone are not a complete audit system.
 - Encrypt/protect the SQLite database volume and backups. Move to shared

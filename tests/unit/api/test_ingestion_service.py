@@ -1,3 +1,4 @@
+import subprocess
 from io import BytesIO
 
 import pymupdf
@@ -194,3 +195,48 @@ def test_pdf_page_limit_is_checked_before_text_extraction():
     else:  # pragma: no cover - assertion branch
         raise AssertionError("PDF exceeding the page limit should be rejected")
     assert vector_store.chunks == []
+
+
+def test_parser_timeout_fails_closed_without_embedding_or_indexing(monkeypatch):
+    vector_store = RecordingVectorStore()
+    service = DocumentIngestionService(
+        FakeEncoder(), vector_store, parser_timeout_seconds=1
+    )
+    principal = AuthenticatedPrincipal(
+        subject="owner", tenant_id="tenant", scopes=frozenset({"documents:write"})
+    )
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], timeout=1)
+
+    monkeypatch.setattr("backend.api.ingestion.subprocess.run", timeout)
+    try:
+        service.ingest("notes.txt", b"valid input", principal)
+    except ValueError as exc:
+        assert "time limit" in str(exc)
+    else:  # pragma: no cover - assertion branch
+        raise AssertionError("A parser timeout must reject the upload")
+
+    assert vector_store.chunks == []
+    assert vector_store.vectors == []
+
+
+def test_parser_worker_receives_no_provider_or_deployment_secrets(monkeypatch, tmp_path):
+    captured = {}
+    service = DocumentIngestionService(FakeEncoder(), RecordingVectorStore())
+    source_path = tmp_path / "source.txt"
+    output_path = tmp_path / "parsed.json"
+    source_path.write_text("content", encoding="utf-8")
+    monkeypatch.setenv("GROQ_API_KEY", "must-not-be-inherited")
+    monkeypatch.setenv("QDRANT_API_KEY", "must-not-be-inherited")
+
+    def fake_run(command, **kwargs):
+        captured["environment"] = kwargs["env"]
+        output_path.write_text("[]", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr("backend.api.ingestion.subprocess.run", fake_run)
+
+    assert service._parse_in_worker(source_path, output_path) == []
+    assert "GROQ_API_KEY" not in captured["environment"]
+    assert "QDRANT_API_KEY" not in captured["environment"]

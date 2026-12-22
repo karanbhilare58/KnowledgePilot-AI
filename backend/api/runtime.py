@@ -115,6 +115,9 @@ def create_app_from_environment() -> FastAPI:
             max_extracted_characters=int(
                 os.getenv("DOCUMENT_MAX_EXTRACTED_CHARACTERS", "2000000")
             ),
+            parser_timeout_seconds=int(os.getenv("DOCUMENT_PARSER_TIMEOUT_SECONDS", "30")),
+            parser_memory_mb=int(os.getenv("DOCUMENT_PARSER_MEMORY_MB", "1536")),
+            parser_cpu_seconds=int(os.getenv("DOCUMENT_PARSER_CPU_SECONDS", "25")),
         )
         conversation_store = SQLiteConversationStore(
             os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3"),
