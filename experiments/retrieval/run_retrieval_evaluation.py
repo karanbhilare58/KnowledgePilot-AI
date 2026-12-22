@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 import statistics
 import time
@@ -476,6 +477,7 @@ def evaluate_method(
                 "query_type": item["query_type"],
                 "answerable": item["answerable"],
                 "split": item.get("split", "development"),
+                "scope_source": item.get("scope_source"),
                 "gold_evidence_count": metrics["gold_evidence_count"],
                 "returned_count": response.result_count,
                 "metrics": {
@@ -667,6 +669,20 @@ def evaluate_document_holdout_folds(
                     threshold=float(threshold),
                     score_type=score_type,
                 )
+                held_out_queries = []
+                for query_result in test_result["queries"]:
+                    top_results = query_result["top_results"]
+                    top_score = float(top_results[0]["score"]) if top_results else None
+                    held_out_queries.append(
+                        {
+                            **query_result,
+                            "gate_accepted": (
+                                top_score is not None and top_score >= float(threshold)
+                            ),
+                            "gate_score": top_score,
+                            "gate_threshold": float(threshold),
+                        }
+                    )
                 fold_results[method_name].append(
                     {
                         "fold_id": fold_id,
@@ -680,8 +696,22 @@ def evaluate_document_holdout_folds(
                         "calibration_query_count": len(calibration_queries),
                         "test_query_count": len(test_queries),
                         "calibration": calibration_diagnostic,
+                        "calibration_queries": [
+                            {
+                                "id": item["id"],
+                                "scope_source": item.get("scope_source"),
+                                "answerable": item["answerable"],
+                                "top_score": (
+                                    item["top_results"][0]["score"]
+                                    if item["top_results"]
+                                    else None
+                                ),
+                            }
+                            for item in calibration_result["queries"]
+                        ],
                         "held_out_test": held_out,
                         "held_out_query_ids": [item["id"] for item in test_queries],
+                        "held_out_queries": held_out_queries,
                     }
                 )
         finally:
@@ -726,6 +756,11 @@ def evaluate_document_holdout_folds(
         unanswerable_rejection = (
             unanswerable_rejected / unanswerable_count if unanswerable_count else 0.0
         )
+        held_out_rows = [
+            query
+            for fold in folds
+            for query in fold["held_out_queries"]
+        ]
         summary[method_name] = {
             "folds": folds,
             "out_of_fold_test": {
@@ -743,8 +778,128 @@ def evaluate_document_holdout_folds(
                 )
                 / 2.0,
             },
+            "source_cluster_diagnostics": source_cluster_diagnostics(held_out_rows),
         }
     return summary
+
+
+def _percentile(sorted_values: list[float], probability: float) -> float:
+    """Linearly interpolated percentile of an already sorted finite sample."""
+
+    if not sorted_values:
+        raise ValueError("Cannot calculate a percentile from an empty sample")
+    position = (len(sorted_values) - 1) * probability
+    lower_index = int(position)
+    upper_index = min(lower_index + 1, len(sorted_values) - 1)
+    fraction = position - lower_index
+    return (
+        sorted_values[lower_index] * (1.0 - fraction)
+        + sorted_values[upper_index] * fraction
+    )
+
+
+def source_cluster_diagnostics(
+    rows: list[dict[str, Any]],
+    *,
+    bootstrap_replicates: int = 10_000,
+    random_seed: int = 20_261_222,
+) -> dict[str, Any]:
+    """Measure gate errors by source and bootstrap whole source documents.
+
+    The percentile intervals resample source documents, not individual queries,
+    preserving within-document query clustering. With only a few source
+    documents these intervals remain exploratory and must not be treated as a
+    substitute for a larger independent holdout or human-reviewed labels.
+    """
+
+    if bootstrap_replicates <= 0:
+        raise ValueError("bootstrap_replicates must be positive")
+    if not rows:
+        raise ValueError("At least one held-out query row is required")
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        source = row.get("scope_source")
+        if not isinstance(source, str) or not source:
+            raise ValueError("Every held-out query must declare scope_source")
+        if not isinstance(row.get("answerable"), bool) or not isinstance(
+            row.get("gate_accepted"), bool
+        ):
+            raise TypeError("Held-out rows require boolean answerable and gate_accepted")
+        grouped[source].append(row)
+
+    per_source: dict[str, dict[str, Any]] = {}
+    false_acceptance_rates: list[float] = []
+    false_abstention_rates: list[float] = []
+    for source, source_rows in sorted(grouped.items()):
+        positive = [row for row in source_rows if row["answerable"]]
+        negative = [row for row in source_rows if not row["answerable"]]
+        if not positive or not negative:
+            raise ValueError(
+                f"Source cluster {source!r} must contain both answerability classes"
+            )
+        false_acceptances = sum(row["gate_accepted"] for row in negative)
+        false_abstentions = sum(not row["gate_accepted"] for row in positive)
+        false_acceptance_rate = (
+            false_acceptances / len(negative) if negative else None
+        )
+        false_abstention_rate = (
+            false_abstentions / len(positive) if positive else None
+        )
+        if false_acceptance_rate is not None:
+            false_acceptance_rates.append(false_acceptance_rate)
+        if false_abstention_rate is not None:
+            false_abstention_rates.append(false_abstention_rate)
+        per_source[source] = {
+            "query_count": len(source_rows),
+            "answerable_count": len(positive),
+            "unanswerable_count": len(negative),
+            "false_acceptances": false_acceptances,
+            "false_abstentions": false_abstentions,
+            "false_acceptance_rate": false_acceptance_rate,
+            "false_abstention_rate": false_abstention_rate,
+        }
+
+    if not false_acceptance_rates or not false_abstention_rates:
+        raise ValueError("Source clusters must include both answerability classes")
+
+    rng = random.Random(random_seed)
+    sources = sorted(grouped)
+    bootstrap_false_acceptance: list[float] = []
+    bootstrap_false_abstention: list[float] = []
+    for _ in range(bootstrap_replicates):
+        sampled_sources = [rng.choice(sources) for _ in sources]
+        sampled_false_acceptance = [
+            per_source[source]["false_acceptance_rate"]
+            for source in sampled_sources
+        ]
+        sampled_false_abstention = [
+            per_source[source]["false_abstention_rate"]
+            for source in sampled_sources
+        ]
+        bootstrap_false_acceptance.append(statistics.mean(sampled_false_acceptance))
+        bootstrap_false_abstention.append(statistics.mean(sampled_false_abstention))
+
+    bootstrap_false_acceptance.sort()
+    bootstrap_false_abstention.sort()
+    return {
+        "source_count": len(sources),
+        "bootstrap_replicates": bootstrap_replicates,
+        "random_seed": random_seed,
+        "aggregation": "equal_weight_macro_average_per_source_document",
+        "bootstrap_method": "percentile_resampling_of_source_documents",
+        "false_acceptance_rate": statistics.mean(false_acceptance_rates),
+        "false_acceptance_cluster_bootstrap_95": {
+            "lower": _percentile(bootstrap_false_acceptance, 0.025),
+            "upper": _percentile(bootstrap_false_acceptance, 0.975),
+        },
+        "false_abstention_rate": statistics.mean(false_abstention_rates),
+        "false_abstention_cluster_bootstrap_95": {
+            "lower": _percentile(bootstrap_false_abstention, 0.025),
+            "upper": _percentile(bootstrap_false_abstention, 0.975),
+        },
+        "per_source": per_source,
+    }
 
 
 def build_report(result: dict[str, Any]) -> str:
@@ -904,6 +1059,51 @@ def build_report(result: dict[str, Any]) -> str:
                 f"{held_out['false_acceptance_rate']:.1%} | "
                 f"{held_out['balanced_accuracy']:.3f} |"
             )
+        lines.extend(
+            [
+                "",
+                "### Source-cluster uncertainty (exploratory)",
+                "",
+                "The query-level rates above treat all queries as separate Bernoulli trials. Because questions are grouped within source documents, the following complementary intervals resample whole source documents and macro-average per-source error rates. Only eight external source documents are available, so these intervals are unstable and do not replace a larger independent holdout.",
+                "",
+                "| Method | Sources | Macro false acceptance | Source-cluster bootstrap 95% CI | Macro false abstention | Source-cluster bootstrap 95% CI |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            cluster = result["methods"][method]["document_holdout"][
+                "source_cluster_diagnostics"
+            ]
+            fa_ci = cluster["false_acceptance_cluster_bootstrap_95"]
+            fab_ci = cluster["false_abstention_cluster_bootstrap_95"]
+            lines.append(
+                f"| {method} | {cluster['source_count']} | "
+                f"{cluster['false_acceptance_rate']:.1%} | "
+                f"{fa_ci['lower']:.1%}–{fa_ci['upper']:.1%} | "
+                f"{cluster['false_abstention_rate']:.1%} | "
+                f"{fab_ci['lower']:.1%}–{fab_ci['upper']:.1%} |"
+            )
+        lines.extend(
+            [
+                "",
+                "#### Per-source error rates",
+                "",
+                "| Method | Held-out source | Unanswerable accepted | False acceptance | Answerable rejected | False abstention |",
+                "|---|---|---:|---:|---:|---:|",
+            ]
+        )
+        for method in ("dense", "bm25", "hybrid_rrf"):
+            per_source = result["methods"][method]["document_holdout"][
+                "source_cluster_diagnostics"
+            ]["per_source"]
+            for source, metrics in sorted(per_source.items()):
+                lines.append(
+                    f"| {method} | {Path(source).stem} | "
+                    f"{metrics['false_acceptances']}/{metrics['unanswerable_count']} | "
+                    f"{metrics['false_acceptance_rate']:.1%} | "
+                    f"{metrics['false_abstentions']}/{metrics['answerable_count']} | "
+                    f"{metrics['false_abstention_rate']:.1%} |"
+                )
         lines.extend(
             [
                 "",
@@ -1103,8 +1303,10 @@ def main(argv: list[str] | None = None) -> None:
         encoding="utf-8",
     )
     print(report)
-    print(f"\nSaved report: {report_path.relative_to(ROOT)}")
-    print(f"Saved raw results: {json_path.relative_to(ROOT)}")
+    report_display_path = report_path.relative_to(ROOT) if report_path.is_relative_to(ROOT) else report_path
+    json_display_path = json_path.relative_to(ROOT) if json_path.is_relative_to(ROOT) else json_path
+    print(f"\nSaved report: {report_display_path}")
+    print(f"Saved raw results: {json_display_path}")
     qdrant.close()
 
 

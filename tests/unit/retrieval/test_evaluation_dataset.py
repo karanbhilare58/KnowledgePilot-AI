@@ -1,4 +1,5 @@
 import csv
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from experiments.retrieval.run_retrieval_evaluation import (
 ROOT = Path(__file__).resolve().parents[3]
 DATASET_V3_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v3.json"
 DATASET_V4_PATH = ROOT / "experiments/retrieval/evaluation_dataset_v4.json"
+RESULT_V4_PATH = ROOT / "experiments/retrieval/evaluation_v4_results.json"
 
 
 def make_chunk(chunk_id: str, source: str) -> Chunk:
@@ -274,6 +276,49 @@ def test_external_dataset_v4_all_positive_evidence_spans_resolve_uniquely():
         for item in dataset["queries"]
         if item.get("scope_source")
     ) == 32
+
+
+def test_saved_v4_source_holdout_report_retains_gate_decisions_and_query_scores():
+    dataset = load_evaluation_dataset(DATASET_V4_PATH)
+    report = json.loads(RESULT_V4_PATH.read_text(encoding="utf-8"))
+    expected_ids = {
+        item["id"]
+        for item in dataset["queries"]
+        if item.get("scope_source")
+    }
+
+    assert report["dataset_version"] == "4.0.0"
+    for method in ("dense", "bm25", "hybrid_rrf"):
+        holdout = report["methods"][method]["document_holdout"]
+        rows = [
+            row
+            for fold in holdout["folds"]
+            for row in fold["held_out_queries"]
+        ]
+        assert len(rows) == 64
+        assert {row["id"] for row in rows} == expected_ids
+        assert holdout["source_cluster_diagnostics"]["source_count"] == 8
+
+        for fold in holdout["folds"]:
+            test_sources = set(fold["test_documents"])
+            calibration_sources = set(fold["calibration_documents"])
+            assert len(fold["held_out_queries"]) == 32
+            assert len(fold["calibration_queries"]) == 32
+            assert all(
+                row["scope_source"] in test_sources
+                for row in fold["held_out_queries"]
+            )
+            assert all(
+                row["scope_source"] in calibration_sources
+                for row in fold["calibration_queries"]
+            )
+            threshold = fold["held_out_test"]["threshold_from_calibration"]
+            for row in fold["held_out_queries"]:
+                expected_acceptance = (
+                    row["gate_score"] is not None and row["gate_score"] >= threshold
+                )
+                assert row["gate_threshold"] == threshold
+                assert row["gate_accepted"] is expected_acceptance
 
 
 def test_external_dataset_v4_metadata_is_pinned_and_licensed():

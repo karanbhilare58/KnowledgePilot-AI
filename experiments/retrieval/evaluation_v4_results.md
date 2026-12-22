@@ -18,9 +18,9 @@
 
 | Method | Hit@1 | Hit@3 | Hit@5 | Recall@5 | Recall@10 | Precision@5 | nDCG@5 | nDCG@10 | MRR@10 | Mean ms | p95 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| dense | 0.621 | 0.862 | 0.948 | 0.940 | 0.966 | 0.193 | 0.789 | 0.799 | 0.748 | 26.23 | 30.06 |
-| bm25 | 0.690 | 0.845 | 0.879 | 0.862 | 0.888 | 0.176 | 0.786 | 0.796 | 0.772 | 0.35 | 0.51 |
-| hybrid_rrf | 0.655 | 0.862 | 0.897 | 0.879 | 0.966 | 0.179 | 0.780 | 0.811 | 0.769 | 27.08 | 30.81 |
+| dense | 0.603 | 0.862 | 0.948 | 0.940 | 0.966 | 0.193 | 0.781 | 0.790 | 0.737 | 35.05 | 51.07 |
+| bm25 | 0.690 | 0.845 | 0.879 | 0.862 | 0.888 | 0.176 | 0.786 | 0.796 | 0.772 | 0.36 | 0.60 |
+| hybrid_rrf | 0.655 | 0.862 | 0.879 | 0.862 | 0.966 | 0.176 | 0.773 | 0.810 | 0.767 | 31.69 | 47.89 |
 
 ## Evaluation splits
 
@@ -36,8 +36,8 @@
 
 | Query type | Count | Recall@10 | nDCG@10 | MRR@10 |
 |---|---:|---:|---:|---:|
-| conceptual | 11 | 1.000 | 0.719 | 0.630 |
-| exact_identifier | 10 | 1.000 | 0.900 | 0.867 |
+| conceptual | 11 | 1.000 | 0.718 | 0.628 |
+| exact_identifier | 10 | 1.000 | 0.850 | 0.800 |
 | external_conceptual | 19 | 1.000 | 0.857 | 0.809 |
 | external_paraphrase | 10 | 1.000 | 0.869 | 0.825 |
 | multi_evidence | 2 | 1.000 | 0.731 | 0.750 |
@@ -59,7 +59,7 @@
 | Query type | Count | Recall@10 | nDCG@10 | MRR@10 |
 |---|---:|---:|---:|---:|
 | conceptual | 11 | 0.909 | 0.701 | 0.633 |
-| exact_identifier | 10 | 1.000 | 0.774 | 0.704 |
+| exact_identifier | 10 | 1.000 | 0.767 | 0.697 |
 | external_conceptual | 19 | 1.000 | 0.924 | 0.901 |
 | external_paraphrase | 10 | 1.000 | 0.876 | 0.833 |
 | multi_evidence | 2 | 1.000 | 0.477 | 0.500 |
@@ -85,8 +85,8 @@ Each fold builds independent calibration and test indexes. Each index contains t
 |---|---|---|---|---:|---:|---:|---:|---:|
 | dense | fold_a | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | 0.752866 | 0.844 | 0.688 | 75.0% | 62.5% |
 | dense | fold_b | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | 0.792484 | 0.781 | 0.750 | 56.2% | 93.8% |
-| bm25 | fold_a | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | 15.621081 | 0.844 | 0.719 | 62.5% | 81.2% |
-| bm25 | fold_b | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | 16.121405 | 0.781 | 0.844 | 81.2% | 87.5% |
+| bm25 | fold_a | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | 15.636995 | 0.844 | 0.719 | 62.5% | 81.2% |
+| bm25 | fold_b | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | 16.129120 | 0.781 | 0.844 | 81.2% | 87.5% |
 | hybrid_rrf | fold_a | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | 0.032394 | 0.656 | 0.719 | 87.5% | 56.2% |
 | hybrid_rrf | fold_b | kubernetes_configmap, postgresql_indexes, prometheus_data_model, qdrant_readme | docker_compose_startup_order, fastapi_dependencies, opentelemetry_signals, sentence_transformers_usage | 0.032262 | 0.719 | 0.625 | 100.0% | 25.0% |
 
@@ -97,6 +97,45 @@ Each fold builds independent calibration and test indexes. Each index contains t
 | dense (64 queries; 32 positive / 32 negative) | 65.6% | 78.1% | 34.4% | 21.9% | 0.719 |
 | bm25 (64 queries; 32 positive / 32 negative) | 71.9% | 84.4% | 28.1% | 15.6% | 0.781 |
 | hybrid_rrf (64 queries; 32 positive / 32 negative) | 93.8% | 40.6% | 6.2% | 59.4% | 0.672 |
+
+### Source-cluster uncertainty (exploratory)
+
+The query-level rates above treat all queries as separate Bernoulli trials. Because questions are grouped within source documents, the following complementary intervals resample whole source documents and macro-average per-source error rates. Only eight external source documents are available, so these intervals are unstable and do not replace a larger independent holdout.
+
+| Method | Sources | Macro false acceptance | Source-cluster bootstrap 95% CI | Macro false abstention | Source-cluster bootstrap 95% CI |
+|---|---:|---:|---:|---:|---:|
+| dense | 8 | 21.9% | 6.2%–40.6% | 34.4% | 21.9%–43.8% |
+| bm25 | 8 | 15.6% | 3.1%–31.2% | 28.1% | 18.8%–37.5% |
+| hybrid_rrf | 8 | 59.4% | 37.5%–78.1% | 6.2% | 0.0%–15.6% |
+
+#### Per-source error rates
+
+| Method | Held-out source | Unanswerable accepted | False acceptance | Answerable rejected | False abstention |
+|---|---|---:|---:|---:|---:|
+| dense | docker_compose_startup_order | 0/4 | 0.0% | 1/4 | 25.0% |
+| dense | fastapi_dependencies | 0/4 | 0.0% | 2/4 | 50.0% |
+| dense | kubernetes_configmap | 2/4 | 50.0% | 1/4 | 25.0% |
+| dense | opentelemetry_signals | 0/4 | 0.0% | 2/4 | 50.0% |
+| dense | postgresql_indexes | 3/4 | 75.0% | 0/4 | 0.0% |
+| dense | prometheus_data_model | 0/4 | 0.0% | 2/4 | 50.0% |
+| dense | qdrant_readme | 1/4 | 25.0% | 1/4 | 25.0% |
+| dense | sentence_transformers_usage | 1/4 | 25.0% | 2/4 | 50.0% |
+| bm25 | docker_compose_startup_order | 2/4 | 50.0% | 0/4 | 0.0% |
+| bm25 | fastapi_dependencies | 0/4 | 0.0% | 1/4 | 25.0% |
+| bm25 | kubernetes_configmap | 0/4 | 0.0% | 2/4 | 50.0% |
+| bm25 | opentelemetry_signals | 0/4 | 0.0% | 1/4 | 25.0% |
+| bm25 | postgresql_indexes | 2/4 | 50.0% | 2/4 | 50.0% |
+| bm25 | prometheus_data_model | 1/4 | 25.0% | 1/4 | 25.0% |
+| bm25 | qdrant_readme | 0/4 | 0.0% | 1/4 | 25.0% |
+| bm25 | sentence_transformers_usage | 0/4 | 0.0% | 1/4 | 25.0% |
+| hybrid_rrf | docker_compose_startup_order | 4/4 | 100.0% | 0/4 | 0.0% |
+| hybrid_rrf | fastapi_dependencies | 3/4 | 75.0% | 0/4 | 0.0% |
+| hybrid_rrf | kubernetes_configmap | 1/4 | 25.0% | 1/4 | 25.0% |
+| hybrid_rrf | opentelemetry_signals | 3/4 | 75.0% | 0/4 | 0.0% |
+| hybrid_rrf | postgresql_indexes | 0/4 | 0.0% | 0/4 | 0.0% |
+| hybrid_rrf | prometheus_data_model | 3/4 | 75.0% | 1/4 | 25.0% |
+| hybrid_rrf | qdrant_readme | 3/4 | 75.0% | 0/4 | 0.0% |
+| hybrid_rrf | sentence_transformers_usage | 2/4 | 50.0% | 0/4 | 0.0% |
 
 The out-of-fold table aggregates each source's predictions from the fold in which that source was held out. Different folds use different calibration cutoffs, so this is a grouped cross-validation diagnostic, not one universal cutoff. All labels remain model-authored provisional qrels and require independent human review.
 
