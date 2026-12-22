@@ -9,13 +9,14 @@ from collections import deque
 from hashlib import sha256
 from threading import Lock
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from backend.api.audit import UploadAuditEvent, UploadAuditStore
 from backend.api.ingestion import DocumentIngestionResult
 from backend.api.scope import (
     AuthorizationError,
@@ -325,6 +326,7 @@ def create_app(
     upload_rate_window_seconds: int = 3_600,
     api_rate_limit: int = 300,
     api_rate_window_seconds: int = 60,
+    upload_audit_store: UploadAuditStore | None = None,
 ) -> FastAPI:
     """Create a secured API; no default/anonymous authenticator is provided."""
 
@@ -341,6 +343,8 @@ def create_app(
     async def add_api_security_headers(request: Request, call_next):
         """Apply baseline browser/cache protections to every API response."""
 
+        request_id = str(uuid4())
+        request.state.request_id = request_id
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -349,11 +353,49 @@ def create_app(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Request-ID"] = request_id
+
+        if request.method == "POST" and request.url.path == "/v1/documents":
+            principal = getattr(request.state, "authenticated_principal", None)
+            audit_store = app.state.upload_audit_store
+            if principal is not None and audit_store is not None:
+                details = getattr(request.state, "upload_audit_details", {})
+                if response.status_code == status.HTTP_201_CREATED:
+                    event_type = "upload_indexed"
+                elif response.status_code >= 500:
+                    event_type = "upload_failed"
+                else:
+                    event_type = "upload_rejected"
+                try:
+                    audit_store.append(
+                        UploadAuditEvent(
+                            event_type=event_type,
+                            request_id=request_id,
+                            tenant_id=principal.tenant_id,
+                            owner_id=principal.subject,
+                            file_type=details.get("file_type"),
+                            http_status=response.status_code,
+                            document_id=details.get("document_id"),
+                            chunk_count=details.get("chunk_count"),
+                        )
+                    )
+                except Exception:
+                    # The attempted event was committed before endpoint work.
+                    # Keep the outcome failure visible to operational logging.
+                    logger.exception(
+                        "document_upload_audit_outcome_write_failed",
+                        extra={
+                            "tenant_id": principal.tenant_id,
+                            "owner_id": principal.subject,
+                            "request_id": request_id,
+                        },
+                    )
         return response
 
     app.state.conversation_store = conversation_store
     app.state.answer_service = answer_service
     app.state.document_ingestion_service = document_ingestion_service
+    app.state.upload_audit_store = upload_audit_store
     upload_limiter = _SlidingWindowRateLimiter(
         upload_rate_limit, upload_rate_window_seconds
     )
@@ -361,6 +403,7 @@ def create_app(
     bearer_scheme = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
     def get_principal(
+        request: Request,
         credentials: HTTPAuthorizationCredentials | None = Depends(  # noqa: B008
             bearer_scheme
         ),
@@ -373,6 +416,32 @@ def create_app(
             )
         try:
             principal = token_verifier.verify(credentials.credentials)
+            request.state.authenticated_principal = principal
+            if request.method == "POST" and request.url.path == "/v1/documents":
+                audit_store = app.state.upload_audit_store
+                if audit_store is not None:
+                    try:
+                        audit_store.append(
+                            UploadAuditEvent(
+                                event_type="upload_attempted",
+                                request_id=request.state.request_id,
+                                tenant_id=principal.tenant_id,
+                                owner_id=principal.subject,
+                            )
+                        )
+                    except Exception as exc:
+                        logger.exception(
+                            "document_upload_audit_attempt_write_failed",
+                            extra={
+                                "tenant_id": principal.tenant_id,
+                                "owner_id": principal.subject,
+                                "request_id": request.state.request_id,
+                            },
+                        )
+                        raise HTTPException(
+                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Upload audit storage is unavailable",
+                        ) from exc
             retry_after = api_limiter.check((principal.tenant_id, principal.subject))
             if retry_after is not None:
                 raise HTTPException(
@@ -552,6 +621,11 @@ def create_app(
                 "file_type": result.file_type,
             },
         )
+        request.state.upload_audit_details = {
+            "file_type": result.file_type,
+            "document_id": result.document_id,
+            "chunk_count": result.chunk_count,
+        }
         return result
 
     def get_conversation_store() -> ConversationStore:

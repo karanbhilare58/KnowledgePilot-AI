@@ -32,6 +32,7 @@ data/raw/*
 data/processed/*
 data/qdrant/*
 data/*.sqlite3*
+data/audit/
 
 # Keep directory placeholders
 !data/raw/.gitkeep

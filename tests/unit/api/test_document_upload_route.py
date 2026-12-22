@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from backend.api.app import create_app
+from backend.api.audit import SQLiteUploadAuditStore
 from backend.api.ingestion import DocumentIngestionResult
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import AuthenticatedPrincipal, AuthenticationError
@@ -46,7 +47,9 @@ class FakeIngestionService:
         )
 
 
-def make_client(*, rate_limit: int = 10, api_rate_limit: int = 300):
+def make_client(
+    *, rate_limit: int = 10, api_rate_limit: int = 300, audit_store=None
+):
     ingestion = FakeIngestionService()
     app = create_app(
         EmptyRetriever(),
@@ -57,6 +60,7 @@ def make_client(*, rate_limit: int = 10, api_rate_limit: int = 300):
         upload_rate_window_seconds=60,
         api_rate_limit=api_rate_limit,
         api_rate_window_seconds=60,
+        upload_audit_store=audit_store,
     )
     return TestClient(app), ingestion
 
@@ -164,3 +168,61 @@ def test_authenticated_api_rate_limit_applies_before_endpoint_work():
     assert second.status_code == 429
     assert "Retry-After" in second.headers
     assert len(ingestion.calls) == 1
+
+
+def test_upload_route_persists_attempt_and_index_outcome(tmp_path):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    client, ingestion = make_client(audit_store=audit_store)
+
+    response = upload(client)
+
+    assert response.status_code == 201
+    assert response.headers["X-Request-ID"]
+    assert len(ingestion.calls) == 1
+    with audit_store._connection as connection:
+        rows = connection.execute(
+            "SELECT event_type, request_id, tenant_id, owner_id, http_status, "
+            "document_id, chunk_count FROM upload_audit_events ORDER BY sequence"
+        ).fetchall()
+    assert [row[0] for row in rows] == ["upload_attempted", "upload_indexed"]
+    assert rows[0][1] == response.headers["X-Request-ID"]
+    assert rows[1][1] == response.headers["X-Request-ID"]
+    assert rows[1][2:] == ("tenant-1", "owner-1", 201, "doc-1", 2)
+    audit_store.close()
+
+
+def test_upload_rejection_is_recorded_with_http_status(tmp_path):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    client, ingestion = make_client(audit_store=audit_store)
+
+    response = client.post(
+        "/v1/documents",
+        content=b"hello",
+        headers={
+            "Authorization": "Bearer writer",
+            "X-Filename": "notes.txt",
+            "Content-Type": "application/pdf",
+        },
+    )
+
+    assert response.status_code == 415
+    assert ingestion.calls == []
+    event = audit_store._connection.execute(
+        "SELECT event_type, http_status FROM upload_audit_events "
+        "ORDER BY sequence DESC LIMIT 1"
+    ).fetchone()
+    assert event == ("upload_rejected", 415)
+    audit_store.close()
+
+
+def test_upload_audit_attempt_write_failure_blocks_ingestion():
+    class FailingAuditStore:
+        def append(self, event):
+            raise OSError("audit volume unavailable")
+
+    client, ingestion = make_client(audit_store=FailingAuditStore())
+
+    response = upload(client)
+
+    assert response.status_code == 503
+    assert ingestion.calls == []

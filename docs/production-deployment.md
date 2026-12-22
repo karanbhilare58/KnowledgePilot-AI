@@ -80,8 +80,24 @@ sent.
   filter. Keep the host patched and retain the API process's separate service
   account. Add malware/content scanning where required by the deployment threat
   model.
-- Send upload audit events to durable, access-controlled storage with retention
-  and alerting; application logs alone are not a complete audit system.
+- The API runtime writes authenticated upload-attempt and outcome events to a dedicated SQLite
+  ledger at `UPLOAD_AUDIT_DB_PATH` (default
+  `data/audit/upload_audit.sqlite3`). It creates a private 0700 directory and a
+  0600 database file, commits synchronously, and removes records older than
+  `UPLOAD_AUDIT_RETENTION_DAYS` (default 365) when the API starts. Attempts are
+  committed before upload processing; outcomes are appended after the response
+  is produced. Events contain the request ID, tenant/owner IDs, event type,
+  status, and indexing summary, but not filenames, document contents, tokens,
+  or exception text. Keep this database on a protected persistent volume and
+  include it in monitored backups. If the initial audit write fails, upload
+  processing is rejected with 503. Each API response includes its correlation
+  ID in `X-Request-ID`. Outcome-write failures are sent to the application
+  logger because the attempted event is already durable.
+- This SQLite ledger is single-host and is not tamper-resistant against host
+  administrators. Forward events to centralized, access-controlled append-only
+  storage/SIEM with retention, alerting, and independent backups for a
+  multi-host or compliance-sensitive deployment; application logs alone are
+  not a complete audit system.
 - Encrypt/protect the SQLite database volume and backups. Move to shared
   transactional storage before running multiple application replicas.
 - Set host firewall rules, patch the OS and Nginx, configure certificate

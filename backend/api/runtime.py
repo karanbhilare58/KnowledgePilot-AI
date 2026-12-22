@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from qdrant_client import QdrantClient
 
 from backend.api.app import create_app
+from backend.api.audit import SQLiteUploadAuditStore
 from backend.api.ingestion import DocumentIngestionService
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
@@ -84,9 +85,14 @@ def create_app_from_environment() -> FastAPI:
         api_key=os.getenv("QDRANT_API_KEY") or None,
     )
     conversation_store: SQLiteConversationStore | None = None
+    upload_audit_store: SQLiteUploadAuditStore | None = None
     answer_provider: GroqChatCompletionProvider | None = None
     verifier_provider: GroqChatCompletionProvider | None = None
     try:
+        upload_audit_store = SQLiteUploadAuditStore(
+            os.getenv("UPLOAD_AUDIT_DB_PATH", "data/audit/upload_audit.sqlite3"),
+            retention_days=int(os.getenv("UPLOAD_AUDIT_RETENTION_DAYS", "365")),
+        )
         if not qdrant_client.collection_exists(collection_name):
             raise ValueError(
                 f"Qdrant collection {collection_name!r} does not exist; "
@@ -163,9 +169,11 @@ def create_app_from_environment() -> FastAPI:
             document_ingestion_service,
             upload_rate_limit=int(os.getenv("DOCUMENT_UPLOADS_PER_HOUR", "10")),
             api_rate_limit=int(os.getenv("API_REQUESTS_PER_MINUTE", "300")),
+            upload_audit_store=upload_audit_store,
         )
         app.add_event_handler("shutdown", qdrant_client.close)
         app.add_event_handler("shutdown", conversation_store.close)
+        app.add_event_handler("shutdown", upload_audit_store.close)
         if answer_provider is not None:
             app.add_event_handler("shutdown", answer_provider.close)
         if verifier_provider is not None:
@@ -178,5 +186,7 @@ def create_app_from_environment() -> FastAPI:
             verifier_provider.close()
         if conversation_store is not None:
             conversation_store.close()
+        if upload_audit_store is not None:
+            upload_audit_store.close()
         qdrant_client.close()
         raise
