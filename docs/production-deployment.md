@@ -60,18 +60,26 @@ sent.
   environment file. Do not place secrets in this repository or in URLs.
 - Re-index documents with tenant and owner metadata derived from trusted
   principals, then test access with at least two tenants and two owners.
-- The application now runs document loaders in a separate parser subprocess
-  with CPU (25 seconds), address-space (1,536 MiB), output-file (32 MiB),
-  file-descriptor (32), and wall-clock (30 seconds) limits by default;
-  provider and deployment secrets are not inherited by that process. Tune
-  wall-clock, memory, and CPU limits with `DOCUMENT_PARSER_TIMEOUT_SECONDS`,
-  `DOCUMENT_PARSER_MEMORY_MB`, and `DOCUMENT_PARSER_CPU_SECONDS`. This is
-  process/resource isolation, not a full sandbox: it still runs as the same OS
-  user and has the host's network/filesystem permissions. Before accepting
-  hostile public uploads, run the worker in a hardened container or sandbox
-  with a non-privileged UID, read-only root filesystem, private scratch space,
-  no network, and syscall restrictions; add malware/content scanning where
-  required by the deployment threat model.
+- Install Bubblewrap (`bwrap`) on the API host and ensure unprivileged user
+  namespaces are available (on Ubuntu/Debian: `sudo apt-get install bubblewrap`).
+  Verify it with `bwrap --version`. Each document parser now runs in a Bubblewrap
+  namespace sandbox: UID/GID 65534, all Linux capabilities dropped,
+  network/IPC/PID/UTS/cgroup namespaces unshared, nested user namespaces
+  disabled, read-only mounts for the Python runtime and parser code, no mount of
+  the application root or `.env`, read-only input, and a dedicated writable
+  output directory. A 32 MiB private `/tmp` is created for the worker.
+- The worker also has CPU (25 seconds), address-space (1,536 MiB), output-file
+  (32 MiB), file-descriptor (32), process-count (16), and wall-clock (30 seconds)
+  limits by default. Provider and deployment secrets are not inherited. Tune
+  wall-clock, memory, CPU, and result-size limits with
+  `DOCUMENT_PARSER_TIMEOUT_SECONDS`, `DOCUMENT_PARSER_MEMORY_MB`,
+  `DOCUMENT_PARSER_CPU_SECONDS`, and `DOCUMENT_PARSER_MAX_OUTPUT_BYTES`.
+  Uploads fail closed if Bubblewrap is unavailable or the sandbox cannot start.
+- Bubblewrap is a Linux namespace/filesystem sandbox, not a VM: it shares the
+  host kernel and this configuration does not add a custom seccomp syscall
+  filter. Keep the host patched and retain the API process's separate service
+  account. Add malware/content scanning where required by the deployment threat
+  model.
 - Send upload audit events to durable, access-controlled storage with retention
   and alerting; application logs alone are not a complete audit system.
 - Encrypt/protect the SQLite database volume and backups. Move to shared

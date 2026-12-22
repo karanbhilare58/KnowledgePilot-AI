@@ -1,9 +1,11 @@
 import subprocess
 from io import BytesIO
+from pathlib import Path
 
 import pymupdf
 from docx import Document as DocxDocument
 
+from backend.api import ingestion as ingestion_module
 from backend.api.ingestion import DocumentIngestionService
 from backend.api.security import AuthenticatedPrincipal
 from backend.ingestion.chunking.schema import Chunk
@@ -224,13 +226,18 @@ def test_parser_timeout_fails_closed_without_embedding_or_indexing(monkeypatch):
 def test_parser_worker_receives_no_provider_or_deployment_secrets(monkeypatch, tmp_path):
     captured = {}
     service = DocumentIngestionService(FakeEncoder(), RecordingVectorStore())
-    source_path = tmp_path / "source.txt"
-    output_path = tmp_path / "parsed.json"
+    input_dir = tmp_path / "input"
+    output_dir = tmp_path / "output"
+    input_dir.mkdir()
+    output_dir.mkdir()
+    source_path = input_dir / "source.txt"
+    output_path = output_dir / "parsed.json"
     source_path.write_text("content", encoding="utf-8")
     monkeypatch.setenv("GROQ_API_KEY", "must-not-be-inherited")
     monkeypatch.setenv("QDRANT_API_KEY", "must-not-be-inherited")
 
     def fake_run(command, **kwargs):
+        captured["command"] = command
         captured["environment"] = kwargs["env"]
         output_path.write_text("[]", encoding="utf-8")
         return subprocess.CompletedProcess(command, 0)
@@ -238,5 +245,42 @@ def test_parser_worker_receives_no_provider_or_deployment_secrets(monkeypatch, t
     monkeypatch.setattr("backend.api.ingestion.subprocess.run", fake_run)
 
     assert service._parse_in_worker(source_path, output_path) == []
+    assert captured["environment"] == {}
     assert "GROQ_API_KEY" not in captured["environment"]
     assert "QDRANT_API_KEY" not in captured["environment"]
+    command = captured["command"]
+    assert "--unshare-all" in command
+    assert "--unshare-user" in command
+    assert "--disable-userns" in command
+    assert "--cap-drop" in command and command[command.index("--cap-drop") + 1] == "ALL"
+    assert command[command.index("--uid") + 1] == "65534"
+    assert command[command.index("--gid") + 1] == "65534"
+    assert "--ro-bind" in command
+    assert "--bind" in command
+    project_root = Path(ingestion_module.__file__).resolve().parents[2]
+    readonly_sources = [
+        command[index + 1]
+        for index, value in enumerate(command[:-2])
+        if value == "--ro-bind"
+    ]
+    assert str(project_root) not in readonly_sources
+    assert ".env" not in command
+
+
+def test_parser_fails_closed_when_bubblewrap_is_missing(monkeypatch, tmp_path):
+    service = DocumentIngestionService(FakeEncoder(), RecordingVectorStore())
+    input_dir = tmp_path / "input"
+    output_dir = tmp_path / "output"
+    input_dir.mkdir()
+    output_dir.mkdir()
+    source_path = input_dir / "source.txt"
+    output_path = output_dir / "parsed.json"
+    source_path.write_text("content", encoding="utf-8")
+    monkeypatch.setattr("backend.api.ingestion.shutil.which", lambda _: None)
+
+    try:
+        service._parse_in_worker(source_path, output_path)
+    except ValueError as exc:
+        assert "requires Bubblewrap" in str(exc)
+    else:  # pragma: no cover - assertion branch
+        raise AssertionError("Uploads must fail closed when the sandbox is missing")

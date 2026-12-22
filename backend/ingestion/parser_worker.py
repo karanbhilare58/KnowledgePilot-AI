@@ -32,6 +32,7 @@ def _apply_resource_limits(memory_bytes: int, cpu_seconds: int, output_bytes: in
     _set_limit(resource, "RLIMIT_CPU", cpu_seconds)
     _set_limit(resource, "RLIMIT_FSIZE", output_bytes)
     _set_limit(resource, "RLIMIT_NOFILE", 32)
+    _set_limit(resource, "RLIMIT_NPROC", 16)
     _set_limit(resource, "RLIMIT_CORE", 0)
 
 

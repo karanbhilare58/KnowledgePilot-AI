@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -119,39 +119,163 @@ class DocumentIngestionService:
         self.parser_max_output_bytes = parser_max_output_bytes
 
     def _parse_in_worker(self, source_path: Path, output_path: Path) -> list[Document]:
-        """Parse one upload in a resource-limited child process."""
+        """Parse one upload in a non-root, no-network Bubblewrap sandbox."""
 
         project_root = Path(__file__).resolve().parents[2]
-        command = [
-            sys.executable,
-            "-m",
-            "backend.ingestion.parser_worker",
-            "--source",
-            str(source_path),
-            "--output",
-            str(output_path),
-            "--max-pages",
-            str(self.max_document_pages),
-            "--max-characters",
-            str(self.max_extracted_characters),
-            "--memory-mb",
-            str(self.parser_memory_mb),
-            "--cpu-seconds",
-            str(self.parser_cpu_seconds),
-            "--max-output-bytes",
-            str(self.parser_max_output_bytes),
-        ]
-        # Do not pass application/provider credentials to the parser process.
-        worker_environment = {
-            "PATH": os.environ.get("PATH", ""),
-            "PYTHONPATH": str(project_root),
-            "PYTHONIOENCODING": "utf-8",
+        bubblewrap = shutil.which("bwrap")
+        if bubblewrap is None:
+            raise ValueError(
+                "Secure document parsing requires Bubblewrap (bwrap); "
+                "install it before accepting uploads"
+            )
+
+        input_dir = source_path.parent.resolve()
+        output_dir = output_path.parent.resolve()
+        if not input_dir.is_dir() or not output_dir.is_dir():
+            raise ValueError("Parser input/output directories are unavailable")
+        if input_dir == output_dir:
+            raise ValueError("Parser input and output directories must be separate")
+
+        # Prepare only the parent directories needed for explicit read-only
+        # mounts. The whole project root (which may contain .env) is never bound.
+        mount_directories = {
+            Path("/etc"),
+            Path("/input"),
+            Path("/output"),
+            project_root,
+            *project_root.parents,
+            *Path(sys.prefix).parents,
+            *Path(sys.base_prefix).parents,
         }
+        mount_directories = {
+            path
+            for path in mount_directories
+            if path != Path("/") and not path.is_relative_to("/usr")
+        }
+
+        command = [
+            bubblewrap,
+            "--unshare-all",
+            "--unshare-user",
+            "--die-with-parent",
+            "--new-session",
+            "--disable-userns",
+            "--uid",
+            "65534",
+            "--gid",
+            "65534",
+            "--cap-drop",
+            "ALL",
+        ]
+        for directory in sorted(mount_directories, key=lambda item: len(item.parts)):
+            command.extend(["--dir", str(directory)])
+
+        command.extend(
+            [
+                "--ro-bind",
+                "/usr",
+                "/usr",
+                "--ro-bind",
+                "/bin",
+                "/bin",
+                "--ro-bind",
+                "/lib",
+                "/lib",
+                "--ro-bind",
+                "/lib64",
+                "/lib64",
+            ]
+        )
+
+        # Python may live in a virtual environment outside /usr (as it does in
+        # the developer workspace). Mount only its two runtime prefixes.
+        runtime_prefixes = {
+            Path(sys.prefix).resolve(),
+            Path(sys.base_prefix).resolve(),
+        }
+        for prefix in sorted(runtime_prefixes, key=str):
+            if prefix != Path("/") and (
+                prefix == project_root or project_root.is_relative_to(prefix)
+            ):
+                raise ValueError(
+                    "Python runtime prefix would expose the application workspace"
+                )
+            if prefix != Path("/") and not prefix.is_relative_to("/usr"):
+                command.extend(["--ro-bind", str(prefix), str(prefix)])
+
+        command.extend(
+            [
+                "--ro-bind",
+                str(project_root / "backend"),
+                str(project_root / "backend"),
+                "--ro-bind",
+                "/etc/ld.so.cache",
+                "/etc/ld.so.cache",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--size",
+                str(32 * 1024 * 1024),
+                "--tmpfs",
+                "/tmp",
+                "--ro-bind",
+                str(input_dir),
+                "/input",
+                "--bind",
+                str(output_dir),
+                "/output",
+                "--chdir",
+                str(project_root),
+                "--clearenv",
+                "--setenv",
+                "HOME",
+                "/tmp",
+                "--setenv",
+                "TMPDIR",
+                "/tmp",
+                "--setenv",
+                "PATH",
+                f"{sys.prefix}/bin:/usr/bin",
+                "--setenv",
+                "PYTHONPATH",
+                str(project_root),
+                "--setenv",
+                "PYTHONIOENCODING",
+                "utf-8",
+                "--setenv",
+                "PYTHONDONTWRITEBYTECODE",
+                "1",
+                "--setenv",
+                "PYTHONNOUSERSITE",
+                "1",
+                "--setenv",
+                "LANG",
+                "C.UTF-8",
+                sys.executable,
+                "-m",
+                "backend.ingestion.parser_worker",
+                "--source",
+                f"/input/{source_path.name}",
+                "--output",
+                "/output/parsed-documents.json",
+                "--max-pages",
+                str(self.max_document_pages),
+                "--max-characters",
+                str(self.max_extracted_characters),
+                "--memory-mb",
+                str(self.parser_memory_mb),
+                "--cpu-seconds",
+                str(self.parser_cpu_seconds),
+                "--max-output-bytes",
+                str(self.parser_max_output_bytes),
+            ]
+        )
         try:
             completed = subprocess.run(
                 command,
                 cwd=project_root,
-                env=worker_environment,
+                env={},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -265,9 +389,18 @@ class DocumentIngestionService:
         self._validate_file_content(suffix, content)
 
         with TemporaryDirectory(prefix="knowledgepilot-upload-") as temp_dir:
-            temp_path = Path(temp_dir) / f"source{suffix}"
-            output_path = Path(temp_dir) / "parsed-documents.json"
+            temp_root = Path(temp_dir)
+            input_dir = temp_root / "input"
+            output_dir = temp_root / "output"
+            input_dir.mkdir(mode=0o755)
+            output_dir.mkdir(mode=0o777)
+            temp_path = input_dir / f"source{suffix}"
+            output_path = output_dir / "parsed-documents.json"
             temp_path.write_bytes(content)
+            temp_path.chmod(0o444)
+            # The host temporary root remains mode 0700, so this writable
+            # child directory is reachable only through the sandbox bind mount.
+            output_dir.chmod(0o777)
             parsed_documents = self._parse_in_worker(temp_path, output_path)
 
         if not parsed_documents:
