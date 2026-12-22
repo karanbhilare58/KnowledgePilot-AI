@@ -223,6 +223,25 @@ def test_health_route_is_public_and_contains_no_identity_data(api_setup):
     assert response.json() == {"status": "ok"}
 
 
+def test_api_responses_include_security_and_no_store_headers(api_setup):
+    client, _ = api_setup
+
+    health = client.get("/health")
+    unauthorized = client.post("/v1/search", json={"query": "Qdrant"})
+
+    for response in (health, unauthorized):
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert (
+            response.headers["permissions-policy"]
+            == "camera=(), microphone=(), geolocation=()"
+        )
+        assert response.headers["cache-control"] == "no-store"
+
+    assert unauthorized.status_code == 401
+
+
 def test_openapi_marks_search_as_bearer_authenticated(api_setup):
     client, _ = api_setup
 

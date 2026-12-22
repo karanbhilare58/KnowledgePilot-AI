@@ -336,6 +336,21 @@ def create_app(
             "issued by the configured identity provider."
         ),
     )
+
+    @app.middleware("http")
+    async def add_api_security_headers(request: Request, call_next):
+        """Apply baseline browser/cache protections to every API response."""
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.state.conversation_store = conversation_store
     app.state.answer_service = answer_service
     app.state.document_ingestion_service = document_ingestion_service

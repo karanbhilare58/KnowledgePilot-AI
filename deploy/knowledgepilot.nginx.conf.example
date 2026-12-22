@@ -1,0 +1,80 @@
+# Nginx HTTPS gateway example for a single-host KnowledgePilot deployment.
+# Replace api.example.com and provision its certificate before enabling this file.
+# Keep Uvicorn bound to 127.0.0.1:8000; do not expose the app port publicly.
+
+limit_req_zone $binary_remote_addr zone=knowledgepilot_api:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=knowledgepilot_upload:10m rate=2r/m;
+limit_conn_zone $binary_remote_addr zone=knowledgepilot_conn:10m;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name api.example.com;
+    return 308 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name api.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:KNOWLEDGEPILOT_TLS:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    server_tokens off;
+    client_max_body_size 10m;
+    client_header_timeout 15s;
+    client_body_timeout 30s;
+    send_timeout 60s;
+    keepalive_timeout 30s;
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Real-IP $remote_addr;
+    # Do not trust a client-supplied X-Forwarded-For value on a direct edge.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+
+    location = /health {
+        limit_req zone=knowledgepilot_api burst=10 nodelay;
+        limit_conn knowledgepilot_conn 10;
+        proxy_pass http://127.0.0.1:8000;
+    }
+
+    location = /v1/documents {
+        limit_req zone=knowledgepilot_upload burst=2 nodelay;
+        limit_conn knowledgepilot_conn 2;
+        proxy_pass http://127.0.0.1:8000;
+    }
+
+    # Preserve event-stream delivery: do not buffer verified SSE progress/results.
+    location ~ ^/v1/conversations/[^/]+/turns/stream$ {
+        limit_req zone=knowledgepilot_api burst=20 nodelay;
+        limit_conn knowledgepilot_conn 5;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_set_header Connection "";
+        proxy_pass http://127.0.0.1:8000;
+    }
+
+    location / {
+        limit_req zone=knowledgepilot_api burst=20 nodelay;
+        limit_conn knowledgepilot_conn 10;
+        proxy_pass http://127.0.0.1:8000;
+    }
+}
