@@ -191,3 +191,33 @@ def test_real_blinded_reviewer_worksheets_have_same_64_ids_and_no_provisional_fi
             loaded.append({row["query_id"] for row in rows})
 
     assert loaded[0] == loaded[1]
+
+
+def test_real_blinded_answerability_worksheets_cover_64_questions_without_labels():
+    review_root = ROOT / "experiments/retrieval/corpus"
+    worksheet_ids = []
+    forbidden_fields = {
+        "answerable",
+        "relevant_evidence",
+        "unanswerable_reason",
+        "split",
+        "fold_b_split",
+        "retrieval_score",
+        "gate_decision",
+    }
+    for reviewer in (1, 2):
+        path = review_root / f"HUMAN_ANSWERABILITY_REVIEWER_{reviewer}.csv"
+        with path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            rows = list(reader)
+            fields = set(reader.fieldnames or [])
+        assert not (fields & forbidden_fields)
+        assert len(rows) == 64
+        assert len({row["question_id"] for row in rows}) == 64
+        assert all(row["review_status"] == "pending" for row in rows)
+        assert all(not row["review_verdict"] for row in rows)
+        assert all(row["origin_source_commit"] for row in rows)
+        assert all(row["review_corpus_commit"] == "e149afef30cc4d6371ed5dca363646b81cd16ddd" for row in rows)
+        worksheet_ids.append([row["question_id"] for row in rows])
+
+    assert worksheet_ids[0] == worksheet_ids[1]

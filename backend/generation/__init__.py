@@ -23,6 +23,16 @@ from backend.generation.query_refinement import (
     QueryRefinementError,
     build_query_refinement_messages,
 )
+from backend.generation.question_evidence import (
+    QUESTION_EVIDENCE_VERIFICATION_JSON_SCHEMA,
+    LLMQuestionEvidenceVerifier,
+    QuestionEvidenceSufficiencyDecision,
+    QuestionEvidenceSufficiencyResult,
+    QuestionEvidenceVerificationError,
+    QuestionEvidenceVerifier,
+    build_question_evidence_verification_messages,
+    validate_question_evidence_sufficiency,
+)
 from backend.generation.schema import (
     AnswerClaim,
     CitationValidationReport,
@@ -49,6 +59,7 @@ from backend.generation.service import (
 __all__ = [
     "GENERATED_ANSWER_JSON_SCHEMA",
     "QUERY_REFINEMENT_JSON_SCHEMA",
+    "QUESTION_EVIDENCE_VERIFICATION_JSON_SCHEMA",
     "AnswerClaim",
     "AnswerGenerationResponse",
     "AnswerGenerationService",
@@ -65,7 +76,12 @@ __all__ = [
     "GeneratedAnswer",
     "LLMClaimEvidenceVerifier",
     "LLMQueryRefiner",
+    "LLMQuestionEvidenceVerifier",
     "QueryRefinementError",
+    "QuestionEvidenceSufficiencyDecision",
+    "QuestionEvidenceSufficiencyResult",
+    "QuestionEvidenceVerificationError",
+    "QuestionEvidenceVerifier",
     "SemanticVerificationDecision",
     "SemanticVerificationError",
     "SemanticVerificationResult",
@@ -74,9 +90,11 @@ __all__ = [
     "build_evidence_context",
     "build_generation_messages",
     "build_query_refinement_messages",
+    "build_question_evidence_verification_messages",
     "build_semantic_verification_messages",
     "parse_generated_answer",
     "render_markdown_answer",
     "validate_answer_citations",
+    "validate_question_evidence_sufficiency",
     "validate_semantic_verification",
 ]

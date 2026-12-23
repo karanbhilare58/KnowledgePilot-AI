@@ -19,6 +19,12 @@ from backend.generation.providers.base import (
     ChatCompletionRequest,
     ChatCompletionResponse,
 )
+from backend.generation.question_evidence import (
+    QuestionEvidenceSufficiencyDecision,
+    QuestionEvidenceSufficiencyResult,
+    QuestionEvidenceVerifier,
+    validate_question_evidence_sufficiency,
+)
 from backend.generation.schema import (
     CitationValidationReport,
     EvidenceContext,
@@ -59,6 +65,8 @@ class AnswerGenerationResponse(BaseModel):
     citation_validation: CitationValidationReport | None = None
     semantic_verification: SemanticVerificationResult | None = None
     semantic_decision: SemanticVerificationDecision | None = None
+    question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None
+    question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None
     provider: str | None = None
     model: str | None = None
 
@@ -73,12 +81,14 @@ class AnswerGenerationEvent:
 
 
 class AnswerGenerationService:
-    """Retrieve, gate, generate, then verify claims against cited evidence.
+    """Retrieve, gate, verify question sufficiency, generate, then verify claims.
 
     When no gate is injected, a default uncalibrated EvidenceSufficiencyGate
     is created. That gate fails closed and prevents any provider request.
+    When no question-evidence verifier is configured, generation also fails
+    closed after the score gate; retrieval similarity is not entailment.
     When no claim verifier is configured, generated factual claims are withheld.
-    Neither a gate threshold nor a semantic-verification provider is inferred.
+    No gate threshold or verifier is inferred.
     """
 
     def __init__(
@@ -87,6 +97,7 @@ class AnswerGenerationService:
         provider: ChatCompletionProvider,
         *,
         claim_verifier: ClaimEvidenceVerifier | None = None,
+        question_evidence_verifier: QuestionEvidenceVerifier | None = None,
         evidence_gate: EvidenceSufficiencyGate | None = None,
         max_passages: int = 8,
         max_characters: int = 12_000,
@@ -100,6 +111,7 @@ class AnswerGenerationService:
         self.retriever = retriever
         self.provider = provider
         self.claim_verifier = claim_verifier
+        self.question_evidence_verifier = question_evidence_verifier
         self.evidence_gate = evidence_gate or EvidenceSufficiencyGate()
         self.max_passages = max_passages
         self.max_characters = max_characters
@@ -130,13 +142,13 @@ class AnswerGenerationService:
             max_passages=self.max_passages,
             max_characters=self.max_characters,
         )
-        if current_question is not None:
-            normalized_question = current_question.strip()
-            if not normalized_question or len(normalized_question) > 2_000:
-                raise ValueError(
-                    "current_question must contain between 1 and 2000 characters"
-                )
-            context = context.model_copy(update={"question": normalized_question})
+        question_source = request.query if current_question is None else current_question
+        normalized_question = question_source.strip()
+        if not normalized_question or len(normalized_question) > 2_000:
+            raise ValueError(
+                "The answer question must contain between 1 and 2000 characters"
+            )
+        context = context.model_copy(update={"question": normalized_question})
         if not context.passages:
             return self._abstained_response(
                 retrieval,
@@ -145,11 +157,22 @@ class AnswerGenerationService:
                 context=context,
             )
 
+        question_result, question_decision = self._verify_question_evidence(context)
+        if not question_decision.can_generate_answer:
+            return self._abstained_response(
+                retrieval,
+                decision,
+                self._question_evidence_abstention_reason(question_decision),
+                context=context,
+                question_evidence_verification=question_result,
+                question_evidence_decision=question_decision,
+            )
+
         provider_request = ChatCompletionRequest(
             messages=build_generation_messages(
                 context,
                 conversation_history=conversation_history,
-                current_question=current_question or request.query,
+                current_question=normalized_question,
             ),
             temperature=self.temperature,
             max_completion_tokens=self.max_completion_tokens,
@@ -163,6 +186,8 @@ class AnswerGenerationService:
             decision,
             context,
             completion,
+            question_evidence_verification=question_result,
+            question_evidence_decision=question_decision,
         )
 
     def answer_stream(
@@ -205,13 +230,13 @@ class AnswerGenerationService:
             max_passages=self.max_passages,
             max_characters=self.max_characters,
         )
-        if current_question is not None:
-            normalized_question = current_question.strip()
-            if not normalized_question or len(normalized_question) > 2_000:
-                raise ValueError(
-                    "current_question must contain between 1 and 2000 characters"
-                )
-            context = context.model_copy(update={"question": normalized_question})
+        question_source = request.query if current_question is None else current_question
+        normalized_question = question_source.strip()
+        if not normalized_question or len(normalized_question) > 2_000:
+            raise ValueError(
+                "The answer question must contain between 1 and 2000 characters"
+            )
+        context = context.model_copy(update={"question": normalized_question})
         if not context.passages:
             response = self._abstained_response(
                 retrieval,
@@ -224,11 +249,34 @@ class AnswerGenerationService:
             )
             return
 
+        question_result, question_decision = self._verify_question_evidence(context)
+        yield AnswerGenerationEvent(
+            "question.evidence",
+            {
+                "can_generate_answer": question_decision.can_generate_answer,
+                "verdict": question_decision.verdict,
+                "reason": question_decision.reason,
+            },
+        )
+        if not question_decision.can_generate_answer:
+            response = self._abstained_response(
+                retrieval,
+                decision,
+                self._question_evidence_abstention_reason(question_decision),
+                context=context,
+                question_evidence_verification=question_result,
+                question_evidence_decision=question_decision,
+            )
+            yield AnswerGenerationEvent(
+                "answer.verified", {"status": response.answer.status}, response
+            )
+            return
+
         provider_request = ChatCompletionRequest(
             messages=build_generation_messages(
                 context,
                 conversation_history=conversation_history,
-                current_question=current_question or request.query,
+                current_question=normalized_question,
             ),
             temperature=self.temperature,
             max_completion_tokens=self.max_completion_tokens,
@@ -291,6 +339,8 @@ class AnswerGenerationService:
             decision,
             context,
             completion,
+            question_evidence_verification=question_result,
+            question_evidence_decision=question_decision,
         )
         yield AnswerGenerationEvent(
             "answer.verified", {"status": response.answer.status}, response
@@ -302,6 +352,9 @@ class AnswerGenerationService:
         decision: EvidenceGateDecision,
         context: EvidenceContext,
         completion: ChatCompletionResponse,
+        *,
+        question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None,
+        question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None,
     ) -> AnswerGenerationResponse:
         """Parse and validate one complete provider response before returning it."""
 
@@ -323,6 +376,8 @@ class AnswerGenerationService:
                 answer=generated_answer,
                 evidence_context=context,
                 citation_validation=citation_report,
+                question_evidence_verification=question_evidence_verification,
+                question_evidence_decision=question_evidence_decision,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -334,6 +389,8 @@ class AnswerGenerationService:
                 answer=generated_answer,
                 evidence_context=context,
                 citation_validation=citation_report,
+                question_evidence_verification=question_evidence_verification,
+                question_evidence_decision=question_evidence_decision,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -353,6 +410,8 @@ class AnswerGenerationService:
                 answer=withheld,
                 evidence_context=context,
                 citation_validation=citation_report,
+                question_evidence_verification=question_evidence_verification,
+                question_evidence_decision=question_evidence_decision,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -377,8 +436,79 @@ class AnswerGenerationService:
             citation_validation=citation_report,
             semantic_verification=semantic_result,
             semantic_decision=semantic_decision,
+            question_evidence_verification=question_evidence_verification,
+            question_evidence_decision=question_evidence_decision,
             provider=completion.provider,
             model=completion.model,
+        )
+
+    def _verify_question_evidence(
+        self, context: EvidenceContext
+    ) -> tuple[
+        QuestionEvidenceSufficiencyResult | None,
+        QuestionEvidenceSufficiencyDecision,
+    ]:
+        """Run the pre-generation check and convert every failure into abstention."""
+
+        if self.question_evidence_verifier is None:
+            return None, QuestionEvidenceSufficiencyDecision(
+                valid=False,
+                can_generate_answer=False,
+                reason="verifier_not_configured",
+                errors=["Question-level evidence verification is not configured."],
+            )
+
+        try:
+            result = self.question_evidence_verifier.verify(context.question, context)
+            if not isinstance(result, QuestionEvidenceSufficiencyResult):
+                raise TypeError("Question verifier returned an unsupported result type")
+            decision = validate_question_evidence_sufficiency(context, result)
+        except Exception:  # noqa: BLE001 - any verifier failure must fail closed
+            return None, QuestionEvidenceSufficiencyDecision(
+                valid=False,
+                can_generate_answer=False,
+                reason="verifier_failed",
+                errors=["Question-level evidence verification failed."],
+            )
+        return result, decision
+
+    @staticmethod
+    def _question_evidence_abstention_reason(
+        decision: QuestionEvidenceSufficiencyDecision,
+    ) -> str:
+        reasons = {
+            "verifier_not_configured": (
+                "Question-level evidence verification is not configured. "
+                "Answer generation was blocked."
+            ),
+            "verifier_failed": (
+                "Question-level evidence verification failed. "
+                "Answer generation was blocked."
+            ),
+            "invalid_evidence_reference": (
+                "The question verifier referenced evidence outside the supplied "
+                "context. Answer generation was blocked."
+            ),
+            "insufficient_evidence": (
+                "insufficient evidence: the retrieved passages do not support "
+                "the complete question. "
+                "Answer generation was blocked."
+            ),
+            "conflicting_evidence": (
+                "conflicting evidence: the retrieved passages contain materially "
+                "incompatible information. "
+                "Answer generation was blocked."
+            ),
+            "ambiguous_question_or_evidence": (
+                "ambiguous question or evidence: the question or passages admit "
+                "multiple material interpretations. "
+                "Answer generation was blocked."
+            ),
+        }
+        return reasons.get(
+            decision.reason,
+            "Question-level evidence sufficiency was not established. "
+            "Answer generation was blocked.",
         )
 
     @staticmethod
@@ -409,6 +539,8 @@ class AnswerGenerationService:
         reason: str,
         *,
         context: EvidenceContext | None = None,
+        question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None,
+        question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None,
     ) -> AnswerGenerationResponse:
         return AnswerGenerationResponse(
             retrieval=retrieval,
@@ -419,4 +551,6 @@ class AnswerGenerationService:
                 abstention_reason=reason,
             ),
             evidence_context=context,
+            question_evidence_verification=question_evidence_verification,
+            question_evidence_decision=question_evidence_decision,
         )

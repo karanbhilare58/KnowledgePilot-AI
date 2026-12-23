@@ -31,6 +31,7 @@ from backend.generation.providers.groq import (
     DEFAULT_GROQ_MODEL,
     GroqChatCompletionProvider,
 )
+from backend.generation.question_evidence import LLMQuestionEvidenceVerifier
 from backend.generation.semantic_verification import LLMClaimEvidenceVerifier
 from backend.generation.service import AnswerGenerationResponse, AnswerGenerationService
 from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
@@ -149,6 +150,35 @@ class TimedClaimVerifier:
             {
                 "latency_ms": (time.perf_counter() - started) * 1_000,
                 "error_type": None,
+            }
+        )
+        return result
+
+
+class TimedQuestionEvidenceVerifier:
+    """Measure the pre-generation question-to-evidence check separately."""
+
+    def __init__(self, verifier: LLMQuestionEvidenceVerifier) -> None:
+        self.verifier = verifier
+        self.events: list[dict[str, Any]] = []
+
+    def verify(self, question: str, context: Any) -> Any:
+        started = time.perf_counter()
+        try:
+            result = self.verifier.verify(question, context)
+        except Exception as exc:
+            self.events.append(
+                {
+                    "latency_ms": (time.perf_counter() - started) * 1_000,
+                    "error_type": type(exc).__name__,
+                }
+            )
+            raise
+        self.events.append(
+            {
+                "latency_ms": (time.perf_counter() - started) * 1_000,
+                "error_type": None,
+                "verdict": result.verdict,
             }
         )
         return result
@@ -471,10 +501,14 @@ def run_test_queries(
     """Run one bounded end-to-end answer attempt per selected test query."""
 
     timed_retriever = TimedRetriever(retriever)
+    question_verifier = TimedQuestionEvidenceVerifier(
+        LLMQuestionEvidenceVerifier(verifier.verifier.provider)
+    )
     service = AnswerGenerationService(
         timed_retriever,
         answer_provider,
         claim_verifier=verifier,
+        question_evidence_verifier=question_verifier,
         evidence_gate=gate,
         max_passages=8,
         max_characters=max_context_characters,
@@ -487,6 +521,7 @@ def run_test_queries(
         retrieval_start = len(timed_retriever.events)
         generation_start = len(answer_provider.events)
         verification_start = len(verifier.events)
+        question_verification_start = len(question_verifier.events)
         verifier_provider_start = len(verifier.verifier.provider.events)
         started = time.perf_counter()
         response: AnswerGenerationResponse | None = None
@@ -502,12 +537,18 @@ def run_test_queries(
         retrieval_events = timed_retriever.events[retrieval_start:]
         generation_events = answer_provider.events[generation_start:]
         verification_events = verifier.events[verification_start:]
+        question_verification_events = question_verifier.events[
+            question_verification_start:
+        ]
         verifier_provider_events = verifier.verifier.provider.events[
             verifier_provider_start:
         ]
         retrieval_ms = sum(event["latency_ms"] for event in retrieval_events)
         generation_ms = sum(event["latency_ms"] for event in generation_events)
         verification_ms = sum(event["latency_ms"] for event in verification_events)
+        question_verification_ms = sum(
+            event["latency_ms"] for event in question_verification_events
+        )
 
         retrieval_response = (
             response.retrieval
@@ -539,6 +580,16 @@ def run_test_queries(
             [check.verdict for check in response.semantic_verification.checks]
             if response is not None and response.semantic_verification is not None
             else []
+        )
+        question_evidence_result = (
+            getattr(response, "question_evidence_verification", None)
+            if response is not None
+            else None
+        )
+        question_evidence_decision = (
+            getattr(response, "question_evidence_decision", None)
+            if response is not None
+            else None
         )
         gate_decision = response.evidence_decision if response is not None else None
         gate_evaluation_error: Exception | None = None
@@ -614,6 +665,26 @@ def run_test_queries(
                     else []
                 ),
                 "semantic_verdicts": semantic_verdicts,
+                "question_evidence_verdict": (
+                    question_evidence_result.verdict
+                    if question_evidence_result is not None
+                    else None
+                ),
+                "question_evidence_decision_valid": (
+                    question_evidence_decision.valid
+                    if question_evidence_decision is not None
+                    else None
+                ),
+                "question_evidence_can_generate": (
+                    question_evidence_decision.can_generate_answer
+                    if question_evidence_decision is not None
+                    else None
+                ),
+                "question_evidence_reason": (
+                    question_evidence_decision.reason
+                    if question_evidence_decision is not None
+                    else None
+                ),
                 "abstention_reason": (
                     response.answer.abstention_reason
                     if response is not None
@@ -626,11 +697,14 @@ def run_test_queries(
                     "retrieval": retrieval_ms,
                     "generation_provider": generation_ms,
                     "semantic_verification": verification_ms,
+                    "question_evidence_verification": question_verification_ms,
                     "end_to_end": total_ms,
                 },
                 "provider_calls": {
                     "generation": len(generation_events),
                     "verification": len(verifier_provider_events),
+                    "claim_verification": len(verification_events),
+                    "question_evidence_verification": len(question_verification_events),
                 },
                 "top_results": top_results,
             }
@@ -723,12 +797,33 @@ def build_markdown_report(report: dict[str, Any]) -> str:
         ("These verdicts are generated by the configured LLM verifier. They are "
         "not independent human labels or a proof of factual correctness."),
         "",
+        "## Pre-generation question evidence sufficiency",
+        "",
+        f"- Verification attempts: {report['question_evidence_verification']['attempt_count']}",
+        f"- Verdicts: {json.dumps(report['question_evidence_verification']['verdict_counts'], sort_keys=True)}",
+        (
+            f"- Generation allowed / blocked: "
+            f"{report['question_evidence_verification']['generation_allowed_count']} / "
+            f"{report['question_evidence_verification']['generation_blocked_count']}"
+        ),
+        f"- Verifier failures: {report['question_evidence_verification']['verification_failure_count']}",
+        "",
+        ("The pre-generation verifier is an LLM judgment over the original question "
+         "and bounded passages. It is fail-closed on non-sufficient, malformed, or "
+         "unverifiable results, but it is not a formal entailment proof."),
+        "",
         "## Latency and operational behavior",
         "",
         "| Stage | Mean ms | Median ms | p95 ms | Samples |",
         "|---|---:|---:|---:|---:|",
     ]
-    for stage in ("retrieval", "generation_provider", "semantic_verification", "end_to_end"):
+    for stage in (
+        "retrieval",
+        "question_evidence_verification",
+        "generation_provider",
+        "semantic_verification",
+        "end_to_end",
+    ):
         item = latency[stage]
         lines.append(
             f"| {stage} | {item['mean_ms']:.1f} | {item['median_ms']:.1f} | "
@@ -738,7 +833,9 @@ def build_markdown_report(report: dict[str, Any]) -> str:
         [
             "",
             f"- Generation provider calls: {report['provider_calls']['generation']}",
-            f"- Verification provider calls: {report['provider_calls']['verification']}",
+            f"- Total verifier provider calls: {report['provider_calls']['verification']}",
+            f"- Pre-generation question verifier calls: {report['provider_calls']['question_evidence_verification']}",
+            f"- Post-generation claim verifier calls: {report['provider_calls']['claim_verification']}",
             f"- Error stages: {json.dumps(report['error_stage_counts'], sort_keys=True)}",
             f"- Gate decisions: {json.dumps(report['gate_reason_counts'], sort_keys=True)}",
             "",
@@ -928,6 +1025,7 @@ def main(argv: list[str] | None = None) -> None:
             "max_context_characters": args.max_context_characters,
             "max_completion_tokens": args.max_completion_tokens,
             "verifier_max_completion_tokens": args.verifier_max_completion_tokens,
+            "answer_pipeline_version": "question-evidence-v1",
             "top_k": TOP_K,
             "candidate_k": CANDIDATE_K,
         }
@@ -1030,6 +1128,13 @@ def main(argv: list[str] | None = None) -> None:
             "retrieval": summarize_latency(
                 [row["latency_ms"]["retrieval"] for row in rows]
             ),
+            "question_evidence_verification": summarize_latency(
+                [
+                    row["latency_ms"]["question_evidence_verification"]
+                    for row in rows
+                    if row["provider_calls"]["question_evidence_verification"]
+                ]
+            ),
             "generation_provider": summarize_latency(
                 [
                     row["latency_ms"]["generation_provider"]
@@ -1041,7 +1146,7 @@ def main(argv: list[str] | None = None) -> None:
                 [
                     row["latency_ms"]["semantic_verification"]
                     for row in rows
-                    if row["provider_calls"]["verification"]
+                    if row["provider_calls"]["claim_verification"]
                 ]
             ),
             "end_to_end": summarize_latency(
@@ -1057,6 +1162,35 @@ def main(argv: list[str] | None = None) -> None:
         )
         generation_calls = sum(row["provider_calls"]["generation"] for row in rows)
         verification_calls = sum(row["provider_calls"]["verification"] for row in rows)
+        claim_verification_calls = sum(
+            row["provider_calls"]["claim_verification"] for row in rows
+        )
+        question_evidence_verification_calls = sum(
+            row["provider_calls"]["question_evidence_verification"]
+            for row in rows
+        )
+        question_evidence_verdict_counts = Counter(
+            row["question_evidence_verdict"]
+            for row in rows
+            if row["question_evidence_verdict"] is not None
+        )
+        question_evidence_allowed_count = sum(
+            row["question_evidence_can_generate"] is True for row in rows
+        )
+        question_evidence_blocked_count = sum(
+            row["question_evidence_decision_valid"] is True
+            and row["question_evidence_can_generate"] is False
+            for row in rows
+        )
+        question_evidence_failure_count = sum(
+            row["question_evidence_reason"]
+            in {
+                "verifier_not_configured",
+                "verifier_failed",
+                "invalid_evidence_reference",
+            }
+            for row in rows
+        )
         answerable_count = sum(bool(item["answerable"]) for item in selected_queries)
         unanswerable_count = len(selected_queries) - answerable_count
         limitations = (
@@ -1104,6 +1238,8 @@ def main(argv: list[str] | None = None) -> None:
                 "generation": generation_calls,
                 "verification": verification_calls,
                 "total": generation_calls + verification_calls,
+                "claim_verification": claim_verification_calls,
+                "question_evidence_verification": question_evidence_verification_calls,
             },
             "evidence_gate": {
                 "score_type": score_type,
@@ -1115,6 +1251,13 @@ def main(argv: list[str] | None = None) -> None:
             },
             "answerability": answerability,
             "citations": citations,
+            "question_evidence_verification": {
+                "attempt_count": question_evidence_verification_calls,
+                "verdict_counts": dict(question_evidence_verdict_counts),
+                "generation_allowed_count": question_evidence_allowed_count,
+                "generation_blocked_count": question_evidence_blocked_count,
+                "verification_failure_count": question_evidence_failure_count,
+            },
             "semantic_verification": semantic_metrics,
             "latency": latency,
             "gate_reason_counts": dict(gate_reasons),

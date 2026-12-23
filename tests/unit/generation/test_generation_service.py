@@ -9,6 +9,7 @@ from backend.generation.providers.base import (
     ChatCompletionRequest,
     ChatCompletionResponse,
 )
+from backend.generation.question_evidence import QuestionEvidenceSufficiencyResult
 from backend.generation.semantic_verification import (
     ClaimEvidenceCheck,
     SemanticVerificationError,
@@ -88,6 +89,34 @@ class FakeClaimVerifier:
         return SemanticVerificationResult(checks=checks)
 
 
+class FakeQuestionEvidenceVerifier:
+    def __init__(self, verdict: str = "sufficient", error: Exception | None = None):
+        self.verdict = verdict
+        self.error = error
+        self.calls = []
+
+    def verify(self, question, context):
+        self.calls.append((question, context))
+        if self.error is not None:
+            raise self.error
+        return QuestionEvidenceSufficiencyResult(
+            verdict=self.verdict,
+            supporting_evidence_ids=(
+                [passage.evidence_id for passage in context.passages]
+                if self.verdict == "sufficient"
+                else []
+            ),
+            rationale=f"Fake verifier verdict: {self.verdict}",
+        )
+
+
+def make_service(*args, **kwargs):
+    """Make test generation explicit about its pre-generation evidence verdict."""
+
+    kwargs.setdefault("question_evidence_verifier", FakeQuestionEvidenceVerifier())
+    return AnswerGenerationService(*args, **kwargs)
+
+
 def make_hit(
     *,
     chunk_id: str = "chunk-1",
@@ -131,7 +160,7 @@ def test_default_uncalibrated_gate_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -153,7 +182,7 @@ def test_empty_retrieval_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval())
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -172,7 +201,7 @@ def test_below_threshold_abstains_without_calling_provider():
     retriever = FakeRetriever(make_retrieval(make_hit(score=0.4)))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -191,7 +220,7 @@ def test_calibrated_test_gate_generates_then_semantically_verifies():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -209,6 +238,9 @@ def test_calibrated_test_gate_generates_then_semantically_verifies():
     assert result.semantic_verification is not None
     assert result.semantic_decision is not None
     assert result.semantic_decision.valid is True
+    assert result.question_evidence_verification is not None
+    assert result.question_evidence_decision is not None
+    assert result.question_evidence_decision.can_generate_answer is True
     assert result.semantic_decision.supported_claim_count == 1
     assert result.evidence_context is not None
     assert result.evidence_context.passages[0].evidence_id == "chunk-1"
@@ -235,7 +267,7 @@ def test_streamed_answer_withholds_text_until_citation_and_semantic_checks_pass(
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -248,6 +280,7 @@ def test_streamed_answer_withholds_text_until_citation_and_semantic_checks_pass(
         "retrieval.started",
         "retrieval.completed",
         "evidence.gate",
+        "question.evidence",
         "generation.started",
         "generation.progress",
         "answer.verified",
@@ -264,7 +297,7 @@ def test_streamed_answer_withholds_text_until_citation_and_semantic_checks_pass(
 def test_streamed_answer_abstains_before_provider_when_gate_is_uncalibrated():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
-    service = AnswerGenerationService(retriever, provider)
+    service = make_service(retriever, provider)
 
     events = list(service.answer_stream(make_request()))
 
@@ -303,7 +336,7 @@ def test_closing_streamed_answer_closes_provider_and_never_verifies_partial_json
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = CloseTrackingProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -314,6 +347,7 @@ def test_closing_streamed_answer_closes_provider_and_never_verifies_partial_json
     assert next(events).event == "retrieval.started"
     assert next(events).event == "retrieval.completed"
     assert next(events).event == "evidence.gate"
+    assert next(events).event == "question.evidence"
     assert next(events).event == "generation.started"
     assert next(events).event == "generation.progress"
     events.close()
@@ -326,7 +360,7 @@ def test_service_passes_conversation_history_as_untrusted_prompt_context():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -354,7 +388,7 @@ def test_service_passes_conversation_history_as_untrusted_prompt_context():
     result = service.answer(
         make_request(),
         conversation_history=history,
-        current_question="What about refresh?",
+        current_question="  What about refresh?  ",
     )
 
     payload = json.loads(
@@ -371,6 +405,44 @@ def test_service_passes_conversation_history_as_untrusted_prompt_context():
     assert verifier.calls[0][1].question == "What about refresh?"
 
 
+@pytest.mark.parametrize("current_question", ["", "   "])
+def test_service_rejects_explicitly_blank_follow_up_question(current_question):
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    question_verifier = FakeQuestionEvidenceVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        question_evidence_verifier=question_verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    with pytest.raises(ValueError, match="between 1 and 2000 characters"):
+        service.answer(make_request(), current_question=current_question)
+
+    assert provider.requests == []
+    assert question_verifier.calls == []
+
+
+@pytest.mark.parametrize("current_question", ["", "   "])
+def test_stream_rejects_explicitly_blank_follow_up_question(current_question):
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    question_verifier = FakeQuestionEvidenceVerifier()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        question_evidence_verifier=question_verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    with pytest.raises(ValueError, match="between 1 and 2000 characters"):
+        list(service.answer_stream(make_request(), current_question=current_question))
+
+    assert provider.requests == []
+    assert question_verifier.calls == []
+
+
 def test_model_cannot_cite_an_id_outside_the_context():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider(
@@ -378,7 +450,7 @@ def test_model_cannot_cite_an_id_outside_the_context():
         '"evidence_ids":["not-in-context"]}],"abstention_reason":null}'
     )
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -402,7 +474,7 @@ def test_provider_generated_abstention_is_preserved():
         '"The manual does not specify that setting."}'
     )
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -421,7 +493,7 @@ def test_provider_generated_abstention_is_preserved():
 def test_missing_semantic_verifier_withholds_generated_claims():
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
@@ -436,12 +508,78 @@ def test_missing_semantic_verifier_withholds_generated_claims():
     assert result.semantic_verification is None
 
 
+def test_missing_question_evidence_verifier_blocks_generation():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        claim_verifier=FakeClaimVerifier(),
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "not configured" in result.answer.abstention_reason
+    assert result.question_evidence_verification is None
+    assert result.question_evidence_decision is not None
+    assert result.question_evidence_decision.valid is False
+    assert result.question_evidence_decision.can_generate_answer is False
+    assert provider.requests == []
+
+
+@pytest.mark.parametrize("verdict", ["insufficient", "conflicting", "ambiguous"])
+def test_non_sufficient_question_verdict_blocks_answer_provider(verdict):
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    question_verifier = FakeQuestionEvidenceVerifier(verdict=verdict)
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        question_evidence_verifier=question_verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert verdict in result.answer.abstention_reason
+    assert result.question_evidence_decision is not None
+    assert result.question_evidence_decision.valid is True
+    assert result.question_evidence_decision.can_generate_answer is False
+    assert question_verifier.calls[0][0] == make_request().query
+    assert provider.requests == []
+
+
+def test_question_verifier_exception_fails_closed_before_generation():
+    retriever = FakeRetriever(make_retrieval(make_hit()))
+    provider = FakeProvider()
+    question_verifier = FakeQuestionEvidenceVerifier(
+        error=RuntimeError("verifier service unavailable")
+    )
+    service = AnswerGenerationService(
+        retriever,
+        provider,
+        question_evidence_verifier=question_verifier,
+        evidence_gate=EvidenceSufficiencyGate({"cosine": 0.8}),
+    )
+
+    result = service.answer(make_request())
+
+    assert result.answer.status == "abstained"
+    assert "verification failed" in result.answer.abstention_reason
+    assert result.question_evidence_decision is not None
+    assert result.question_evidence_decision.reason == "verifier_failed"
+    assert provider.requests == []
+
+
 @pytest.mark.parametrize("verdict", ["contradicted", "insufficient"])
 def test_semantically_unverified_answer_is_withheld(verdict):
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
     verifier = FakeClaimVerifier(verdict=verdict)
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -473,7 +611,7 @@ def test_invalid_verifier_output_is_not_returned_as_an_answer():
 
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=InvalidVerifier(),
@@ -488,7 +626,7 @@ def test_no_usable_passages_abstains_before_provider_call():
     retriever = FakeRetriever(make_retrieval(make_hit(text="   ")))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -509,7 +647,7 @@ def test_passage_over_context_budget_abstains_before_provider_call():
     retriever = FakeRetriever(make_retrieval(make_hit(text="x" * 20)))
     provider = FakeProvider()
     verifier = FakeClaimVerifier()
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=verifier,
@@ -528,7 +666,7 @@ def test_provider_failure_is_not_silently_converted_into_an_answer():
     provider_error = RuntimeError("provider offline")
     retriever = FakeRetriever(make_retrieval(make_hit()))
     provider = FakeProvider(error=provider_error)
-    service = AnswerGenerationService(
+    service = make_service(
         retriever,
         provider,
         claim_verifier=FakeClaimVerifier(),
@@ -544,7 +682,7 @@ def test_service_rejects_invalid_context_limits():
     provider = FakeProvider()
 
     with pytest.raises(ValueError, match="max_characters"):
-        AnswerGenerationService(
+        make_service(
             retriever,
             provider,
             max_characters=0,

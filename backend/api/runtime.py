@@ -15,7 +15,11 @@ from backend.api.ingestion import DocumentIngestionService
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
 from backend.conversations import SQLiteConversationStore
-from backend.generation import AnswerGenerationService, LLMClaimEvidenceVerifier
+from backend.generation import (
+    AnswerGenerationService,
+    LLMClaimEvidenceVerifier,
+    LLMQuestionEvidenceVerifier,
+)
 from backend.generation.providers.groq import GroqChatCompletionProvider
 from backend.ingestion.embedding import (
     DEFAULT_QUERY_INSTRUCTION,
@@ -159,6 +163,9 @@ def create_app_from_environment() -> FastAPI:
                 retriever,
                 answer_provider,
                 claim_verifier=LLMClaimEvidenceVerifier(verifier_provider),
+                question_evidence_verifier=LLMQuestionEvidenceVerifier(
+                    verifier_provider
+                ),
             )
         app = create_app(
             retriever,
