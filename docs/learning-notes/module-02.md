@@ -90,9 +90,29 @@ The live Groq evaluation used `openai/gpt-oss-120b` through `GROQ_VERIFIER_MODEL
 - `summarize_human_qrel_agreement.py`, the blinded worksheets, and adjudication queue remain available only as optional future research artefacts. They do not block the current project scope and must not be represented as completed human agreement.
 - AI source-grounded validation does not establish independent-human agreement or externally verified gold labels. The runtime evidence gate remains closed because current false-acceptance risk is too high and the evaluation corpus is small.
 
+**Task 12 — Pre-generation question evidence sufficiency: complete and pushed.**
+
+- The `QuestionEvidenceVerifier` checks the complete normalized current question against the bounded retrieved passages before the answer-generation provider is called.
+- Only a valid `sufficient` verdict with evidence IDs present in the supplied context allows generation. Missing verifier configuration, provider failures, invalid IDs, malformed responses, and `insufficient`, `conflicting`, or `ambiguous` verdicts fail closed.
+- The existing post-generation claim verifier remains a separate second layer. Synchronous and SSE paths share the same gate; SSE emits the question-evidence result before the generation-started event.
+- The model verifier is a fallible classifier, not a formal entailment proof. See `docs/learning-notes/task-12-question-evidence-sufficiency.md`.
+
+**Task 13 — Independent human answerability review tooling: complete and pushed.**
+
+- Two blinded worksheets cover the 64 external v4 questions against the frozen 14-document corpus. They are retrospective, not an untouched test set, and currently require two independent human reviewers.
+- `validate_human_answerability_reviews.py` checks pinned metadata and exact source quotes, calculates nominal four-way Cohen's kappa only for rows reviewed by both distinct reviewers, and creates a third-reviewer queue for disagreements, flags, and low-confidence rows.
+- No human labels or agreement results are claimed until the returned worksheets are validated. See `docs/learning-notes/task-13-human-answerability-review-tooling.md`.
+
+**Task 14 — Remote Qdrant authentication and live scope validation: complete and pushed.**
+
+- Runtime Qdrant configuration now permits HTTP without a key only for loopback development. A non-loopback endpoint must use HTTPS and provide a non-empty `QDRANT_API_KEY` before the client is constructed.
+- The opt-in `tests/integration/test_live_qdrant_tenant_scope.py` uses a uniquely named temporary collection on a real Qdrant endpoint and verifies owner-only and tenant-reader filters, including exclusion of another tenant and legacy records without tenant metadata. The collection is removed during cleanup.
+- The live development instance ran Qdrant 1.20.3, reported healthy/ready, and had REST/gRPC ports bound to loopback. Owner and tenant-scope assertions passed against the real server.
+- This does not prove that a remote Qdrant server enforces the configured API key or that production network, identity, key rotation, backup, and restore controls are deployed.
+
 ## Post-plan API hardening and production exit gate
 
-The 11 planned implementation tasks are complete. Additional API hardening was added after the plan review:
+The 14 planned implementation tasks are complete. Additional API hardening was added after the plan review:
 
 - `POST /v1/documents` accepts a bounded raw upload body and an `X-Filename` header. It requires the verified `documents:write` scope.
 - The ingestion service accepts PDF, DOCX, TXT, and HTML; checks PDF signatures, UTF-8 text, and DOCX ZIP structure; rejects path-like filenames; and enforces file-byte, PDF-page, and chunk-count limits.
@@ -112,7 +132,7 @@ These changes close several code-level gaps, but they do **not** make the system
 | Evidence sufficiency | Hybrid source-held-out diagnostics falsely accepted 19/32 unanswerable prompts (59.4%). The runtime gate is unconfigured and fail-closed. | Obtain a larger independently reviewed document-level holdout; improve false acceptance without hiding false abstention; calibrate and validate thresholds on data not used for tuning. |
 | End-to-end answer quality | Previous two-fold Groq run had 25 quota failures and only 34/64 completed answer/abstention decisions. Dataset v4 has no canonical natural-language answer keys. | Complete an adequately provisioned, quota-clean full run and add answer correctness/completeness judgments with documented limitations. Report every failure and abstention. |
 | Evaluation independence | The 64-row qrel file is AI source-audited and mechanically checked, not independently verified gold truth. | Expand the source corpus and create an untouched document-level evaluation set. Obtain independent labels where feasible; do not describe the AI audit as human agreement. |
-| Identity and index | OIDC issuer/JWKS/audience in `.env.example` are placeholders. Existing chunks may lack trusted tenant/owner payloads. | Configure and test the actual identity provider, then re-ingest/re-index documents with verified tenant/owner metadata. |
+| Identity and index | OIDC issuer/JWKS/audience in `.env.example` are placeholders. Existing chunks may lack trusted tenant/owner payloads. Remote Qdrant requires HTTPS and an API key in runtime config; live local tenant/owner filtering passed. | Configure and test the actual identity provider, enable and test Qdrant server-side API-key enforcement, then re-ingest/re-index documents with verified tenant/owner metadata. |
 | Upload and API perimeter | App quotas, per-principal limits, API security headers, a single-host Nginx HTTPS/rate-limit template, and a Bubblewrap namespace sandbox for parsing exist. The Nginx template is not deployed or target-host syntax-tested; app counters remain process-local; the sandbox shares the host kernel and has no custom seccomp filter. | Deploy and validate the gateway; use centralized limits for multiple gateway hosts; assess host-kernel/seccomp hardening and malware scanning for the threat model; complete production-specific ACL review. |
 | Audit and storage | Upload events reach the application logger. Conversation content is stored in single-host SQLite without encryption at rest. | Configure durable, access-controlled audit retention; protect/encrypt database volumes and backups; move to shared transactional storage before multi-replica operation. |
 

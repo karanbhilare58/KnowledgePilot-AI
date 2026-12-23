@@ -57,7 +57,9 @@ sent.
 
 - Configure `AUTH_JWKS_URL`, `AUTH_ISSUER`, `AUTH_AUDIENCE`, and `QDRANT_URL`
   with the actual provider/service values through a secret manager or protected
-  environment file. Do not place secrets in this repository or in URLs.
+  environment file. Remote Qdrant endpoints must use HTTPS and set
+  `QDRANT_API_KEY`; only loopback development endpoints may omit the key. Do not
+  place secrets in this repository or in URLs.
 - Re-index documents with tenant and owner metadata derived from trusted
   principals, then test access with at least two tenants and two owners.
 - Install Bubblewrap (`bwrap`) on the API host and ensure unprivileged user
@@ -105,6 +107,25 @@ sent.
 - Keep the evidence gate uncalibrated and fail-closed until representative,
   untouched answerable/unanswerable holdouts justify false-acceptance and
   false-abstention trade-offs.
+
+## Live Qdrant integration check
+
+The optional integration test exercises the project `DenseRetriever` against a
+real Qdrant server. It creates a uniquely named temporary collection, inserts
+two tenants plus an unscoped legacy record, checks owner and tenant-reader
+authorization filters, and deletes the collection in a `finally` block. It
+does not touch the configured application collection.
+
+```bash
+QDRANT_TEST_URL=http://127.0.0.1:6333 \
+  .venv/bin/python -m pytest -q tests/integration/test_live_qdrant_tenant_scope.py
+```
+
+For remote Qdrant, use an HTTPS URL and provide `QDRANT_TEST_API_KEY` through a
+protected shell environment. Without `QDRANT_TEST_URL`, the integration test is
+skipped during the normal offline unit-test run. Passing this test validates
+the server adapter and filters, not the deployment's network policy, identity
+provider, key rotation, backup, or restore configuration.
 
 Do not interpret this template or a successful `nginx -t` as a security audit.
 Nginx is not installed in the development workspace, so the example must still

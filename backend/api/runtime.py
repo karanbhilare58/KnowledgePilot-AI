@@ -29,8 +29,8 @@ from backend.retrieval import DenseRetriever
 from backend.vectorstore import QdrantVectorStore
 
 
-def validate_qdrant_url(value: str) -> str:
-    """Allow HTTPS for remote Qdrant and HTTP only for loopback development."""
+def validate_qdrant_url(value: str, *, api_key: str | None = None) -> str:
+    """Require HTTPS and an API key for remote Qdrant; allow loopback development."""
 
     try:
         parsed = urlsplit(value)
@@ -57,6 +57,8 @@ def validate_qdrant_url(value: str) -> str:
 
     if parsed.scheme != "https" and not is_loopback:
         raise ValueError("Remote Qdrant connections must use HTTPS")
+    if not is_loopback and not (api_key or "").strip():
+        raise ValueError("QDRANT_API_KEY must be set for remote Qdrant connections")
 
     # Force validation of malformed ports; QdrantClient will handle defaults.
     if port is not None and not 1 <= port <= 65_535:
@@ -76,7 +78,8 @@ def create_app_from_environment() -> FastAPI:
     qdrant_url = os.getenv("QDRANT_URL", "").strip()
     if not qdrant_url:
         raise ValueError("QDRANT_URL must be set before starting the API")
-    qdrant_url = validate_qdrant_url(qdrant_url)
+    qdrant_api_key = os.getenv("QDRANT_API_KEY", "").strip() or None
+    qdrant_url = validate_qdrant_url(qdrant_url, api_key=qdrant_api_key)
 
     collection_name = os.getenv(
         "QDRANT_COLLECTION_NAME", "knowledgepilot_chunks"
@@ -86,7 +89,7 @@ def create_app_from_environment() -> FastAPI:
 
     qdrant_client = QdrantClient(
         url=qdrant_url,
-        api_key=os.getenv("QDRANT_API_KEY") or None,
+        api_key=qdrant_api_key,
     )
     conversation_store: SQLiteConversationStore | None = None
     upload_audit_store: SQLiteUploadAuditStore | None = None
