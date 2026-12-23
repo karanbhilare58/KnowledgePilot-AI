@@ -13,6 +13,40 @@ from pydantic import BaseModel, ConfigDict, Field
 ASYMMETRIC_JWT_ALGORITHMS = frozenset(
     {"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "EdDSA"}
 )
+JWKS_CACHE_LIFESPAN_SECONDS = 300
+JWKS_REFRESH_COOLDOWN_SECONDS = 30
+DEFAULT_JWKS_TIMEOUT_SECONDS = 5
+MIN_JWKS_TIMEOUT_SECONDS = 1
+MAX_JWKS_TIMEOUT_SECONDS = 30
+
+
+def _validate_https_url(value: str, *, setting_name: str) -> None:
+    """Validate a configured HTTPS endpoint, including any explicit port."""
+
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(
+            f"{setting_name} must be a valid HTTPS URL with a valid port"
+        ) from exc
+
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or any(character.isspace() for character in value)
+        or parsed.netloc.endswith(":")
+        or parsed.username is not None
+        or parsed.password is not None
+        or "?" in value
+        or "#" in value
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"{setting_name} must use HTTPS without credentials or query data")
+    if port is not None and not 1 <= port <= 65_535:
+        raise ValueError(f"{setting_name} port must be between 1 and 65535")
 
 
 class AuthenticationError(ValueError):
@@ -42,28 +76,11 @@ class JWTSettings:
     audience: str
     algorithms: tuple[str, ...] = ("RS256",)
     leeway_seconds: int = 30
+    jwks_timeout_seconds: int = DEFAULT_JWKS_TIMEOUT_SECONDS
 
     def __post_init__(self) -> None:
-        jwks = urlsplit(self.jwks_url)
-        if (
-            jwks.scheme != "https"
-            or not jwks.hostname
-            or jwks.username is not None
-            or jwks.password is not None
-            or jwks.query
-            or jwks.fragment
-        ):
-            raise ValueError("jwks_url must use HTTPS")
-        issuer = urlsplit(self.issuer)
-        if (
-            issuer.scheme != "https"
-            or not issuer.hostname
-            or issuer.username is not None
-            or issuer.password is not None
-            or issuer.query
-            or issuer.fragment
-        ):
-            raise ValueError("issuer must be an HTTPS URL")
+        _validate_https_url(self.jwks_url, setting_name="jwks_url")
+        _validate_https_url(self.issuer, setting_name="issuer")
         if not self.audience.strip():
             raise ValueError("audience cannot be empty")
         if not self.algorithms:
@@ -76,6 +93,17 @@ class JWTSettings:
             )
         if self.leeway_seconds < 0 or self.leeway_seconds > 300:
             raise ValueError("leeway_seconds must be between 0 and 300")
+        if (
+            isinstance(self.jwks_timeout_seconds, bool)
+            or not isinstance(self.jwks_timeout_seconds, int)
+            or not MIN_JWKS_TIMEOUT_SECONDS
+            <= self.jwks_timeout_seconds
+            <= MAX_JWKS_TIMEOUT_SECONDS
+        ):
+            raise ValueError(
+                "jwks_timeout_seconds must be an integer between "
+                f"{MIN_JWKS_TIMEOUT_SECONDS} and {MAX_JWKS_TIMEOUT_SECONDS}"
+            )
 
     @classmethod
     def from_environment(cls) -> JWTSettings:
@@ -95,12 +123,22 @@ class JWTSettings:
             if value.strip()
         )
         leeway = int(os.getenv("AUTH_JWT_LEEWAY_SECONDS", "30"))
+        try:
+            jwks_timeout = int(
+                os.getenv(
+                    "AUTH_JWKS_TIMEOUT_SECONDS",
+                    str(DEFAULT_JWKS_TIMEOUT_SECONDS),
+                ).strip()
+            )
+        except ValueError as exc:
+            raise ValueError("AUTH_JWKS_TIMEOUT_SECONDS must be an integer") from exc
         return cls(
             jwks_url=jwks_url,
             issuer=issuer,
             audience=audience,
             algorithms=algorithms,
             leeway_seconds=leeway,
+            jwks_timeout_seconds=jwks_timeout,
         )
 
 
@@ -129,7 +167,14 @@ class JWTAuthenticator:
         self.settings = settings
         self._signing_key_provider = signing_key_provider or jwt.PyJWKClient(
             settings.jwks_url,
-            cache_keys=True,
+            # Keep the JWKS-set TTL authoritative. PyJWT's optional per-kid
+            # LRU cache has no expiry and can retain a retired key indefinitely.
+            cache_keys=False,
+            cache_jwk_set=True,
+            lifespan=JWKS_CACHE_LIFESPAN_SECONDS,
+            timeout=settings.jwks_timeout_seconds,
+            # Limit forced refreshes for unknown kid values to resist refresh DoS.
+            cooldown_duration=JWKS_REFRESH_COOLDOWN_SECONDS,
         )
 
     def verify(self, token: str) -> AuthenticatedPrincipal:

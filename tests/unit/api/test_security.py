@@ -154,6 +154,31 @@ def test_jwks_network_failure_is_not_misreported_as_bad_credentials(signing_keys
         authenticator.verify(make_token(private_key))
 
 
+def test_default_jwks_client_uses_expiring_set_cache_and_bounded_timeout(monkeypatch):
+    observed = {}
+    sentinel = object()
+
+    def fake_jwks_client(uri, **kwargs):
+        observed["uri"] = uri
+        observed.update(kwargs)
+        return sentinel
+
+    monkeypatch.setattr(jwt, "PyJWKClient", fake_jwks_client)
+    settings = make_settings(jwks_timeout_seconds=7)
+
+    authenticator = JWTAuthenticator(settings)
+
+    assert authenticator._signing_key_provider is sentinel
+    assert observed == {
+        "uri": settings.jwks_url,
+        "cache_keys": False,
+        "cache_jwk_set": True,
+        "lifespan": 300,
+        "timeout": 7,
+        "cooldown_duration": 30,
+    }
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -161,6 +186,18 @@ def test_jwks_network_failure_is_not_misreported_as_bad_credentials(signing_keys
         {"jwks_url": "https:///jwks"},
         {"jwks_url": "https://user:password@identity.example.test/jwks"},
         {"jwks_url": "https://identity.example.test/jwks?token=secret"},
+        {"jwks_url": "https://identity.example.test/jwks?"},
+        {"jwks_url": "https://identity.example.test:/jwks"},
+        {"jwks_url": "https://identity.example.test:0/jwks"},
+        {"jwks_url": "https://identity.example.test:65536/jwks"},
+        {"jwks_url": "https://identity.example.test:not-a-port/jwks"},
+        {"jwks_url": "https://[2001:db8::1/jwks"},
+        {"issuer": "https://identity.example.test:0/"},
+        {"issuer": "https://identity.example.test:/"},
+        {"issuer": "https://identity.example.test:65536/"},
+        {"issuer": "https://identity.example.test:not-a-port/"},
+        {"issuer": "https://[2001:db8::1/"},
+        {"issuer": "https://identity.example.test/#"},
         {"issuer": " "},
         {"issuer": "http://identity.example.test/"},
         {"issuer": "https://user:password@identity.example.test/"},
@@ -168,6 +205,9 @@ def test_jwks_network_failure_is_not_misreported_as_bad_credentials(signing_keys
         {"algorithms": ()},
         {"algorithms": ("HS256",)},
         {"leeway_seconds": 301},
+        {"jwks_timeout_seconds": 0},
+        {"jwks_timeout_seconds": 31},
+        {"jwks_timeout_seconds": -1},
     ],
 )
 def test_rejects_unsafe_authentication_configuration(overrides):
@@ -180,4 +220,39 @@ def test_environment_configuration_fails_closed_when_values_are_missing(monkeypa
         monkeypatch.delenv(variable, raising=False)
 
     with pytest.raises(ValueError, match="must all be set"):
+        JWTSettings.from_environment()
+
+
+def set_required_auth_environment(monkeypatch):
+    monkeypatch.setenv(
+        "AUTH_JWKS_URL", "https://identity.example.test/.well-known/jwks.json"
+    )
+    monkeypatch.setenv("AUTH_ISSUER", "https://identity.example.test/")
+    monkeypatch.setenv("AUTH_AUDIENCE", "knowledgepilot-api")
+
+
+def test_jwks_timeout_environment_defaults_to_five_seconds(monkeypatch):
+    set_required_auth_environment(monkeypatch)
+    monkeypatch.delenv("AUTH_JWKS_TIMEOUT_SECONDS", raising=False)
+
+    settings = JWTSettings.from_environment()
+
+    assert settings.jwks_timeout_seconds == 5
+
+
+def test_jwks_timeout_environment_accepts_configured_value(monkeypatch):
+    set_required_auth_environment(monkeypatch)
+    monkeypatch.setenv("AUTH_JWKS_TIMEOUT_SECONDS", "12")
+
+    settings = JWTSettings.from_environment()
+
+    assert settings.jwks_timeout_seconds == 12
+
+
+@pytest.mark.parametrize("value", ["not-an-integer", "0", "31", "-1"])
+def test_rejects_invalid_jwks_timeout_environment_value(monkeypatch, value):
+    set_required_auth_environment(monkeypatch)
+    monkeypatch.setenv("AUTH_JWKS_TIMEOUT_SECONDS", value)
+
+    with pytest.raises(ValueError, match="AUTH_JWKS_TIMEOUT_SECONDS|jwks_timeout_seconds"):
         JWTSettings.from_environment()

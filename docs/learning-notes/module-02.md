@@ -652,3 +652,37 @@ Regression tests cover query-instruction and special-token accounting, capabilit
 
 ## Not implemented yet
 - No provider-side tool execution; optional until a concrete use case requires it.
+
+## Follow-up — OIDC/JWKS cache and endpoint hardening
+
+`JWTAuthenticator` now uses the PyJWT JWKS-set cache with a 300-second TTL and
+explicitly disables the individual signing-key LRU cache. The per-key cache has
+no time-based expiration, so enabling it could keep a retired key available
+after the JWKS document should have refreshed. With only the JWKS-set cache
+enabled, key material is re-read when that set expires. Unknown-`kid` forced
+refreshes retain PyJWT's 30-second cooldown to prevent attacker-controlled key
+IDs from generating an outbound JWKS request for every failed token.
+
+The JWKS HTTP timeout defaults to 5 seconds and is configurable with
+`AUTH_JWKS_TIMEOUT_SECONDS` from 1 to 30 seconds. The setting is validated at
+startup and passed to the PyJWT client; injected signing-key providers remain
+unchanged for deterministic tests. Keep the timeout aligned with the identity
+provider's measured network latency and the API's request budget.
+
+Both `AUTH_JWKS_URL` and `AUTH_ISSUER` now validate their parsed host and any
+explicit port. Invalid port strings, port 0, values above 65535, empty port
+delimiters, and malformed IPv6 authorities fail during settings construction.
+HTTPS remains mandatory, and embedded credentials, query strings, and
+fragments remain forbidden.
+
+For key rotation, publish a new key before the identity provider starts
+signing with its `kid`, overlap old and new keys for at least the cache and
+refresh-cooldown window, and never replace key material under a reused `kid`.
+This prevents normal cache lifetime from becoming an avoidable authentication
+outage during rotation.
+
+Regression tests assert the exact PyJWT cache/timeout configuration, default
+and bounded environment parsing, and URL validation for malformed/out-of-range
+ports and IPv6 authorities. See
+`docs/learning-notes/task-15-oidc-jwks-hardening.md` for the implementation
+record and deployment controls.

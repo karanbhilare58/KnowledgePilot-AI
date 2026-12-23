@@ -60,6 +60,19 @@ sent.
   environment file. Remote Qdrant endpoints must use HTTPS and set
   `QDRANT_API_KEY`; only loopback development endpoints may omit the key. Do not
   place secrets in this repository or in URLs.
+- The OIDC verifier uses a 5-second JWKS HTTP timeout by default; tune it with
+  `AUTH_JWKS_TIMEOUT_SECONDS` only when the identity provider's measured network
+  behavior requires it. The accepted range is 1–30 seconds. PyJWT's JWKS-set
+  cache has a 300-second TTL, while its per-key cache is disabled so an
+  individual `kid` cannot retain a retired public key beyond the JWKS-set TTL.
+  Unknown-key refreshes have a 30-second cooldown to limit refresh abuse. When
+  rotating keys, publish the new key before signing with it and overlap old and
+  new keys for at least the JWKS cache/cooldown window. Do not replace key
+  material while reusing the same `kid`.
+- The configured issuer and JWKS URLs must be HTTPS URLs without embedded
+  credentials or query/fragment data. Explicit ports are validated and must
+  be between 1 and 65535; malformed IPv6 authorities and invalid ports are
+  rejected before the API creates its authentication client.
 - Re-index documents with tenant and owner metadata derived from trusted
   principals, then test access with at least two tenants and two owners.
 - Install Bubblewrap (`bwrap`) on the API host and ensure unprivileged user
