@@ -24,6 +24,7 @@ For every question, fill the following fields:
 | Field | Allowed / required content |
 |---|---|
 | `review_verdict` | `sufficient`, `insufficient`, `conflicting`, or `ambiguous` |
+| `reviewer_id` | A stable anonymized reviewer identifier (for example, `reviewer-A`); use one value consistently in the entire worksheet |
 | `evidence_source_path` | One or more paths from the frozen 14-document corpus that support the verdict |
 | `evidence_locator` | Page, section heading, symbol, paragraph, or another reproducible locator |
 | `exact_evidence_quote` | Exact source text that supports the decision; use `---` between separate quotations |
@@ -47,9 +48,10 @@ For `sufficient`, quote the passages that jointly establish the whole question. 
 
 1. Give Reviewer 1 only the Reviewer 1 CSV and Reviewer 2 only the Reviewer 2 CSV. Do not show either reviewer the AI qrel audit or the other review.
 2. Each reviewer independently inspects all 14 frozen documents as needed and completes all 64 questions.
-3. Compare results only after both files are returned. Calculate exact agreement and Cohen's kappa for the four nominal verdicts; report confidence intervals or bootstrap uncertainty where practical.
-4. Send every disagreement, every `needs_adjudication` row, and every low-confidence decision to a third reviewer. Preserve original worksheets and record the adjudicated verdict, evidence, reviewer, and rationale in a separate adjudication log.
-5. Re-run the source/corpus integrity checks after adjudication. Do not tune or enable the runtime `EvidenceSufficiencyGate` from these 64 retrospective questions alone.
+3. Each reviewer enters their stable `reviewer_id` in each completed row. The two reviewer IDs must be distinct. For multiple source/locator/quote items, separate corresponding values with a line containing `---`.
+4. Compare results only after both files are returned. Run `.venv/bin/python -m experiments.retrieval.validate_human_answerability_reviews` to validate the frozen metadata and exact evidence quotes, calculate exact agreement and nominal Cohen's kappa for the four verdicts, and create a third-reviewer adjudication queue.
+5. Send every disagreement, every `needs_adjudication` row, and every low-confidence decision to a third reviewer. Preserve original worksheets and record the adjudicated verdict, evidence, reviewer, and rationale in a separate adjudication log.
+6. Re-run the source/corpus integrity checks after adjudication. Do not tune or enable the runtime `EvidenceSufficiencyGate` from these 64 retrospective questions alone.
 
 ## Limitations and next evaluation requirement
 

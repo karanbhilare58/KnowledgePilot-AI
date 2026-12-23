@@ -214,6 +214,7 @@ def test_real_blinded_answerability_worksheets_cover_64_questions_without_labels
         assert not (fields & forbidden_fields)
         assert len(rows) == 64
         assert len({row["question_id"] for row in rows}) == 64
+        assert "reviewer_id" in fields
         assert all(row["review_status"] == "pending" for row in rows)
         assert all(not row["review_verdict"] for row in rows)
         assert all(row["origin_source_commit"] for row in rows)
