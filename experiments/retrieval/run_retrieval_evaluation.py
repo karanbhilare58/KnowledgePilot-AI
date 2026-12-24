@@ -12,6 +12,7 @@ questions separate because answer generation/abstention is not implemented.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -19,6 +20,7 @@ import re
 import statistics
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,10 @@ from backend.retrieval import (
 from backend.retrieval.hybrid import RetrievalComponent
 from backend.vectorstore import QdrantVectorStore
 from experiments.chunking.run_benchmark import load_documents as load_plain_documents
+from experiments.evaluation.ragas.context_metrics import (
+    CONTEXT_INPUT_SCHEMA_VERSION,
+    build_context_retrieval_sample,
+)
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_ranked_hits,
@@ -434,6 +440,7 @@ def evaluate_method(
     retriever: RetrievalComponent,
     queries: list[dict[str, Any]],
     evidence_by_query: dict[str, list[GoldEvidenceSpan]],
+    on_retrieval: Callable[[dict[str, Any], Any], None] | None = None,
 ) -> dict[str, Any]:
     """Warm the model, evaluate relevance, and record repeated query latency."""
 
@@ -498,6 +505,8 @@ def evaluate_method(
                 ],
             }
         )
+        if on_retrieval is not None:
+            on_retrieval(item, response)
 
     answerable_count = sum(item["answerable"] for item in queries)
     unanswerable_count = len(queries) - answerable_count
@@ -590,6 +599,8 @@ def evaluate_document_holdout_folds(
     documents: dict[str, Any],
     encoder: SentenceTransformerEncoder,
     evidence_by_query: dict[str, list[GoldEvidenceSpan]],
+    context_metrics_inputs_jsonl: Path | None = None,
+    dataset_path: Path | None = None,
 ) -> dict[str, Any]:
     """Run grouped source-document holdout without cross-index source leakage.
 
@@ -601,6 +612,82 @@ def evaluate_document_holdout_folds(
     """
 
     external_corpus = dataset["external_corpus"]
+    expected_test_ids = {
+        item["id"]
+        for item in dataset["queries"]
+        if item.get("split") == "test"
+    }
+    expected_test_sources = set(external_corpus.get("test_source_documents", []))
+    expected_test_id_list = sorted(expected_test_ids)
+    context_exported_ids: set[str] = set()
+    context_export_fold_id: str | None = None
+    if context_metrics_inputs_jsonl is not None:
+        if dataset_path is None:
+            raise ValueError("dataset_path is required when exporting context metrics inputs")
+        matching_folds = [
+            fold
+            for fold in external_corpus["folds"]
+            if expected_test_sources.issubset(set(fold["test_source_documents"]))
+        ]
+        if len(matching_folds) != 1:
+            raise ValueError(
+                "Expected exactly one source-holdout fold for the untouched test split"
+            )
+        context_export_fold_id = matching_folds[0]["fold_id"]
+        context_metrics_inputs_jsonl.parent.mkdir(parents=True, exist_ok=True)
+        if context_metrics_inputs_jsonl.exists():
+            raise FileExistsError(
+                "Context-metrics export already exists; choose a new path to avoid "
+                f"mixing runs: {context_metrics_inputs_jsonl}"
+            )
+        context_header = {
+            "record_type": "metadata",
+            "schema_version": CONTEXT_INPUT_SCHEMA_VERSION,
+            "metadata": {
+                "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
+                "dataset_version": dataset["version"],
+                "split": "test",
+                "fold_ids": [context_export_fold_id],
+                "expected_test_query_ids": expected_test_id_list,
+                "embedding_model": encoder.model_name,
+                "retriever": "hybrid_rrf",
+                "chunk_size": CHUNK_SIZE,
+                "chunk_overlap": CHUNK_OVERLAP,
+                "candidate_k": CANDIDATE_K,
+                "top_k": TOP_K,
+                "rrf_rank_constant": RRF_K,
+            },
+        }
+        context_metrics_inputs_jsonl.write_text(
+            json.dumps(context_header, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    def export_test_retrieval(
+        fold_id: str,
+        query: dict[str, Any],
+        retrieval: Any,
+    ) -> None:
+        if context_metrics_inputs_jsonl is None:
+            return
+        if query["id"] not in expected_test_ids:
+            return
+        sample = build_context_retrieval_sample(
+            query_id=query["id"],
+            fold_id=fold_id,
+            retrieval=retrieval,
+            max_passages=TOP_K,
+        )
+        with context_metrics_inputs_jsonl.open("a", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps(
+                    {"record_type": "sample", **sample.model_dump(mode="json")},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        context_exported_ids.add(query["id"])
+
     fold_results: dict[str, list[dict[str, Any]]] = {
         "dense": [],
         "bm25": [],
@@ -624,6 +711,13 @@ def evaluate_document_holdout_folds(
             for item in dataset["queries"]
             if item.get("scope_source") in test_sources
         ]
+        if context_metrics_inputs_jsonl is not None and fold_id == context_export_fold_id:
+            actual_test_query_ids = {item["id"] for item in test_queries}
+            if actual_test_query_ids != expected_test_ids:
+                raise ValueError(
+                    "The selected source-holdout fold does not exactly match the "
+                    "untouched test split"
+                )
 
         calibration_chunks = chunk_document_paths(documents, calibration_paths, encoder)
         test_chunks = chunk_document_paths(documents, test_paths, encoder)
@@ -649,10 +743,24 @@ def evaluate_document_holdout_folds(
                     calibration_queries,
                     evidence_by_query,
                 )
+                on_retrieval = None
+                if (
+                    context_metrics_inputs_jsonl is not None
+                    and method_name == "hybrid_rrf"
+                    and fold_id == context_export_fold_id
+                ):
+                    on_retrieval = (
+                        lambda query, response, export_fold_id=fold_id: export_test_retrieval(
+                            export_fold_id,
+                            query,
+                            response,
+                        )
+                    )
                 test_result = evaluate_method(
                     test_retrievers[method_name],
                     test_queries,
                     evidence_by_query,
+                    on_retrieval=on_retrieval,
                 )
                 calibration_diagnostic = summarize_score_thresholds(
                     calibration_result["queries"]
@@ -722,7 +830,7 @@ def evaluate_document_holdout_folds(
     external_sources = set(external_corpus["calibration_source_documents"]) | set(
         external_corpus["test_source_documents"]
     )
-    expected_test_ids = {
+    all_external_query_ids = {
         item["id"]
         for item in dataset["queries"]
         if item.get("scope_source") in external_sources
@@ -735,7 +843,7 @@ def evaluate_document_holdout_folds(
         ]
         if len(observed_test_ids) != len(set(observed_test_ids)):
             raise ValueError(f"{method_name} source holdout folds tested a query more than once")
-        if set(observed_test_ids) != expected_test_ids:
+        if set(observed_test_ids) != all_external_query_ids:
             raise ValueError(f"{method_name} source holdout folds did not test every external query")
 
         answerable_count = sum(
@@ -779,6 +887,20 @@ def evaluate_document_holdout_folds(
                 / 2.0,
             },
             "source_cluster_diagnostics": source_cluster_diagnostics(held_out_rows),
+        }
+    if context_metrics_inputs_jsonl is not None:
+        missing_exports = expected_test_ids - context_exported_ids
+        extra_exports = context_exported_ids - expected_test_ids
+        if missing_exports or extra_exports:
+            raise ValueError(
+                "Context-metrics export does not cover the complete untouched test split; "
+                f"missing={sorted(missing_exports)}, extra={sorted(extra_exports)}"
+            )
+        summary["context_metrics_export"] = {
+            "path": context_metrics_inputs_jsonl.as_posix(),
+            "fold_id": context_export_fold_id,
+            "query_count": len(context_exported_ids),
+            "expected_query_count": len(expected_test_ids),
         }
     return summary
 
@@ -1237,6 +1359,20 @@ def build_report(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def attach_document_holdout_results(
+    methods: dict[str, Any],
+    document_holdout: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Attach per-retriever fold results and return non-method export metadata."""
+
+    context_metrics_export = document_holdout.pop("context_metrics_export", None)
+    for method_name, holdout_result in document_holdout.items():
+        if method_name not in methods:
+            raise ValueError(f"Unknown retrieval method in holdout results: {method_name}")
+        methods[method_name]["document_holdout"] = holdout_result
+    return context_metrics_export
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1257,11 +1393,26 @@ def main(argv: list[str] | None = None) -> None:
         default=JSON_PATH,
         help="Raw JSON result output path",
     )
+    parser.add_argument(
+        "--context-metrics-inputs-jsonl",
+        type=Path,
+        default=None,
+        help=(
+            "Optional Git-ignored JSONL export of exact hybrid-RRF passages for "
+            "the complete untouched test split"
+        ),
+    )
     args = parser.parse_args(argv)
 
     dataset_path = args.dataset if args.dataset.is_absolute() else ROOT / args.dataset
     report_path = args.report if args.report.is_absolute() else ROOT / args.report
     json_path = args.json if args.json.is_absolute() else ROOT / args.json
+    context_metrics_inputs_jsonl = (
+        args.context_metrics_inputs_jsonl
+        if args.context_metrics_inputs_jsonl is None
+        or args.context_metrics_inputs_jsonl.is_absolute()
+        else ROOT / args.context_metrics_inputs_jsonl
+    )
 
     dataset = load_evaluation_dataset(dataset_path)
     documents = load_documents(dataset["documents"])
@@ -1310,15 +1461,17 @@ def main(argv: list[str] | None = None) -> None:
             evidence_by_query,
         )
 
+    context_metrics_export: dict[str, Any] | None = None
     if dataset["version"] in {"3.0.0", "4.0.0"}:
         document_holdout = evaluate_document_holdout_folds(
             dataset,
             documents,
             encoder,
             evidence_by_query,
+            context_metrics_inputs_jsonl=context_metrics_inputs_jsonl,
+            dataset_path=dataset_path,
         )
-        for method_name, holdout_result in document_holdout.items():
-            methods[method_name]["document_holdout"] = holdout_result
+        context_metrics_export = attach_document_holdout_results(methods, document_holdout)
 
     answerable_count = sum(item["answerable"] for item in dataset["queries"])
     split_summary: dict[str, dict[str, int]] = {}
@@ -1360,6 +1513,7 @@ def main(argv: list[str] | None = None) -> None:
             "split_unit": dataset.get("external_corpus", {}).get("split_unit"),
             "folds": dataset.get("external_corpus", {}).get("folds", []),
         },
+        "context_metrics_export": context_metrics_export,
         "methods": methods,
     }
     report = build_report(result)

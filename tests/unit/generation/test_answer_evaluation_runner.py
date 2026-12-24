@@ -269,3 +269,70 @@ def test_run_test_queries_retains_gate_decision_after_post_retrieval_error(
     assert rows[0]["gate_reason"] == "no_candidates"
     assert rows[0]["retrieval_succeeded"] is True
     assert rows[0]["error_stage"] == "retrieval_or_orchestration"
+
+
+def test_context_metrics_export_uses_retrieved_passages_even_when_answer_abstains(
+    monkeypatch,
+):
+    hit = SimpleNamespace(
+        chunk_id="chunk-1",
+        rank=1,
+        filename="manual.md",
+        page_number=4,
+        score=0.92,
+        score_type="rrf",
+        text="The exact retrieved passage.",
+        metadata={"source_path": "docs/manual.md"},
+    )
+    retrieval_response = SimpleNamespace(
+        query="Question Q1?",
+        results=[hit],
+    )
+
+    class StubRetriever:
+        def retrieve(self, request):
+            return retrieval_response
+
+    class StubAnswerGenerationService:
+        def __init__(self, retriever, provider, **kwargs):
+            self.retriever = retriever
+
+        def answer(self, request):
+            return SimpleNamespace(
+                retrieval=self.retriever.retrieve(request),
+                evidence_decision=SimpleNamespace(
+                    status="insufficient", reason="below_threshold", top_score=0.1
+                ),
+                answer=SimpleNamespace(
+                    status="abstained", claims=[], abstention_reason="Not enough evidence"
+                ),
+                citation_validation=None,
+                semantic_verification=None,
+            )
+
+    monkeypatch.setattr(
+        evaluation, "AnswerGenerationService", StubAnswerGenerationService
+    )
+    exported = []
+    answer_provider = evaluation.TimedProvider(SimpleNamespace())
+    verifier = evaluation.TimedClaimVerifier(
+        SimpleNamespace(provider=SimpleNamespace(events=[]))
+    )
+
+    rows = evaluation.run_test_queries(
+        [make_query("Q1", True)],
+        retriever=StubRetriever(),
+        gate=object(),
+        answer_provider=answer_provider,
+        verifier=verifier,
+        evidence_by_query={"Q1": []},
+        on_context_metrics_input=lambda query_id, retrieval: exported.append(
+            (query_id, retrieval)
+        ),
+    )
+
+    assert rows[0]["outcome"] == "abstained"
+    assert rows[0]["retrieval_succeeded"] is True
+    assert len(exported) == 1
+    assert exported[0][0] == "Q1"
+    assert exported[0][1] is retrieval_response

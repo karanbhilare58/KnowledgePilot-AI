@@ -7,6 +7,7 @@ import pytest
 from backend.ingestion.chunking.schema import Chunk
 from experiments.retrieval.evaluation_metrics import GoldEvidenceSpan
 from experiments.retrieval.run_retrieval_evaluation import (
+    attach_document_holdout_results,
     build_source_split_document_paths,
     load_documents,
     load_evaluation_dataset,
@@ -35,6 +36,30 @@ def make_chunk(chunk_id: str, source: str) -> Chunk:
         tokenizer="test",
         metadata={"source_path": source},
     )
+
+
+def test_attach_document_holdout_results_separates_context_export_metadata() -> None:
+    methods = {
+        name: {} for name in ("dense", "bm25", "hybrid_rrf")
+    }
+    document_holdout = {
+        "dense": {"fold_count": 2},
+        "bm25": {"fold_count": 2},
+        "hybrid_rrf": {"fold_count": 2},
+        "context_metrics_export": {"fold_id": "fold_a", "query_count": 32},
+    }
+
+    export = attach_document_holdout_results(methods, document_holdout)
+
+    assert export == {"fold_id": "fold_a", "query_count": 32}
+    assert methods["dense"]["document_holdout"] == {"fold_count": 2}
+    assert methods["bm25"]["document_holdout"] == {"fold_count": 2}
+    assert methods["hybrid_rrf"]["document_holdout"] == {"fold_count": 2}
+    assert document_holdout == {
+        "dense": {"fold_count": 2},
+        "bm25": {"fold_count": 2},
+        "hybrid_rrf": {"fold_count": 2},
+    }
 
 
 def test_expanded_dataset_has_expected_answerable_and_unanswerable_mix():

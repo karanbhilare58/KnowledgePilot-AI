@@ -1,0 +1,188 @@
+"""Offline runner tests for Ragas Context Precision and Context Recall."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("ragas")
+
+from experiments.evaluation.ragas import run_context_metrics
+from experiments.evaluation.ragas.context_metrics import (
+    CONTEXT_INPUT_SCHEMA_VERSION,
+    build_reference_answer_template,
+    load_source_dataset,
+    sha256_file,
+)
+
+
+def create_source_files(tmp_path: Path, *, approved: bool) -> tuple[Path, Path, Path]:
+    dataset_path = tmp_path / "dataset.json"
+    dataset = {
+        "version": "4.0.0",
+        "documents": ["docs/manual.md"],
+        "queries": [
+            {
+                "id": "Q-test-1",
+                "query": "What does the sample setting do?",
+                "answerable": True,
+                "split": "test",
+                "relevant_evidence": [
+                    {
+                        "source": "docs/manual.md",
+                        "evidence": "The sample setting enables bounded retries.",
+                        "grade": 3,
+                    }
+                ],
+            }
+        ],
+    }
+    dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+    payload = load_source_dataset(dataset_path)
+    header, rows = build_reference_answer_template(
+        payload,
+        dataset_path=dataset_path,
+        split="test",
+    )
+    row = rows[0]
+    if approved:
+        row.update(
+            {
+                "reference_answer": "The sample setting enables bounded retries.",
+                "review_status": "approved",
+                "reviewed_by": "technical-reviewer-01",
+                "human_review_attested": True,
+            }
+        )
+    reference_path = tmp_path / "references.jsonl"
+    reference_path.write_text(
+        "".join(json.dumps(item) + "\n" for item in [header, row]),
+        encoding="utf-8",
+    )
+
+    context_path = tmp_path / "contexts.jsonl"
+    context_header = {
+        "record_type": "metadata",
+        "schema_version": CONTEXT_INPUT_SCHEMA_VERSION,
+        "metadata": {
+            "dataset_sha256": sha256_file(dataset_path),
+            "dataset_version": "4.0.0",
+            "split": "test",
+            "fold_ids": ["fold_a"],
+            "expected_test_query_ids": ["Q-test-1"],
+        },
+    }
+    context_record = {
+        "record_type": "sample",
+        "schema_version": CONTEXT_INPUT_SCHEMA_VERSION,
+        "query_id": "Q-test-1",
+        "fold_id": "fold_a",
+        "user_input": "What does the sample setting do?",
+        "retrieved_contexts": [
+            {
+                "evidence_id": "chunk-1",
+                "rank": 1,
+                "source": "docs/manual.md",
+                "page_number": None,
+                "text": "The sample setting enables bounded retries.",
+            }
+        ],
+    }
+    context_path.write_text(
+        json.dumps(context_header) + "\n" + json.dumps(context_record) + "\n",
+        encoding="utf-8",
+    )
+    return dataset_path, reference_path, context_path
+
+
+def test_context_metric_runner_blocks_pending_references_before_judge_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_path, reference_path, context_path = create_source_files(
+        tmp_path,
+        approved=False,
+    )
+
+    def unexpected_judge(*args, **kwargs):
+        pytest.fail("Judge must not be created when references are pending")
+
+    monkeypatch.setattr(run_context_metrics, "create_groq_ragas_judge", unexpected_judge)
+
+    with pytest.raises(ValueError, match="human-reviewed before scoring"):
+        asyncio.run(
+            run_context_metrics.evaluate_context_metrics(
+                dataset_path=dataset_path,
+                references_path=reference_path,
+                contexts_paths=[context_path],
+                output_path=tmp_path / "scores.json",
+            )
+        )
+
+
+def test_context_metric_runner_reports_precision_and_recall_with_mock_judge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_path, reference_path, context_path = create_source_files(
+        tmp_path,
+        approved=True,
+    )
+
+    class FakeJudge:
+        llm = object()
+        model = "mock-judge-model"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+    class FakeMetric:
+        def __init__(self, *, llm):
+            self.llm = llm
+
+        async def ascore(self, **kwargs):
+            assert kwargs["user_input"] == "What does the sample setting do?"
+            assert kwargs["reference"] == "The sample setting enables bounded retries."
+            assert kwargs["retrieved_contexts"] == [
+                "The sample setting enables bounded retries."
+            ]
+            value = 0.9 if isinstance(self, FakePrecision) else 0.8
+            return SimpleNamespace(value=value)
+
+    class FakePrecision(FakeMetric):
+        pass
+
+    class FakeRecall(FakeMetric):
+        pass
+
+    monkeypatch.setattr(
+        run_context_metrics,
+        "create_groq_ragas_judge",
+        lambda **kwargs: FakeJudge(),
+    )
+    monkeypatch.setattr(run_context_metrics, "ContextPrecision", FakePrecision)
+    monkeypatch.setattr(run_context_metrics, "ContextRecall", FakeRecall)
+
+    output_path = tmp_path / "scores.json"
+    report = asyncio.run(
+        run_context_metrics.evaluate_context_metrics(
+            dataset_path=dataset_path,
+            references_path=reference_path,
+            contexts_paths=[context_path],
+            output_path=output_path,
+        )
+    )
+
+    assert output_path.is_file()
+    assert report["judge_model"] == "mock-judge-model"
+    assert report["matched_query_count"] == 1
+    assert report["context_precision"]["mean"] == 0.9
+    assert report["context_recall"]["mean"] == 0.8
+    assert json.loads(output_path.read_text())["split"] == "test"

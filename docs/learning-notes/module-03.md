@@ -94,7 +94,7 @@ zero without explicitly labeling that policy.
 | 16.1 | Isolated Ragas dependencies | Complete — dedicated environment imports pinned Ragas; production dependencies remain unchanged |
 | 16.2 | Groq judge-model adapter | Complete — deterministic transport tests and one live structured-output smoke test |
 | 16.3 | Faithfulness | Complete — exact-context export, deterministic tests, and a one-sample live metric pilot |
-| 16.4 | Context precision and recall | Reviewed reference-answer dataset and metric input validation |
+| 16.4 | Context precision and recall | Implementation complete; live scoring is gated until all 16 test-split references receive human source review |
 | 16.5 | Answer relevancy and correctness | Metric-specific fixtures, judged examples, and abstention separation |
 | 16.6 | Reporting | Per-case JSON and Markdown summaries with coverage and errors |
 | 16.7 | Regression tests | Offline deterministic tests; no network/API calls in the default test suite |
@@ -171,6 +171,86 @@ configured Groq judge model `qwen/qwen3.8-27b`: score **1.0**, 1 scored sample,
 integration smoke test only; it is not a representative quality estimate,
 independent factual verification, or evidence for configuring the runtime
 evidence gate.
+
+## Task 16.4 — Context Precision and Context Recall
+
+**Status: implementation complete; reference-answer review pending.**
+
+Ragas v0.4.4 `ContextPrecision.ascore` and `ContextRecall.ascore` both require a
+question, a reference answer, and retrieved context strings. The v4 qrel dataset
+contains exact evidence spans and relevance grades, not canonical natural-
+language answers. These qrels cannot be passed as natural-language references,
+and a judge model must not write an answer key that it then grades itself.
+
+`experiments/evaluation/ragas/context_metrics.py` adds a strict reference-answer
+record and loader. It checks the pinned dataset SHA-256 and version, exact
+question text, answerability, split, and every source/evidence/grade annotation.
+Only rows with a non-empty reference answer, `review_status="approved"`,
+`reviewed_by`, and `human_review_attested=true` are accepted. The loader rejects
+pending references and any row whose qrels or source dataset changed.
+
+Generate the blank template for the 16 answerable questions in the held-out
+test split:
+
+```bash
+.venv-eval/bin/python -m experiments.evaluation.ragas.prepare_reference_answers
+```
+
+The command writes
+`experiments/evaluation/ragas/runs/reference_answers_v1.test.template.jsonl`.
+It intentionally does **not** create reference-answer text. Review each
+question and its exact source spans against the pinned source document, fill
+`reference_answer`, then set `review_status` to `approved`, populate
+`reviewed_by` with the reviewer role or internal ID, and set
+`human_review_attested` to `true`. Keep the reviewed copy as
+`reference_answers_v1.test.jsonl`. The template writer refuses to overwrite an
+existing file. Do not edit the source dataset qrels to fit an answer.
+
+The v4 PostgreSQL source is DocBook SGML. Its four qrel spans are extracted from
+the same `title`/`para`/`programlisting`/`synopsis` block-text transformation
+used by the retrieval benchmark; they are not expected to be literal substrings
+of the raw SGML file. Review them against the rendered/extracted document
+content, not by searching the raw markup for a single verbatim line.
+
+The retrieval-only `experiments/retrieval/run_retrieval_evaluation.py` benchmark
+supports `--context-metrics-inputs-jsonl`. It exports the exact top-10 hybrid-RRF
+passage texts, IDs, ranks, source paths, and page numbers for every question in
+the untouched `test` split, including unanswerable queries. The source-holdout
+assignments were checked: fold A holds out the dataset's test sources, while
+fold B holds out calibration sources. Therefore the test metric export uses
+fold A only; mixing fold B would mix calibration questions into the test
+reference set. The export is tied to the dataset hash, test query manifest,
+fold ID, embedding model, chunking settings, retriever and top-k, and is kept in
+the git-ignored `runs/` directory. Unlike the generation evaluator's optional
+context sidecar (used only for a small integration smoke test), this retrieval-
+only export is the complete input for Context Precision/Recall.
+
+Run the full retrieval-only test export (the benchmark does not call Groq):
+
+```bash
+.venv/bin/python -m experiments.retrieval.run_retrieval_evaluation \
+  --dataset experiments/retrieval/evaluation_dataset_v4.json \
+  --report experiments/evaluation/ragas/runs/context_retrieval_benchmark.md \
+  --json experiments/evaluation/ragas/runs/context_retrieval_benchmark.json \
+  --context-metrics-inputs-jsonl experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
+```
+
+After all 16 test reference answers have been independently reviewed and
+approved, run:
+
+```bash
+.venv-eval/bin/python -m experiments.evaluation.ragas.run_context_metrics \
+  --reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl \
+  --retrieved-contexts experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
+```
+
+The scorer reports Context Precision and Context Recall separately, including
+coverage gaps, provider errors, invalid scores, and queries with no retrieved
+contexts. An empty retrieval set is reported as `no_retrieved_context`, not an
+invented zero. Only the untouched `test` split is accepted by the scoring CLI.
+No live Context Precision/Recall score is reported yet because independently
+reviewed reference answers have not been supplied. These metrics remain
+diagnostic and cannot configure the production evidence gate.
 
 
 ## Production safety gate

@@ -36,6 +36,10 @@ from backend.generation.semantic_verification import LLMClaimEvidenceVerifier
 from backend.generation.service import AnswerGenerationResponse, AnswerGenerationService
 from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+from experiments.evaluation.ragas.context_metrics import (
+    CONTEXT_INPUT_SCHEMA_VERSION,
+    build_context_retrieval_sample,
+)
 from experiments.evaluation.ragas.faithfulness import (
     FAITHFULNESS_INPUT_SCHEMA_VERSION,
     build_faithfulness_sample,
@@ -502,6 +506,7 @@ def run_test_queries(
     max_context_characters: int = 12_000,
     on_query_complete: Callable[[dict[str, Any]], None] | None = None,
     on_faithfulness_input: Callable[[str, AnswerGenerationResponse], None] | None = None,
+    on_context_metrics_input: Callable[[str, RetrievalResponse], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Run one bounded end-to-end answer attempt per selected test query."""
 
@@ -716,6 +721,12 @@ def run_test_queries(
         rows.append(row)
         if response is not None and on_faithfulness_input is not None:
             on_faithfulness_input(item["id"], response)
+        if (
+            retrieval_succeeded
+            and retrieval_response is not None
+            and on_context_metrics_input is not None
+        ):
+            on_context_metrics_input(item["id"], retrieval_response)
         if on_query_complete is not None:
             on_query_complete(row)
     return rows
@@ -903,6 +914,15 @@ def main(argv: list[str] | None = None) -> None:
             "queries; keep this source-text artifact local and untracked"
         ),
     )
+    parser.add_argument(
+        "--context-metrics-inputs-jsonl",
+        type=Path,
+        default=None,
+        help=(
+            "Optional JSONL sidecar for the exact top-k retrieved passages, "
+            "including abstained queries; keep this source-text artifact local and untracked"
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.max_queries is not None and args.max_queries < 2:
@@ -1049,6 +1069,11 @@ def main(argv: list[str] | None = None) -> None:
                 if args.faithfulness_inputs_jsonl is not None
                 else None
             ),
+            "context_metrics_input_schema": (
+                CONTEXT_INPUT_SCHEMA_VERSION
+                if args.context_metrics_inputs_jsonl is not None
+                else None
+            ),
         }
         try:
             completed_by_id = (
@@ -1068,6 +1093,8 @@ def main(argv: list[str] | None = None) -> None:
 
         faithfulness_export_path: Path | None = None
         faithfulness_exported_ids: set[str] = set()
+        context_export_path: Path | None = None
+        context_exported_ids: set[str] = set()
         faithfulness_export_metadata = {
             "dataset_sha256": checkpoint_config["dataset_sha256"],
             "dataset_version": dataset["version"],
@@ -1147,6 +1174,82 @@ def main(argv: list[str] | None = None) -> None:
                     f"restart with --fresh; orphaned sample IDs: {sorted(orphaned_exports)}"
                 )
 
+        context_export_metadata = {
+            "dataset_sha256": checkpoint_config["dataset_sha256"],
+            "dataset_version": dataset["version"],
+            "split": "test",
+            "fold_id": args.fold_id,
+            "query_ids": [item["id"] for item in selected_queries],
+            "embedding_model": encoder.model_name,
+            "retriever": "hybrid_rrf",
+            "chunk_size": CHUNK_SIZE,
+            "chunk_overlap": CHUNK_OVERLAP,
+            "top_k": TOP_K,
+        }
+        if args.context_metrics_inputs_jsonl is not None:
+            context_export_path = (
+                args.context_metrics_inputs_jsonl
+                if args.context_metrics_inputs_jsonl.is_absolute()
+                else ROOT / args.context_metrics_inputs_jsonl
+            )
+            context_export_path.parent.mkdir(parents=True, exist_ok=True)
+            context_header = {
+                "record_type": "metadata",
+                "schema_version": CONTEXT_INPUT_SCHEMA_VERSION,
+                "metadata": context_export_metadata,
+            }
+            if args.fresh and context_export_path.exists():
+                raise ValueError(
+                    "--fresh cannot reuse an existing context-metrics JSONL export; "
+                    "choose a new --context-metrics-inputs-jsonl path"
+                )
+            if context_export_path.exists():
+                with context_export_path.open(encoding="utf-8") as handle:
+                    try:
+                        existing_context_header = json.loads(handle.readline())
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            "Existing context-metrics JSONL export has an invalid header"
+                        ) from exc
+                    if existing_context_header != context_header:
+                        raise ValueError(
+                            "Existing context-metrics export metadata does not match "
+                            "this run; choose a new output path"
+                        )
+                    for line in handle:
+                        if not line.strip():
+                            continue
+                        record = json.loads(line)
+                        if record.get("record_type") != "sample":
+                            raise ValueError(
+                                "Context-metrics JSONL export contains an unknown record type"
+                            )
+                        context_exported_ids.add(str(record.get("query_id", "")))
+            else:
+                context_export_path.write_text(
+                    json.dumps(context_header, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            completed_retrieved_ids = {
+                query_id
+                for query_id, row in completed_by_id.items()
+                if row.get("retrieval_succeeded") is True
+            }
+            missing_context_exports = completed_retrieved_ids - context_exported_ids
+            if missing_context_exports:
+                raise ValueError(
+                    "The checkpoint contains successful retrievals without context "
+                    "exports. Re-run with --fresh and a new checkpoint/output path; "
+                    f"missing query IDs: {sorted(missing_context_exports)}"
+                )
+            orphaned_context_exports = context_exported_ids - completed_retrieved_ids
+            if orphaned_context_exports:
+                raise ValueError(
+                    "The context-metrics export contains queries absent from the "
+                    "matching checkpoint. Choose a new output path and restart with "
+                    f"--fresh; orphaned query IDs: {sorted(orphaned_context_exports)}"
+                )
+
         def export_faithfulness_input(
             sample_id: str,
             response: AnswerGenerationResponse,
@@ -1174,6 +1277,23 @@ def main(argv: list[str] | None = None) -> None:
             with faithfulness_export_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             faithfulness_exported_ids.add(sample.sample_id)
+
+        def export_context_metrics_input(
+            query_id: str,
+            retrieval: RetrievalResponse,
+        ) -> None:
+            if context_export_path is None or query_id in context_exported_ids:
+                return
+            sample = build_context_retrieval_sample(
+                query_id=query_id,
+                fold_id=args.fold_id,
+                retrieval=retrieval,
+                max_passages=TOP_K,
+            )
+            record = {"record_type": "sample", **sample.model_dump(mode="json")}
+            with context_export_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            context_exported_ids.add(sample.query_id)
 
         def checkpoint_completed_query(row: dict[str, Any]) -> None:
             completed_by_id[row["id"]] = row
@@ -1232,6 +1352,11 @@ def main(argv: list[str] | None = None) -> None:
                     on_faithfulness_input=(
                         export_faithfulness_input
                         if faithfulness_export_path is not None
+                        else None
+                    ),
+                    on_context_metrics_input=(
+                        export_context_metrics_input
+                        if context_export_path is not None
                         else None
                     ),
                 )
