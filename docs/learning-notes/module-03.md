@@ -98,6 +98,31 @@ zero without explicitly labeling that policy.
 | 16.6 | Reporting | Per-case JSON and Markdown summaries with coverage and errors |
 | 16.7 | Regression tests | Offline deterministic tests; no network/API calls in the default test suite |
 
+## Task 16.2 — Groq judge-model adapter
+
+**Status: complete.**
+
+`experiments/evaluation/ragas/groq_judge.py` builds a Ragas v0.4 LLM wrapper
+with `ragas.llms.llm_factory` and the asynchronous OpenAI SDK pointed at
+Groq's OpenAI-compatible base URL. The `provider="openai"` argument selects
+the SDK adapter; the actual request URL remains `https://api.groq.com/openai/v1`.
+
+The factory reads `GROQ_API_KEY` without printing or persisting it. Model
+selection precedence is explicit argument, `RAGAS_GROQ_MODEL`,
+`GROQ_VERIFIER_MODEL`, `GROQ_MODEL`, then `openai/gpt-oss-120b`. Request timeout
+is bounded and retries default to zero to avoid repeatedly spending quota on a
+daily-limit failure. The caller must close the returned client or use the
+judge as an async context manager.
+
+The adapter accepts an injected `httpx.AsyncClient` for deterministic
+transport tests. Twelve adapter tests passed, covering the mocked
+chat-completions URL, bearer authentication, model ID, JSON response mode,
+parsed response, model precedence, missing credentials, and invalid timeout
+and retry budgets. One live Groq smoke request also succeeded using the
+configured `qwen/qwen3.8-27b` model and returned valid structured output. The
+live request used one small completion; no full Ragas dataset evaluation has
+been run yet.
+
 ## Production safety gate
 
 No Ragas metric or aggregate from the current small/provisional corpus may
