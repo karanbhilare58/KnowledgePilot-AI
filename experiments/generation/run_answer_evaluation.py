@@ -36,6 +36,10 @@ from backend.generation.semantic_verification import LLMClaimEvidenceVerifier
 from backend.generation.service import AnswerGenerationResponse, AnswerGenerationService
 from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+from experiments.evaluation.ragas.faithfulness import (
+    FAITHFULNESS_INPUT_SCHEMA_VERSION,
+    build_faithfulness_sample,
+)
 from experiments.retrieval.evaluation_metrics import (
     GoldEvidenceSpan,
     evaluate_threshold_policy,
@@ -497,6 +501,7 @@ def run_test_queries(
     max_completion_tokens: int = 1_200,
     max_context_characters: int = 12_000,
     on_query_complete: Callable[[dict[str, Any]], None] | None = None,
+    on_faithfulness_input: Callable[[str, AnswerGenerationResponse], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Run one bounded end-to-end answer attempt per selected test query."""
 
@@ -709,6 +714,8 @@ def run_test_queries(
                 "top_results": top_results,
             }
         rows.append(row)
+        if response is not None and on_faithfulness_input is not None:
+            on_faithfulness_input(item["id"], response)
         if on_query_complete is not None:
             on_query_complete(row)
     return rows
@@ -887,6 +894,15 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Ignore and replace any existing checkpoint instead of resuming it",
     )
+    parser.add_argument(
+        "--faithfulness-inputs-jsonl",
+        type=Path,
+        default=None,
+        help=(
+            "Optional JSONL sidecar for exact retrieved passage text on answered "
+            "queries; keep this source-text artifact local and untracked"
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.max_queries is not None and args.max_queries < 2:
@@ -1028,6 +1044,11 @@ def main(argv: list[str] | None = None) -> None:
             "answer_pipeline_version": "question-evidence-v1",
             "top_k": TOP_K,
             "candidate_k": CANDIDATE_K,
+            "faithfulness_input_schema": (
+                FAITHFULNESS_INPUT_SCHEMA_VERSION
+                if args.faithfulness_inputs_jsonl is not None
+                else None
+            ),
         }
         try:
             completed_by_id = (
@@ -1044,6 +1065,115 @@ def main(argv: list[str] | None = None) -> None:
                 rows=[],
             )
         resumed_query_count = len(completed_by_id)
+
+        faithfulness_export_path: Path | None = None
+        faithfulness_exported_ids: set[str] = set()
+        faithfulness_export_metadata = {
+            "dataset_sha256": checkpoint_config["dataset_sha256"],
+            "dataset_version": dataset["version"],
+            "fold_id": args.fold_id,
+            "query_ids": [item["id"] for item in selected_queries],
+            "embedding_model": encoder.model_name,
+            "answer_model": answer_model,
+            "verifier_model": verifier_model,
+            "max_context_characters": args.max_context_characters,
+            "max_passages": 8,
+            "top_k": TOP_K,
+        }
+        if args.faithfulness_inputs_jsonl is not None:
+            faithfulness_export_path = (
+                args.faithfulness_inputs_jsonl
+                if args.faithfulness_inputs_jsonl.is_absolute()
+                else ROOT / args.faithfulness_inputs_jsonl
+            )
+            faithfulness_export_path.parent.mkdir(parents=True, exist_ok=True)
+            header = {
+                "record_type": "metadata",
+                "schema_version": FAITHFULNESS_INPUT_SCHEMA_VERSION,
+                "metadata": faithfulness_export_metadata,
+            }
+            if args.fresh and faithfulness_export_path.exists():
+                raise ValueError(
+                    "--fresh cannot reuse an existing faithfulness JSONL export; "
+                    "choose a new --faithfulness-inputs-jsonl path"
+                )
+            if faithfulness_export_path.exists():
+                with faithfulness_export_path.open(encoding="utf-8") as handle:
+                    first_line = handle.readline()
+                    try:
+                        existing_header = json.loads(first_line)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            "Existing faithfulness JSONL export has an invalid header"
+                        ) from exc
+                    if existing_header != header:
+                        raise ValueError(
+                            "Existing faithfulness JSONL export metadata does not "
+                            "match this evaluation run; choose a new output path"
+                        )
+                    for line in handle:
+                        if not line.strip():
+                            continue
+                        record = json.loads(line)
+                        if record.get("record_type") != "sample":
+                            raise ValueError(
+                                "Faithfulness JSONL export contains an unknown record type"
+                            )
+                        faithfulness_exported_ids.add(str(record.get("sample_id", "")))
+            else:
+                faithfulness_export_path.write_text(
+                    json.dumps(header, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            completed_answered_ids = {
+                query_id
+                for query_id, row in completed_by_id.items()
+                if row.get("outcome") == "answered"
+            }
+            missing_completed_exports = (
+                completed_answered_ids - faithfulness_exported_ids
+            )
+            if missing_completed_exports:
+                raise ValueError(
+                    "The checkpoint contains answered rows without exact context "
+                    "exports. Re-run with --fresh and a new checkpoint/output path; "
+                    f"missing sample IDs: {sorted(missing_completed_exports)}"
+                )
+            orphaned_exports = faithfulness_exported_ids - completed_answered_ids
+            if orphaned_exports:
+                raise ValueError(
+                    "The faithfulness JSONL export contains samples that are absent "
+                    "from the matching checkpoint. Choose a new output path and "
+                    f"restart with --fresh; orphaned sample IDs: {sorted(orphaned_exports)}"
+                )
+
+        def export_faithfulness_input(
+            sample_id: str,
+            response: AnswerGenerationResponse,
+        ) -> None:
+            if faithfulness_export_path is None:
+                return
+            context = response.evidence_context
+            if context is None:
+                return
+            sample = build_faithfulness_sample(
+                sample_id=sample_id,
+                answer_status=response.answer.status,
+                user_input=context.question,
+                answer_claims=[claim.text for claim in response.answer.claims],
+                retrieved_passages=context.passages,
+                dataset_version=dataset["version"],
+                fold_id=args.fold_id,
+                provider=response.provider or "groq",
+                model=response.model or answer_model,
+                embedding_model=encoder.model_name,
+            )
+            if sample is None or sample.sample_id in faithfulness_exported_ids:
+                return
+            record = {"record_type": "sample", **sample.model_dump(mode="json")}
+            with faithfulness_export_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            faithfulness_exported_ids.add(sample.sample_id)
 
         def checkpoint_completed_query(row: dict[str, Any]) -> None:
             completed_by_id[row["id"]] = row
@@ -1099,6 +1229,11 @@ def main(argv: list[str] | None = None) -> None:
                     max_completion_tokens=args.max_completion_tokens,
                     max_context_characters=args.max_context_characters,
                     on_query_complete=checkpoint_completed_query,
+                    on_faithfulness_input=(
+                        export_faithfulness_input
+                        if faithfulness_export_path is not None
+                        else None
+                    ),
                 )
 
         rows = [completed_by_id[item["id"]] for item in selected_queries]

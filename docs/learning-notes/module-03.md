@@ -16,8 +16,9 @@ production API request path.
   from `requirements-evaluation.txt`.
 - The production `.venv` and `requirements.txt` remain unchanged by this module.
 - Evaluation inputs are exported records containing the question, generated
-  response, retrieved context passages, and provenance. Evaluation runners
-  must not read credentials from tracked files or persist secrets in reports.
+  response, exact retrieved context passages, and provenance. Source-text
+  sidecars belong under the git-ignored `experiments/evaluation/ragas/runs/`
+  directory; evaluation runners must not persist credentials in reports.
 - Evaluation results are diagnostics, not automatic permission to change the
   runtime evidence gate. Any calibration requires an untouched, independently
   reviewed holdout and a separate explicit validation decision.
@@ -73,7 +74,7 @@ correctness.
 
 | Metric | Required signal | Current data readiness |
 |---|---|---|
-| Faithfulness | Response and retrieved contexts | Can be evaluated on completed answer records; abstentions need separate handling |
+| Faithfulness | Response and exact retrieved contexts | Implemented for completed answer records; abstentions are excluded |
 | Answer relevancy | User question and response | Can be evaluated on completed answer records |
 | Context precision | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
 | Context recall | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
@@ -90,9 +91,9 @@ zero without explicitly labeling that policy.
 
 | Task | Scope | Exit evidence |
 |---|---|---|
-| 16.1 | Isolated Ragas dependencies | Dedicated environment imports pinned Ragas; production dependencies remain unchanged |
-| 16.2 | Groq judge-model adapter | Small live smoke test, recorded model/provider, bounded timeout and failure handling |
-| 16.3 | Faithfulness | Unit tests plus a reproducible pilot report on completed answer records |
+| 16.1 | Isolated Ragas dependencies | Complete — dedicated environment imports pinned Ragas; production dependencies remain unchanged |
+| 16.2 | Groq judge-model adapter | Complete — deterministic transport tests and one live structured-output smoke test |
+| 16.3 | Faithfulness | Complete — exact-context export, deterministic tests, and a one-sample live metric pilot |
 | 16.4 | Context precision and recall | Reviewed reference-answer dataset and metric input validation |
 | 16.5 | Answer relevancy and correctness | Metric-specific fixtures, judged examples, and abstention separation |
 | 16.6 | Reporting | Per-case JSON and Markdown summaries with coverage and errors |
@@ -122,6 +123,55 @@ and retry budgets. One live Groq smoke request also succeeded using the
 configured `qwen/qwen3.8-27b` model and returned valid structured output. The
 live request used one small completion; no full Ragas dataset evaluation has
 been run yet.
+
+## Task 16.3 — Faithfulness metric
+
+**Status: complete.**
+
+`experiments/evaluation/ragas/faithfulness.py` defines a versioned input contract
+that preserves the exact bounded evidence passages consumed by
+`AnswerGenerationService`, including evidence IDs, source filenames, page
+numbers, rank, and text. The answer supplied to Ragas is the newline-separated
+text of the verified answer claims. Only `status="answered"` records with
+non-empty claims and at least one exact retrieved passage are exported;
+abstentions and pipeline failures are outside the faithfulness metric's domain.
+
+The existing `experiments/generation/run_answer_evaluation.py` supports the
+opt-in `--faithfulness-inputs-jsonl` option. It writes a local JSONL sidecar with
+run metadata and one record per eligible answer. The sidecar contains source
+passage text and is excluded from Git by `.gitignore`. Exports are tied to the
+dataset hash, fold, query IDs, embedding model, answer/verifier models, and context bounds.
+When a checkpoint is resumed, previously completed answered rows must already
+have matching sidecar exports; otherwise the run fails rather than silently
+reconstructing or omitting contexts. Use a new sidecar path for each `--fresh`
+run.
+
+Run Ragas scoring from the evaluation environment:
+
+```bash
+set -a && . ./.env && set +a
+.venv-eval/bin/python -m experiments.evaluation.ragas.run_faithfulness \
+  --inputs experiments/evaluation/ragas/runs/faithfulness_inputs.jsonl \
+  --output experiments/evaluation/ragas/runs/faithfulness_scores.json
+```
+
+Scoring is sequential and bounded. Provider failures and invalid/non-finite or
+out-of-range scores are recorded as statuses, never silently converted to
+zero. The output contains per-sample scores, coverage, judge model, and the
+input run metadata. The production application and its runtime dependencies
+are unchanged.
+
+### Pilot result
+
+A four-query `fold_a` smoke run on 2026-12-24 completed without pipeline errors:
+2 answerable and 2 unanswerable questions, 1 answer delivered and 3 abstentions.
+The one delivered answer (Q072) was scored by Ragas Faithfulness using the
+configured Groq judge model `qwen/qwen3.8-27b`: score **1.0**, 1 scored sample,
+0 errors. The three abstentions were correctly excluded. This is a one-sample
+integration smoke test only; it is not a representative quality estimate,
+independent factual verification, or evidence for configuring the runtime
+evidence gate.
+
 
 ## Production safety gate
 

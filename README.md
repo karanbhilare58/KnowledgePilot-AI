@@ -23,7 +23,7 @@ The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical
 
 Tasks 01–15 have their planned implementation, tests, and documentation. This includes bounded evidence context, provider integration, strict structured output, a fail-closed retrieval score gate, pre-generation question-to-evidence sufficiency verification, citation-reference validation, post-generation claim-to-evidence verification, bounded query refinement experiments, end-to-end answer evaluation tooling, verified SSE turns, idempotent turn retries, tokenizer-aware conversation retrieval-query budgeting, evidence-gate risk diagnostics, AI source-grounded qrel validation, independent human answerability review validation, remote Qdrant authentication, and OIDC/JWKS cache/endpoint hardening. The JWT verifier now relies on the five-minute JWKS-set TTL rather than PyJWT's non-expiring per-key cache, bounds JWKS request timeouts, and rejects malformed or out-of-range URL ports. Remote Qdrant requires HTTPS and a non-empty API key at runtime; an opt-in live-server integration test verifies that the project's tenant/owner retrieval filters exclude cross-tenant and unscoped legacy records. The new question verifier blocks generation unless every part of the original question is established by cited passages; the existing post-generation claim verifier remains a separate second layer. Two blinded human-review worksheets cover all 64 external v4 questions against the frozen 14-document corpus, but this is a retrospective review rather than an untouched test set. The v2 claim-verifier diagnostic scored 0.973 accuracy / 0.957 macro F1 on 37 project-authored provisional labels; this is not production reliability evidence. Query refinement remains opt-in because its held-out test showed marginal ranking changes alongside a large latency penalty and lower Recall@10. The previous two-fold answer run was quota-contaminated: 25 Groq daily-token quota errors left only 34/64 queries with completed answer/abstention decisions, so a clean end-to-end quality evaluation remains outstanding. Dataset v4 has no canonical natural-language answer keys, and its 64 qrels are AI-audited research labels, not externally verified gold labels. The AI qrel validator currently passes all 64 rows with zero answerability mismatches, zero grade mismatches, and zero mechanical validation issues. The API also adds authenticated raw-body document upload, trusted tenant/owner metadata binding, file signature and DOCX archive checks, bounded byte/page/chunk/extracted-text limits, structured upload audit events, and per-principal API/upload rate limits. Those rate limits are process-local and are not a substitute for a distributed gateway. The evidence gate remains deliberately uncalibrated and fail-closed: the current hybrid diagnostic falsely accepts 19/32 unsupported prompts. Production readiness still requires a real identity-provider configuration, trusted reindexing of existing documents, a remote Qdrant deployment with server-side API-key enforcement and backup/restore controls, HTTPS termination, distributed edge rate limiting, malware scanning where required, durable audit-log retention, and deployment-specific ACL review. Tenant-scoped SQLite conversation storage and verified non-streaming/SSE turns are implemented; protect database volumes and backups, and migrate to shared transactional storage before multi-replica deployment. See `docs/learning-notes/module-02.md`, the Task 05, 06, 12, 13, and 14 learning notes, and `docs/learning-notes/task-15-oidc-jwks-hardening.md`.
 
-**Module 3 — RAG evaluation and quality: in progress.** Tasks 16.1–16.2 establish an isolated Python 3.13 Ragas 0.4.4 environment and a Groq judge adapter under `.venv-eval`; deterministic adapter tests and one live structured-output smoke request passed. Ragas and its LangChain/OpenAI transitive dependencies are not installed in the production `.venv`. The existing v4 evaluation dataset has 118 queries over 14 documents, but no canonical natural-language reference answers; reference-based metrics therefore remain gated on a separately versioned, source-grounded and independently reviewed answer set. See `docs/learning-notes/module-03.md`.
+**Module 3 — RAG evaluation and quality: in progress.** Tasks 16.1–16.3 establish an isolated Python 3.13 Ragas 0.4.4 environment, a Groq judge adapter, exact-context Faithfulness export, and a separate Ragas scoring runner. Deterministic tests and live Groq/Ragas smoke tests passed. A four-query pilot produced one answered record with a model-judged Faithfulness score of 1.0; this one-sample result is an integration check, not a quality estimate. Ragas and its LangChain/OpenAI transitive dependencies are not installed in the production `.venv`. Dataset v4 has no canonical natural-language reference answers, so reference-based metrics remain gated on a separately versioned, source-grounded and independently reviewed answer set. See `docs/learning-notes/module-03.md`.
 
 ## Repository structure
 
@@ -65,6 +65,7 @@ tests/
   unit/ingestion/   # Ingestion and indexing unit tests
   unit/retrieval/   # Retrieval service unit tests
   unit/generation/  # Prompt, provider, parsing, and answer-contract tests
+  unit/evaluation/ # Deterministic tests for offline Ragas evaluation tooling
   unit/api/         # JWT, authorization, and API tenant-isolation tests
 requirements.txt
 requirements-evaluation.txt
@@ -95,6 +96,30 @@ python3 -m venv .venv-eval
 
 Use `.venv-eval/bin/python` only for offline Ragas evaluation commands. The
 production API continues to run from `.venv/bin/python`.
+
+To capture exact evidence passages for completed answers, opt in when running
+the existing answer benchmark:
+
+```bash
+set -a && . ./.env && set +a
+.venv/bin/python -m experiments.generation.run_answer_evaluation \
+  --fold-id fold_a --max-queries 4 --fresh \
+  --output-json experiments/evaluation/ragas/runs/faithfulness_generation.json \
+  --output-md experiments/evaluation/ragas/runs/faithfulness_generation.md \
+  --checkpoint-json experiments/evaluation/ragas/runs/faithfulness_generation.checkpoint.json \
+  --faithfulness-inputs-jsonl experiments/evaluation/ragas/runs/faithfulness_inputs.jsonl
+```
+
+Then score only those answered records with Ragas:
+
+```bash
+.venv-eval/bin/python -m experiments.evaluation.ragas.run_faithfulness \
+  --inputs experiments/evaluation/ragas/runs/faithfulness_inputs.jsonl
+```
+
+The export contains retrieved source text and is Git-ignored. Use a new JSONL
+path for each fresh benchmark run. Abstentions and pipeline errors are excluded
+from Faithfulness rather than being assigned artificial zero scores.
 
 ## Authenticated API and tenant isolation
 
