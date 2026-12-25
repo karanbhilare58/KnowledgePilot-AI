@@ -25,7 +25,7 @@ Tasks 01–15 have their planned implementation, tests, and documentation. This 
 
 **Module 3 — RAG evaluation and quality: implementation complete; independent reference review pending.** Tasks 16.1–16.7 provide isolated Ragas dependencies, a Groq judge, Faithfulness, review-gated Context Precision/Recall, Answer Relevancy/Correctness, unified JSON/Markdown reporting, and offline regression tests. The live one-sample smoke checks scored Faithfulness 1.0 and Answer Relevancy 0.9502; both are integration checks, not quality estimates. Answer Correctness and Context Precision/Recall remain blocked until the 16 test reference answers are independently reviewed. The evaluation suite has 72 passing tests and the full project suite has 535 passing tests with 6 skips, even with provider credentials unset. Ragas and its LangChain/OpenAI transitive dependencies remain outside the production `.venv`; BGE embeddings are provided to Ragas by a local worker using the existing project environment. See `docs/learning-notes/module-03.md`.
 
-**Module 4 — AI security and guardrails: implementation foundation in progress.** KnowledgePilot now scans user questions, conversation history, retrieved evidence and generated output for high-confidence prompt-injection and secret-disclosure patterns. NVIDIA NeMo Guardrails 0.25.0 is isolated in `.venv-guardrails` and its IORails input/output check-only configuration passes without LLM calls; retrieved passages are scanned by KnowledgePilot because the NeMo IORails engine does not execute retrieval rails. A source-pinned Golden Dataset scaffold covers the 32-question RAG test split and 12 proposed security cases. The approved Golden Dataset also feeds Module 3 Ragas Context Precision/Recall and Answer Correctness. Both templates still require independent human review; no golden security score is claimed. See `docs/learning-notes/module-04.md`.
+**Module 4 — AI security and guardrails: implementation complete; security review and deployment sign-off pending.** The answer service scans user questions, conversation history, retrieved evidence and generated output with deterministic prompt-injection/secret rules, plus an optional NeMo Guardrails 0.25.0 IORails sidecar. NeMo runs in `.venv-guardrails`, checks input/output messages without a second LLM generation call, and fails closed when enabled but unavailable. An optional Presidio PII/DLP worker runs in `.venv-pii`; a per-surface policy engine supports `allow`, `redact`, `block` and `alert` across ingestion, retrieval and generation. PII checks are applied before embedding/indexing, before evidence reaches the model, and before generated claims are returned. Both integrations are disabled by default and require explicit runtime configuration. The Golden Dataset scaffold covers the 32-question RAG test split and 12 proposed security cases; pending templates are not treated as approved gold labels. Independent review, representative PII/security evaluation, target-host load/latency testing and formal threat-model review remain outstanding. See `docs/learning-notes/module-04.md`.
 
 ## Repository structure
 
@@ -51,6 +51,7 @@ backend/
     citations.py     # Citation integrity validation and numbered Markdown rendering
     service.py       # Retrieval → evidence gate → LLM → citation + semantic checks
     semantic_verification.py  # Claim-evidence verifier and fail-closed policy
+  security/          # Prompt injection, PII/DLP policy and NeMo sidecar clients
 data/
   raw/              # Local source documents (git-ignored)
   processed/        # Local processed data (git-ignored)
@@ -69,6 +70,7 @@ tests/
   unit/generation/  # Prompt, provider, parsing, and answer-contract tests
   unit/evaluation/ # Deterministic tests for offline Ragas evaluation tooling
   unit/api/         # JWT, authorization, and API tenant-isolation tests
+  unit/security/    # Prompt-injection, PII/DLP, policy and NeMo security tests
 requirements.txt
 requirements-evaluation.txt
 requirements-evaluation.lock.txt
@@ -98,6 +100,38 @@ python3 -m venv .venv-eval
 
 Use `.venv-eval/bin/python` only for offline Ragas evaluation commands. The
 production API continues to run from `.venv/bin/python`.
+
+Module 4 security workers use separate isolated environments. They are not
+installed in the production `.venv`:
+
+```bash
+python3 -m venv .venv-guardrails
+.venv-guardrails/bin/python -m pip install -r requirements-guardrails.lock.txt
+.venv-guardrails/bin/python -m pip check
+
+python3 -m venv .venv-pii
+.venv-pii/bin/python -m pip install -r requirements-pii.lock.txt
+.venv-pii/bin/python -m pip check
+```
+
+Both security integrations are off by default. To enable NeMo IORails checks,
+set `NEMO_GUARDRAILS_ENABLED=true`. To enable Presidio PII detection and policy
+enforcement, set `PII_DLP_ENABLED=true`, configure `PII_DLP_DEFAULT_ACTION`
+and the JSON object `PII_DLP_SURFACE_ACTIONS`, then restart the API. The default
+PII action is `block`; surface overrides are explicit, for example:
+
+```bash
+NEMO_GUARDRAILS_ENABLED=true
+PII_DLP_ENABLED=true
+PII_DLP_DEFAULT_ACTION=block
+PII_DLP_SURFACE_ACTIONS='{"user_input":"redact","conversation_history":"redact","retrieved_context":"redact","generated_output":"redact","document_ingestion":"redact"}'
+```
+
+This is a configuration example only, not a universally appropriate privacy
+policy. Review each surface's action against the application's data handling,
+consent, retention and legal requirements before enabling it. Scanner failures
+block the affected operation. See `docs/learning-notes/module-04.md` for the
+worker architecture and remaining production gates.
 
 To capture exact evidence passages for completed answers, opt in when running
 the existing answer benchmark:

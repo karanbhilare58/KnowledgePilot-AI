@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -26,6 +27,14 @@ from backend.ingestion.embedding import (
     SentenceTransformerEncoder,
 )
 from backend.retrieval import DenseRetriever
+from backend.security.nemo_guardrails import (
+    LayeredPromptSecurityScanner,
+    NemoGuardrailsClient,
+    NemoGuardrailsScanner,
+)
+from backend.security.pii_dlp import PiiDlpClient
+from backend.security.pii_policy import PiiPolicyConfig, PiiPolicyEngine
+from backend.security.prompt_injection import PromptInjectionScanner
 from backend.vectorstore import QdrantVectorStore
 
 
@@ -66,6 +75,43 @@ def validate_qdrant_url(value: str, *, api_key: str | None = None) -> str:
     return value
 
 
+def _environment_flag(name: str, *, default: bool = False) -> bool:
+    """Parse an explicit true/false environment switch; reject ambiguous values."""
+
+    value = os.getenv(name)
+    if value is None:
+        return default
+    normalized = value.strip().casefold()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value")
+
+
+def _build_pii_policy_engine() -> tuple[PiiDlpClient | None, PiiPolicyEngine | None]:
+    """Create the isolated PII worker only when an operator enables the feature."""
+
+    if not _environment_flag("PII_DLP_ENABLED"):
+        return None, None
+    raw_actions = os.getenv("PII_DLP_SURFACE_ACTIONS", "{}").strip() or "{}"
+    try:
+        surface_actions = json.loads(raw_actions)
+    except json.JSONDecodeError as exc:
+        raise ValueError("PII_DLP_SURFACE_ACTIONS must be valid JSON") from exc
+    if not isinstance(surface_actions, dict):
+        raise TypeError("PII_DLP_SURFACE_ACTIONS must be a JSON object")
+    config = PiiPolicyConfig(
+        default_action=os.getenv("PII_DLP_DEFAULT_ACTION", "block").strip(),
+        surface_actions=surface_actions,
+    )
+    client = PiiDlpClient(
+        startup_timeout_seconds=float(os.getenv("PII_DLP_STARTUP_TIMEOUT_SECONDS", "90")),
+        request_timeout_seconds=float(os.getenv("PII_DLP_REQUEST_TIMEOUT_SECONDS", "30")),
+    )
+    return client, PiiPolicyEngine(client, config)
+
+
 def create_app_from_environment() -> FastAPI:
     """Build the API from configured OIDC, embedding, and Qdrant services.
 
@@ -95,7 +141,11 @@ def create_app_from_environment() -> FastAPI:
     upload_audit_store: SQLiteUploadAuditStore | None = None
     answer_provider: GroqChatCompletionProvider | None = None
     verifier_provider: GroqChatCompletionProvider | None = None
+    pii_client: PiiDlpClient | None = None
+    nemo_client: NemoGuardrailsClient | None = None
     try:
+        pii_client, pii_policy_engine = _build_pii_policy_engine()
+        guardrails_enabled = _environment_flag("NEMO_GUARDRAILS_ENABLED")
         upload_audit_store = SQLiteUploadAuditStore(
             os.getenv("UPLOAD_AUDIT_DB_PATH", "data/audit/upload_audit.sqlite3"),
             retention_days=int(os.getenv("UPLOAD_AUDIT_RETENTION_DAYS", "365")),
@@ -134,6 +184,7 @@ def create_app_from_environment() -> FastAPI:
             parser_max_output_bytes=int(
                 os.getenv("DOCUMENT_PARSER_MAX_OUTPUT_BYTES", str(32 * 1024 * 1024))
             ),
+            pii_policy_engine=pii_policy_engine,
         )
         conversation_store = SQLiteConversationStore(
             os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3"),
@@ -162,6 +213,20 @@ def create_app_from_environment() -> FastAPI:
                 model=os.getenv("GROQ_VERIFIER_MODEL")
                 or os.getenv("GROQ_MODEL")
             )
+            prompt_security_scanner = PromptInjectionScanner()
+            if guardrails_enabled:
+                nemo_client = NemoGuardrailsClient(
+                    startup_timeout_seconds=float(
+                        os.getenv("NEMO_GUARDRAILS_STARTUP_TIMEOUT_SECONDS", "60")
+                    ),
+                    request_timeout_seconds=float(
+                        os.getenv("NEMO_GUARDRAILS_REQUEST_TIMEOUT_SECONDS", "15")
+                    ),
+                )
+                prompt_security_scanner = LayeredPromptSecurityScanner(
+                    prompt_security_scanner,
+                    NemoGuardrailsScanner(nemo_client),
+                )
             answer_service = AnswerGenerationService(
                 retriever,
                 answer_provider,
@@ -169,6 +234,12 @@ def create_app_from_environment() -> FastAPI:
                 question_evidence_verifier=LLMQuestionEvidenceVerifier(
                     verifier_provider
                 ),
+                prompt_security_scanner=prompt_security_scanner,
+                pii_policy_engine=pii_policy_engine,
+            )
+        elif guardrails_enabled:
+            raise ValueError(
+                "NEMO_GUARDRAILS_ENABLED requires GROQ_API_KEY and answer generation"
             )
         app = create_app(
             retriever,
@@ -188,8 +259,16 @@ def create_app_from_environment() -> FastAPI:
             app.add_event_handler("shutdown", answer_provider.close)
         if verifier_provider is not None:
             app.add_event_handler("shutdown", verifier_provider.close)
+        if nemo_client is not None:
+            app.add_event_handler("shutdown", nemo_client.close)
+        if pii_client is not None:
+            app.add_event_handler("shutdown", pii_client.close)
         return app
     except Exception:
+        if nemo_client is not None:
+            nemo_client.close()
+        if pii_client is not None:
+            pii_client.close()
         if answer_provider is not None:
             answer_provider.close()
         if verifier_provider is not None:

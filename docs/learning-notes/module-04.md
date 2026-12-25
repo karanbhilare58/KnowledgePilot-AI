@@ -1,12 +1,13 @@
 # Module 4 — AI Security and Guardrails
 
-**Status: implementation foundation in progress; independent security review and production NeMo deployment remain outstanding.**
+**Status: security controls and opt-in application integrations implemented; independent Golden Dataset review, representative security evaluation, and deployment sign-off remain outstanding.**
 
 This module adds layered protection around KnowledgePilot's ingestion, retrieval,
-conversation and answer-generation boundaries. The deterministic scanner is
-integrated into the answer service. NVIDIA NeMo Guardrails is installed and
-tested in a separate environment using its check-only IORails API; it is not
-yet a production API dependency or a second generation service.
+conversation and answer-generation boundaries. Deterministic prompt/secret
+checks are always part of the answer service. NeMo Guardrails and Presidio are
+optional, isolated sidecars that can be enabled through explicit runtime flags;
+neither adds its packages to the production interpreter or a second answer
+generation service.
 
 ## Threat model and existing controls
 
@@ -18,7 +19,7 @@ The current implementation maps to parts of the OWASP GenAI Security Project's
 | OWASP risk | KnowledgePilot coverage | Remaining gap |
 |---|---|---|
 | [LLM01:2026 Prompt Injection](https://genai.owasp.org/llm2026/llm012026-prompt-injection/) | Current user question, conversation history and retrieved passages are scanned; untrusted context is delimited and treated as data | Regex checks do not cover semantic, cross-lingual or adaptive attacks; expand approved red-team cases |
-| [LLM02:2026 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/) | Output patterns detect several API-key, bearer-token and private-key formats; retrieval ACLs are enforced before generation | No general PII/NER or classifier-based DLP yet; metadata, logs and embedding export controls need separate review |
+| [LLM02:2026 Sensitive Information Disclosure](https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/) | Output patterns detect several API-key, bearer-token and private-key formats; an opt-in Presidio policy can block/redact/allow/alert across ingestion and answer boundaries; retrieval ACLs are enforced before generation | PII is opt-in and English-oriented; representative accuracy, metadata/log, embedding export and retention review remain required |
 | [LLM10:2026 Improper Output Handling](https://genai.owasp.org/llm2026/llm102026-improper-output-handling/) | Structured answer schema, citation validation, claim verification and sensitive-output withholding | Add context-specific encoding and rendering controls at any downstream HTML/Markdown/tool sinks |
 | [LLM09:2026 Vector and Embedding Weaknesses](https://genai.owasp.org/llm2026/) | Tenant/owner retrieval filters and evidence provenance from Module 2 | Vector index integrity monitoring, embedding anomaly detection and export restrictions remain future work |
 
@@ -32,10 +33,10 @@ observability and fail-closed behavior across the pipeline:
 |---|---|---|
 | Tenant documents and chunks | Cross-tenant retrieval or unauthorized evidence | Trusted tenant/owner filters and per-chunk retrieval ACLs from Module 2 |
 | Uploaded documents | Parser abuse, oversized or malformed files | Upload signatures, archive checks, bounded parsing, sandboxing and size limits from Module 2 |
-| Current user question | Direct prompt injection, role override or secret extraction | New input scanner before retrieval and provider generation |
+| Current user question | Direct prompt injection, role override or personal-data disclosure | Deterministic and optional NeMo input rails; optional PII policy before retrieval |
 | Conversation history | Malicious instruction persisted in an earlier turn | New history scanner; history remains untrusted in the system prompt |
-| Retrieved passages | Indirect prompt injection or poisoned source text | New scan of the exact bounded evidence context before prompt construction |
-| Generated answer | API key, bearer token or private-key disclosure | New output secret-pattern check before claims are returned |
+| Retrieved passages | Indirect prompt injection, poisoned source text or personal data | PII policy scans all retrieval hits; deterministic and optional NeMo scans inspect bounded evidence before prompt construction |
+| Generated answer | API key, bearer token, private-key or personal-data disclosure | Secret-pattern and optional NeMo output checks plus optional PII redaction/block before claims are returned |
 | Evidence and citations | Hallucinated, unsupported or invalid claims | Existing fail-closed question-evidence, citation and claim-verification stages |
 
 The system prompt already states that conversation history and retrieved
@@ -144,10 +145,11 @@ calls.
 NeMo's IORails engine does not run a retrieval pipeline, and the v0.25.0 Regex
 retrieval rail is not supported on IORails. KnowledgePilot therefore scans the
 retrieved evidence itself rather than assuming NeMo is filtering chunks. The
-current NeMo configuration is a tested input/output guardrail prototype, not
-an attached production NeMo service. Before production deployment, measure
-latency, review the optional rails/dependencies, decide whether NeMo runs
-in-process or as a separately managed service, and validate failure behavior.
+initial configuration is an input/output guardrail prototype. Task 17.8 adds
+an optional application integration through a separately managed local worker;
+NeMo is not imported into the production API interpreter. Before production
+deployment, measure latency, review the optional rails/dependencies, and validate
+worker restart and failure behavior on the target host.
 
 Install/recreate the isolated environment and run its tests:
 
@@ -194,9 +196,9 @@ These are deterministic high-confidence patterns, not a complete semantic
 prompt-injection detector or a full DLP/PII system. They can have false
 positives and can miss novel attacks. The human-reviewed security suite must
 be used to tune rule coverage and false-positive behavior before any policy is
-treated as production-complete. PII classification, malware scanning,
-embedding-poisoning detection and signed source provenance remain separate
-hardening items.
+treated as production-complete. The optional PII prototype is documented in
+Task 17.6; malware scanning, embedding-poisoning detection and signed source
+provenance remain separate hardening items.
 
 ## Task 17.5 — Security regression evaluation
 
@@ -222,16 +224,249 @@ The current 12-case candidate preview matched all 12 author-proposed decisions
 gold evaluation because the expected decisions have not yet been independently
 reviewed. The report runner correctly refuses to score the pending template.
 
+## Task 17.6 — PII detection and explicit redaction
+
+**Status: isolated Presidio worker and explicit redaction implemented; optional runtime integration is available and disabled by default.**
+
+`backend/security/pii_dlp.py` exposes a typed `PiiDlpClient`. It starts the
+long-lived `experiments.security.pii_worker` process with the separately
+installed `.venv-pii` interpreter and exchanges bounded JSONL messages. Presidio
+and spaCy are therefore not installed in the production `.venv` or added to the
+production dependency set.
+
+The worker currently requests these Presidio entity types: person, location,
+email address, phone number, credit card, IBAN and IP address. Custom pattern
+recognizers cover Indian PAN, GSTIN, voter ID and passport formats; the Aadhaar
+recognizer additionally validates the Verhoeff checksum. These recognizers are
+English-language and format-oriented controls, not authoritative identity
+verification. Pattern matches can be false positives and not all valid
+identifiers will necessarily be detected.
+
+The client offers two explicit operations:
+
+- `analyze()` returns entity types, confidence scores and character offsets.
+  It does not return matched substrings.
+- `redact()` returns a copy of the text with detected spans replaced by typed
+  placeholders such as `[EMAIL_ADDRESS]`, together with the same metadata.
+
+The supported surfaces are `user_input`, `conversation_history`,
+`retrieved_context`, `generated_output`, `document_ingestion` and `standalone`.
+Inputs are limited to 100,000 characters. Worker errors return only an error
+type and a static message; analyzed text is not included in diagnostics.
+Pydantic response models validate span ordering and consistency between
+findings, entity counts and the redaction flag.
+
+Install and validate the isolated environment:
+
+```bash
+python3 -m venv .venv-pii
+.venv-pii/bin/python -m pip install -r requirements-pii.lock.txt
+.venv-pii/bin/python -m pip check
+.venv/bin/python -m pytest -q tests/unit/security/test_pii_dlp.py
+```
+
+The worker has been smoke-tested for detection and placeholder redaction using
+reserved example contact data. It is not started unless `PII_DLP_ENABLED=true`.
+When enabled, the isolated worker is injected into document ingestion and
+answer generation through the policy engine described in Tasks 17.7 and 17.9.
+Automatically redacting a query, conversation history or retrieved passage can
+change retrieval and answer semantics; each surface therefore has an explicit
+policy rather than an implicit universal rewrite. Representative
+false-positive/false-negative evaluation, latency and failure-mode testing,
+and a decision on retention of redacted text remain required before production
+activation. Detection is not a guarantee of anonymization and must not be used
+as the sole control for regulated data.
+
+## Task 17.7 — Per-surface PII policy engine
+
+**Status: provider-neutral policy engine implemented and optionally integrated into ingestion and answer generation; disabled by default.**
+
+`backend/security/pii_policy.py` adds a provider-neutral policy layer around
+`PiiDlpClient`. A policy is configured with a default action and optional
+surface-specific overrides. The default action is `block`; the engine takes an
+immutable snapshot of the configured mapping at construction so later changes
+to the caller's configuration dictionary cannot silently weaken an active
+engine.
+
+The actions are defined as follows:
+
+| Action | Behaviour when PII is detected |
+|---|---|
+| `allow` | Permit the original text and retain detection metadata. |
+| `redact` | Return transformed text with typed placeholders; processing is allowed only when the redactor returns a changed, valid result. |
+| `block` | Deny processing and return no text. |
+| `alert` | Permit the original text and set an alert flag for the application to forward to its audit/monitoring layer. This module does not send alerts itself. |
+
+Text with no detected PII is allowed unchanged under every action. If detection,
+redaction or provider validation fails, the engine returns `scanner_error`,
+denies processing and returns no text, regardless of the configured action.
+Policy decisions contain surface, action, outcome, entity metadata and static
+reason codes but no original input or matched values. `PiiPolicyResult.output_text`
+is the processing payload and may contain original or redacted content; never
+write it to logs. Log only `PiiPolicyResult.decision`.
+
+Example configuration and use:
+
+```python
+from backend.security.pii_dlp import PiiDlpClient
+from backend.security.pii_policy import PiiPolicyConfig, PiiPolicyEngine
+
+policy = PiiPolicyConfig(
+    default_action="block",
+    surface_actions={
+        "document_ingestion": "alert",
+        "generated_output": "redact",
+    },
+)
+
+with PiiDlpClient() as detector:
+    engine = PiiPolicyEngine(detector, policy)
+    result = engine.process(text, surface="generated_output")
+    if not result.decision.allowed:
+        raise ValueError("PII policy denied this processing step")
+    safe_for_next_stage = result.output_text
+    # Emit only result.decision to structured security telemetry.
+```
+
+The runtime starts the isolated PII worker only when `PII_DLP_ENABLED=true`.
+The same `PiiPolicyEngine` is injected into document ingestion and answer
+generation. It applies the selected action to the user question, refined
+retrieval query, each stored conversation message, every retrieved hit before
+the evidence gate/context builder, every generated claim and abstention reason,
+and each extracted document chunk before embeddings and Qdrant upserts. Uploaded
+filenames are checked before parsing, redacted while preserving the file-type
+suffix, and alert outcomes are marked in indexed chunk metadata. A redacted user
+question is also the version persisted to conversation history;
+raw text is not substituted back into the saved turn. Both synchronous and SSE
+generation paths share the same policy behavior. If a policy blocks or the
+scanner fails, generation/indexing stops without returning the original
+content in the retrieval result. PII decision reports contain only reason
+codes, entity categories and evidence IDs; do not log `output_text`.
+
+Configure the feature explicitly in the runtime environment:
+
+```bash
+PII_DLP_ENABLED=true
+PII_DLP_DEFAULT_ACTION=block
+PII_DLP_SURFACE_ACTIONS='{"user_input":"redact","conversation_history":"redact","retrieved_context":"redact","generated_output":"redact","document_ingestion":"redact"}'
+PII_DLP_STARTUP_TIMEOUT_SECONDS=90
+PII_DLP_REQUEST_TIMEOUT_SECONDS=30
+```
+
+The mapping above is an example, not a recommended legal/privacy policy. Choose
+each action after reviewing the application's purpose, user expectations,
+retention rules and evaluation data. `alert` permits the original content and
+marks the decision for the host application; this module does not itself send
+an alert to an external monitoring service. The runtime flag is off by default,
+so existing deployments do not start the sidecar or alter processing.
+
+In particular, this prototype does not infer consent, retention authority or
+legal basis for processing personal data. Per-surface policy ownership,
+representative evaluation, deployment latency and failure-mode testing remain
+required before enabling the feature in a production deployment.
+
+## Task 17.8 — NeMo Guardrails runtime integration
+
+**Status: optional check-only IORails integration implemented for synchronous and streaming answer generation; disabled by default.**
+
+`experiments/security/nemo/worker.py` runs NeMo Guardrails 0.25.0 in the isolated
+`.venv-guardrails` environment. `backend/security/nemo_guardrails.py` is the
+production-side client and scanner. The API process does not import NeMo; it
+communicates with one persistent local worker through bounded JSONL messages.
+The worker receives a restricted environment without application API keys or
+database credentials and returns only pass/block status and rail identifiers.
+
+Set `NEMO_GUARDRAILS_ENABLED=true` to compose the existing deterministic
+`PromptInjectionScanner` with `NemoGuardrailsScanner`. Both synchronous and SSE
+generation call the layered scanner for the current question, conversation
+history, each retrieved passage and generated answer content. A NeMo block or
+worker error is treated as blocked. The scanner emits only metadata in
+`security_reports` and SSE `security.check` events. The existing local scanner
+remains active, and final generated output still passes the existing citation
+and semantic claim checks.
+
+The NeMo integration uses `Guardrails.check_async()` with `use_iorails=True` and
+`require_iorails=True`. It is a check-only path: it does not call a model to
+generate a second answer, run a retrieval action, or replace the existing RAG
+retrieval pipeline. Retrieved passages are passed through the input message
+rail individually because the configured IORails path is not a retrieval
+pipeline. The current config uses regex rails, not semantic or model-based
+classification. The worker is off by default and requires the isolated
+`.venv-guardrails` environment at API startup when enabled.
+
+```bash
+NEMO_GUARDRAILS_ENABLED=true
+NEMO_GUARDRAILS_STARTUP_TIMEOUT_SECONDS=60
+NEMO_GUARDRAILS_REQUEST_TIMEOUT_SECONDS=15
+```
+
+The isolated worker regression tests exercise allowed and blocked user input,
+secret-like output, per-evidence passage identification, and composition with
+the deterministic scanner. This does not constitute adaptive attack coverage,
+production latency benchmarking or deployment sign-off.
+
+Recreate the worker environment and validate it separately:
+
+```bash
+python3 -m venv .venv-guardrails
+.venv-guardrails/bin/python -m pip install -r requirements-guardrails.lock.txt
+.venv-guardrails/bin/python -m pip check
+.venv/bin/python -m pytest -q tests/unit/security/test_nemo_rails.py tests/unit/security/test_nemo_worker_client.py
+```
+
+## Task 17.9 — End-to-end security boundary enforcement
+
+**Status: optional NeMo and PII integrations implemented across sync/SSE generation and ingestion; external security review and production deployment tests remain outstanding.**
+
+The PII integration runs before embedding/upsert and before generation sees
+retrieved context. The NeMo integration runs alongside the deterministic
+prompt-injection scanner. Generated output is not sent to the client until PII,
+secret-pattern, citation and semantic verification checks have completed. The
+SSE stream emits security decisions as metadata-only `security.check` events;
+it does not stream raw generated answer fragments. PII-related report fields
+never contain matched strings, and the worker processes do not inherit
+application provider or database credentials.
+
+The feature flags are independent. Enabling NeMo does not enable Presidio, and
+enabling Presidio does not require NeMo. Both default to disabled so upgrades
+preserve existing runtime behavior until an operator opts in. Worker startup
+failure when a feature is enabled prevents the API from starting; request-time
+policy/worker failures deny the affected operation. The optional sidecars are
+local workers in this implementation; multi-replica deployments must provision
+and health-check each replica's isolated environment.
+
+## Security evaluation and operational gates
+
+The deterministic 12-case Security Golden Dataset preview is still a candidate
+preview, not an approved evaluation. Pending templates are not silently
+converted to gold labels. Reviewers must inspect the source and expected
+decisions independently before the evaluation runner will score the suite.
+PII pattern coverage also requires a separate representative evaluation for
+precision, recall, false-positive rates, language coverage and redaction
+quality; synthetic smoke tests do not estimate those rates.
+
+Before treating Module 4 as production-approved, complete the following
+external gates: approve the Golden Dataset cases; review the threat model and
+per-surface PII actions; measure sidecar startup, throughput, p95/p99 request
+latency and worker restart behavior on the target host; test concurrent requests
+and multi-replica operation; route `alert` outcomes to the chosen audit/monitoring
+system; review PII retention and backup controls; and validate downstream
+rendering/tool sinks. Malware scanning, embedding-poisoning detection and
+adaptive/multilingual prompt-injection coverage remain separate hardening work.
+
 ## Validation and known gaps
 
-- Native scanner + generation-service regression tests: 44 passed.
-- Golden Dataset schema/loader tests: 15 passed.
-- NeMo IORails check-only regression: 1 passed, one upstream deprecation warning.
+- Native scanner + generation-service regression tests remain in the full suite.
+- Golden Dataset schema/loader tests retain their approval gate.
+- NeMo IORails smoke and isolated worker regression tests run in `.venv`/`.venv-guardrails`.
+- PII/DLP worker and policy tests run in `.venv`/`.venv-pii`, including fail-closed scanner errors and all four actions.
+- End-to-end unit tests cover sync/stream generation and ingestion integration.
 - NeMo and its dependencies remain isolated from production and Ragas environments.
 - Existing generation evidence, citation and semantic-verification checks remain enabled.
 
-Not yet complete: independent approval of both Golden Dataset templates, full
-PII/DLP coverage, malware scanning for uploaded documents, semantic/adaptive
-prompt-injection detection, a NeMo production service integration, security
-load/latency testing, and a formal threat-model review. Do not treat this
-module as a production security certification.
+Not yet complete: independent approval of the Golden Dataset templates,
+representative PII precision/recall evaluation, malware scanning for uploaded
+documents, semantic/adaptive and multilingual prompt-injection detection,
+security load/latency testing on the deployment host, operational alert routing,
+and a formal threat-model review. Do not treat this module as a production
+security certification.

@@ -23,6 +23,7 @@ from backend.ingestion.embedding.encoder import SentenceTransformerEncoder
 from backend.ingestion.normalization import normalize_document
 from backend.ingestion.pipeline import SUPPORTED_LOADERS
 from backend.ingestion.schema import Document
+from backend.security.pii_policy import PiiPolicyEngine
 
 
 class DocumentEncoder(Protocol):
@@ -81,6 +82,7 @@ class DocumentIngestionService:
         parser_memory_mb: int = 1_536,
         parser_cpu_seconds: int = 25,
         parser_max_output_bytes: int = 32 * 1024 * 1024,
+        pii_policy_engine: PiiPolicyEngine | None = None,
     ) -> None:
         if (
             max_upload_bytes <= 0
@@ -117,6 +119,7 @@ class DocumentIngestionService:
         self.parser_memory_mb = parser_memory_mb
         self.parser_cpu_seconds = parser_cpu_seconds
         self.parser_max_output_bytes = parser_max_output_bytes
+        self.pii_policy_engine = pii_policy_engine
 
     def _parse_in_worker(self, source_path: Path, output_path: Path) -> list[Document]:
         """Parse one upload in a non-root, no-network Bubblewrap sandbox."""
@@ -380,6 +383,41 @@ class DocumentIngestionService:
         """Index one upload and return its tenant-owned document summary."""
 
         safe_filename, suffix = self._validate_filename(filename)
+        filename_policy_alert = False
+        filename_policy_entity_types: list[str] = []
+        if self.pii_policy_engine is not None:
+            filename_result = self.pii_policy_engine.process(
+                safe_filename, surface="document_ingestion"
+            )
+            if not filename_result.decision.allowed or filename_result.output_text is None:
+                raise ValueError(
+                    "Upload filename was blocked by the personal-data policy"
+                )
+            filename_policy_alert = filename_result.decision.alert
+            if filename_result.decision.detection is not None:
+                filename_policy_entity_types = (
+                    filename_result.decision.detection.entity_types
+                )
+            if filename_result.decision.outcome == "redacted":
+                candidate = filename_result.output_text
+                if (
+                    Path(candidate).name != candidate
+                    or PureWindowsPath(candidate).name != candidate
+                    or any(
+                        ord(character) < 32 or ord(character) == 127
+                        for character in candidate
+                    )
+                ):
+                    raise ValueError(
+                        "Redacted upload filename is not a safe basename"
+                    )
+                if Path(candidate).suffix.casefold() != suffix:
+                    candidate = f"{Path(candidate).stem}{suffix}"
+                safe_filename, validated_suffix = self._validate_filename(candidate)
+                if validated_suffix != suffix:
+                    raise ValueError(
+                        "Redacted upload filename changed the document type"
+                    )
         if not content:
             raise ValueError("Uploaded file is empty")
         if len(content) > self.max_upload_bytes:
@@ -454,6 +492,48 @@ class DocumentIngestionService:
 
         if not chunks:
             raise ValueError("No indexable text was found in the uploaded document")
+
+        if self.pii_policy_engine is not None:
+            protected_chunks: list[Chunk] = []
+            for chunk in chunks:
+                result = self.pii_policy_engine.process(
+                    chunk.content, surface="document_ingestion"
+                )
+                if not result.decision.allowed or result.output_text is None:
+                    # Do not include source content, entity values or scanner
+                    # exception text in upload errors.
+                    raise ValueError(
+                        "Document content was blocked by the personal-data policy"
+                    )
+                metadata = dict(chunk.metadata)
+                if result.decision.outcome == "redacted":
+                    metadata["pii_redacted"] = True
+                    metadata["pii_entity_types"] = (
+                        result.decision.detection.entity_types
+                        if result.decision.detection is not None
+                        else []
+                    )
+                if result.decision.alert or filename_policy_alert:
+                    metadata["pii_alert"] = True
+                    metadata["pii_entity_types"] = sorted(
+                        set(metadata.get("pii_entity_types", []))
+                        | set(
+                            result.decision.detection.entity_types
+                            if result.decision.detection is not None
+                            else []
+                        )
+                        | set(filename_policy_entity_types)
+                    )
+                protected_chunks.append(
+                    chunk.model_copy(
+                        update={
+                            "content": result.output_text,
+                            "token_count": len(self.tokenizer.tokenize(result.output_text)),
+                            "metadata": metadata,
+                        }
+                    )
+                )
+            chunks = protected_chunks
 
         vectors = self.encoder.embed_documents([chunk.content for chunk in chunks])
         if len(vectors) != len(chunks):

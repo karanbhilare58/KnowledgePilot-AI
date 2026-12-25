@@ -10,6 +10,12 @@ from backend.api.ingestion import DocumentIngestionService
 from backend.api.security import AuthenticatedPrincipal
 from backend.ingestion.chunking.schema import Chunk
 from backend.ingestion.chunking.tokenizer import RegexTokenizer
+from backend.security.pii_dlp import (
+    PiiDetectionReport,
+    PiiFinding,
+    PiiRedactionResult,
+)
+from backend.security.pii_policy import PiiPolicyConfig, PiiPolicyEngine
 
 
 class FakeEncoder:
@@ -27,6 +33,32 @@ class RecordingVectorStore:
     def upsert(self, chunks, vectors) -> None:
         self.chunks = list(chunks)
         self.vectors = list(vectors)
+
+
+class FakePiiProvider:
+    def analyze(self, text: str, *, surface="standalone"):
+        value = "contact@example.com"
+        present = value in text
+        findings = (
+            [PiiFinding(entity_type="EMAIL_ADDRESS", start=text.index(value), end=text.index(value) + len(value), score=0.99)]
+            if present
+            else []
+        )
+        return PiiDetectionReport(
+            surface=surface,
+            entity_count=len(findings),
+            entity_types=["EMAIL_ADDRESS"] if findings else [],
+            findings=findings,
+        )
+
+    def redact(self, text: str, *, surface="standalone"):
+        report = self.analyze(text, surface=surface)
+        redacted_text = text.replace("contact@example.com", "[EMAIL_ADDRESS]")
+        return PiiRedactionResult(
+            redacted_text=redacted_text,
+            detection=report,
+            redacted=report.entity_count > 0,
+        )
 
 
 def test_ingestion_binds_verified_tenant_and_owner_and_preserves_provenance():
@@ -54,6 +86,116 @@ def test_ingestion_binds_verified_tenant_and_owner_and_preserves_provenance():
     assert {chunk.document_id for chunk in vector_store.chunks} == {result.document_id}
     assert all("source" not in chunk.metadata for chunk in vector_store.chunks)
     assert all(chunk.filename == "engineering-notes.txt" for chunk in vector_store.chunks)
+
+
+def test_ingestion_redacts_pii_before_embedding_and_indexing():
+    vector_store = RecordingVectorStore()
+    policy = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(surface_actions={"document_ingestion": "redact"}),
+    )
+    service = DocumentIngestionService(
+        FakeEncoder(), vector_store, pii_policy_engine=policy
+    )
+    principal = AuthenticatedPrincipal(
+        subject="verified-owner",
+        tenant_id="verified-tenant",
+        scopes=frozenset({"documents:write"}),
+    )
+
+    service.ingest(
+        "contact-notes.txt",
+        b"Contact contact@example.com for the API deployment notes.",
+        principal,
+    )
+
+    assert vector_store.chunks
+    assert all("contact@example.com" not in chunk.content for chunk in vector_store.chunks)
+    assert all("[EMAIL_ADDRESS]" in chunk.content for chunk in vector_store.chunks)
+    assert all(chunk.metadata["pii_redacted"] is True for chunk in vector_store.chunks)
+
+
+def test_ingestion_redacts_pii_from_filename_before_citation_and_indexing():
+    vector_store = RecordingVectorStore()
+    policy = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(surface_actions={"document_ingestion": "redact"}),
+    )
+    service = DocumentIngestionService(
+        FakeEncoder(), vector_store, pii_policy_engine=policy
+    )
+    principal = AuthenticatedPrincipal(
+        subject="verified-owner",
+        tenant_id="verified-tenant",
+        scopes=frozenset({"documents:write"}),
+    )
+
+    result = service.ingest(
+        "contact@example.com.txt",
+        b"Technical deployment notes without personal details.",
+        principal,
+    )
+
+    assert result.filename == "[EMAIL_ADDRESS].txt"
+    assert all(chunk.filename == "[EMAIL_ADDRESS].txt" for chunk in vector_store.chunks)
+    assert all("contact@example.com" not in chunk.filename for chunk in vector_store.chunks)
+
+
+def test_ingestion_alert_action_marks_indexed_chunk_metadata():
+    vector_store = RecordingVectorStore()
+    policy = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(surface_actions={"document_ingestion": "alert"}),
+    )
+    service = DocumentIngestionService(
+        FakeEncoder(), vector_store, pii_policy_engine=policy
+    )
+    principal = AuthenticatedPrincipal(
+        subject="verified-owner",
+        tenant_id="verified-tenant",
+        scopes=frozenset({"documents:write"}),
+    )
+
+    result = service.ingest(
+        "contact@example.com.txt",
+        b"Technical deployment notes without personal details.",
+        principal,
+    )
+
+    assert result.filename == "contact@example.com.txt"
+    assert vector_store.chunks
+    assert all(chunk.metadata["pii_alert"] is True for chunk in vector_store.chunks)
+    assert all("EMAIL_ADDRESS" in chunk.metadata["pii_entity_types"] for chunk in vector_store.chunks)
+
+
+def test_ingestion_blocks_pii_before_any_embedding_or_index_write():
+    vector_store = RecordingVectorStore()
+    policy = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(surface_actions={"document_ingestion": "block"}),
+    )
+    service = DocumentIngestionService(
+        FakeEncoder(), vector_store, pii_policy_engine=policy
+    )
+    principal = AuthenticatedPrincipal(
+        subject="verified-owner",
+        tenant_id="verified-tenant",
+        scopes=frozenset({"documents:write"}),
+    )
+
+    try:
+        service.ingest(
+            "contact-notes.txt",
+            b"Contact contact@example.com for the API deployment notes.",
+            principal,
+        )
+    except ValueError as exc:
+        assert "personal-data policy" in str(exc)
+    else:  # pragma: no cover - assertion branch
+        raise AssertionError("PII-blocked documents must not be indexed")
+
+    assert vector_store.chunks == []
+    assert vector_store.vectors == []
 
 
 def test_ingestion_rejects_path_like_filename_before_writing_file():
