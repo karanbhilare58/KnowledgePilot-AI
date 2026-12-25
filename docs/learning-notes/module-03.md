@@ -97,7 +97,7 @@ zero without explicitly labeling that policy.
 | 16.4 | Context precision and recall | Implementation complete; live scoring is gated until all 16 test-split references receive human source review |
 | 16.5 | Answer relevancy and correctness | Implementation complete; live relevancy smoke passed; correctness awaits reviewed references |
 | 16.6 | Reporting | Complete — unified JSON/Markdown report with metric-specific coverage, per-case status, provenance checks, and reference-review blockers |
-| 16.7 | Regression tests | Offline deterministic tests; no network/API calls in the default test suite |
+| 16.7 | Regression tests | Complete — 72 evaluation tests and 535 project tests pass with provider credentials unset; 6 expected project skips |
 
 ## Task 16.2 — Groq judge-model adapter
 
@@ -384,6 +384,38 @@ Context Recall are marked `not_provided`; Answer Correctness is marked
 `blocked_missing_approved_references`. These are smoke-test outputs for one
 answered query, not representative quality estimates. The source JSON and
 Markdown report files are written under the git-ignored `runs/` directory.
+
+## Task 16.7 — Regression and offline-safety tests
+
+**Status: complete.**
+
+The default test path is offline. The Groq adapter tests use `httpx.MockTransport`
+and a test-only API key; the metric runners inject fake judges and fake Ragas
+metrics; the BGE worker tests launch a local fake Python process. No evaluation
+unit test sends a request to Groq, Hugging Face, or another external service.
+Live smoke checks remain explicit manual commands and are not run by pytest.
+
+Run the isolated Ragas test suite without provider credentials:
+
+```bash
+env -u GROQ_API_KEY -u HF_TOKEN -u RAGAS_GROQ_MODEL -u GROQ_VERIFIER_MODEL -u GROQ_MODEL \\
+  .venv-eval/bin/python -m pytest -q tests/unit/evaluation
+```
+
+Run the full project suite in the production environment, also without
+provider credentials:
+
+```bash
+env -u GROQ_API_KEY -u HF_TOKEN -u RAGAS_GROQ_MODEL -u GROQ_VERIFIER_MODEL -u GROQ_MODEL \\
+  .venv/bin/python -m pytest -q
+```
+
+Verified results: 72 passed in the evaluation suite and 535 passed, 6 skipped
+in the full project suite. The skips are existing optional project tests; no
+Ragas evaluation test is skipped in `.venv-eval`. Ruff, compilation, and
+`pip check` also pass. The production `.venv` still does not contain Ragas,
+OpenAI, or LangChain; `.venv-eval` remains pinned by the 95-package evaluation
+lock.
 
 ## Production safety gate
 
