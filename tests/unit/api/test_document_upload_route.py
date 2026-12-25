@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from backend.api.app import create_app
-from backend.api.audit import SQLiteUploadAuditStore
+from backend.api.audit import AuditStoreUnavailableError, SQLiteUploadAuditStore
 from backend.api.ingestion import DocumentIngestionResult
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import AuthenticatedPrincipal, AuthenticationError
@@ -33,11 +33,16 @@ class EmptyRetriever:
 class FakeIngestionService:
     max_upload_bytes = 10
 
-    def __init__(self) -> None:
+    def __init__(self, error: Exception | None = None) -> None:
         self.calls = []
+        self.error = error
 
-    def ingest(self, filename, content, principal) -> DocumentIngestionResult:
-        self.calls.append((filename, content, principal))
+    def ingest(
+        self, filename, content, principal, *, request_id=None
+    ) -> DocumentIngestionResult:
+        self.calls.append((filename, content, principal, request_id))
+        if self.error is not None:
+            raise self.error
         return DocumentIngestionResult(
             document_id="doc-1",
             filename=filename,
@@ -48,9 +53,13 @@ class FakeIngestionService:
 
 
 def make_client(
-    *, rate_limit: int = 10, api_rate_limit: int = 300, audit_store=None
+    *,
+    rate_limit: int = 10,
+    api_rate_limit: int = 300,
+    audit_store=None,
+    ingestion_error: Exception | None = None,
 ):
-    ingestion = FakeIngestionService()
+    ingestion = FakeIngestionService(error=ingestion_error)
     app = create_app(
         EmptyRetriever(),
         TokenVerifier(),
@@ -99,10 +108,31 @@ def test_upload_route_streams_body_to_ingestion_service_and_returns_summary():
         "page_count": 1,
         "chunk_count": 2,
     }
-    filename, content, principal = ingestion.calls[0]
+    filename, content, principal, request_id = ingestion.calls[0]
     assert (filename, content) == ("notes.txt", b"hello")
     assert principal.tenant_id == "tenant-1"
     assert principal.subject == "owner-1"
+    assert request_id == response.headers["X-Request-ID"]
+
+
+def test_upload_route_returns_503_when_pii_alert_audit_storage_fails(tmp_path):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit.sqlite3")
+    client, ingestion = make_client(
+        audit_store=audit_store,
+        ingestion_error=AuditStoreUnavailableError("audit write failed"),
+    )
+
+    response = upload(client)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "PII alert audit storage is unavailable; document was not indexed"
+    )
+    assert len(ingestion.calls) == 1
+    assert audit_store._connection.execute(
+        "SELECT COUNT(*) FROM upload_audit_events"
+    ).fetchone()[0] == 2  # attempted + failed outcome, no index event
+    audit_store.close()
 
 
 def test_upload_route_enforces_declared_and_streamed_size_limit():

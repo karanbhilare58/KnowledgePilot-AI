@@ -6,6 +6,7 @@ import pymupdf
 from docx import Document as DocxDocument
 
 from backend.api import ingestion as ingestion_module
+from backend.api.audit import SQLiteUploadAuditStore
 from backend.api.ingestion import DocumentIngestionService
 from backend.api.security import AuthenticatedPrincipal
 from backend.ingestion.chunking.schema import Chunk
@@ -134,6 +135,7 @@ def test_ingestion_redacts_pii_from_filename_before_citation_and_indexing():
         "contact@example.com.txt",
         b"Technical deployment notes without personal details.",
         principal,
+        request_id="request-ingest-1",
     )
 
     assert result.filename == "[EMAIL_ADDRESS].txt"
@@ -141,7 +143,53 @@ def test_ingestion_redacts_pii_from_filename_before_citation_and_indexing():
     assert all("contact@example.com" not in chunk.filename for chunk in vector_store.chunks)
 
 
-def test_ingestion_alert_action_marks_indexed_chunk_metadata():
+def test_ingestion_alert_action_marks_chunks_and_audits_before_indexing(tmp_path):
+    vector_store = RecordingVectorStore()
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    policy = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(surface_actions={"document_ingestion": "alert"}),
+    )
+    service = DocumentIngestionService(
+        FakeEncoder(),
+        vector_store,
+        pii_policy_engine=policy,
+        pii_alert_audit_store=audit_store,
+    )
+    principal = AuthenticatedPrincipal(
+        subject="verified-owner",
+        tenant_id="verified-tenant",
+        scopes=frozenset({"documents:write"}),
+    )
+
+    result = service.ingest(
+        "contact@example.com.txt",
+        b"Technical deployment notes without personal details.",
+        principal,
+        request_id="request-ingest-1",
+    )
+
+    assert result.filename == "contact@example.com.txt"
+    assert vector_store.chunks
+    assert all(chunk.metadata["pii_alert"] is True for chunk in vector_store.chunks)
+    assert all("EMAIL_ADDRESS" in chunk.metadata["pii_entity_types"] for chunk in vector_store.chunks)
+    assert result.pii_alert_count == 1
+    event = audit_store._connection.execute(
+        "SELECT request_id, surface, resource_id, alert_count, entity_count, "
+        "entity_types_json FROM pii_security_audit_events"
+    ).fetchone()
+    assert event == (
+        "request-ingest-1",
+        "document_ingestion",
+        result.document_id,
+        1,
+        1,
+        '["EMAIL_ADDRESS"]',
+    )
+    audit_store.close()
+
+
+def test_ingestion_alert_fails_closed_without_audit_sink():
     vector_store = RecordingVectorStore()
     policy = PiiPolicyEngine(
         FakePiiProvider(),
@@ -156,16 +204,19 @@ def test_ingestion_alert_action_marks_indexed_chunk_metadata():
         scopes=frozenset({"documents:write"}),
     )
 
-    result = service.ingest(
-        "contact@example.com.txt",
-        b"Technical deployment notes without personal details.",
-        principal,
-    )
+    try:
+        service.ingest(
+            "contact@example.com.txt",
+            b"Technical deployment notes without personal details.",
+            principal,
+        )
+    except RuntimeError as exc:
+        assert "audit storage is unavailable" in str(exc)
+    else:  # pragma: no cover - assertion branch
+        raise AssertionError("An alert without an audit sink must not be indexed")
 
-    assert result.filename == "contact@example.com.txt"
-    assert vector_store.chunks
-    assert all(chunk.metadata["pii_alert"] is True for chunk in vector_store.chunks)
-    assert all("EMAIL_ADDRESS" in chunk.metadata["pii_entity_types"] for chunk in vector_store.chunks)
+    assert vector_store.chunks == []
+    assert vector_store.vectors == []
 
 
 def test_ingestion_blocks_pii_before_any_embedding_or_index_write():

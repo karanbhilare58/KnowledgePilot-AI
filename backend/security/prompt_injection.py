@@ -84,6 +84,9 @@ class PromptSecurityReport(BaseModel):
     blocked: bool
     finding_codes: list[str] = Field(default_factory=list)
     affected_evidence_ids: list[str] = Field(default_factory=list)
+    pii_alert: bool = False
+    pii_entity_count: int = Field(default=0, ge=0)
+    pii_entity_types: list[str] = Field(default_factory=list, max_length=32)
 
 
 class EvidencePassageLike(Protocol):

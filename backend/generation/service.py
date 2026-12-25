@@ -148,6 +148,17 @@ class AnswerGenerationService:
             surface=surface,
             blocked=not decision.allowed,
             finding_codes=[decision.reason_code],
+            pii_alert=decision.alert,
+            pii_entity_count=(
+                decision.detection.entity_count
+                if decision.alert and decision.detection is not None
+                else 0
+            ),
+            pii_entity_types=(
+                decision.detection.entity_types
+                if decision.alert and decision.detection is not None
+                else []
+            ),
         )
         return result.output_text, report, not decision.allowed
 

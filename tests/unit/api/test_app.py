@@ -3,6 +3,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from backend.api import (
     AuthenticatedPrincipal,
@@ -13,6 +14,7 @@ from backend.api import (
     create_app,
 )
 from backend.api.app import _conversation_turn_request_hash
+from backend.api.audit import SQLiteUploadAuditStore
 from backend.conversations import SQLiteConversationStore
 from backend.generation.schema import (
     AnswerClaim,
@@ -30,6 +32,7 @@ from backend.generation.service import AnswerGenerationEvent, AnswerGenerationRe
 from backend.ingestion.schema import Document
 from backend.retrieval.evidence_gate import EvidenceGateDecision
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+from backend.security.prompt_injection import PromptSecurityReport
 
 
 class StaticTokenVerifier:
@@ -200,6 +203,35 @@ class RecordingAnswerService:
             ),
             provider="fake",
             model="fake-model",
+        )
+
+
+class PiiAlertAnswerService(RecordingAnswerService):
+    def answer(
+        self,
+        request: RetrievalRequest,
+        *,
+        conversation_history: list,
+        current_question: str,
+    ) -> AnswerGenerationResponse:
+        response = super().answer(
+            request,
+            conversation_history=conversation_history,
+            current_question=current_question,
+        )
+        return response.model_copy(
+            update={
+                "security_reports": [
+                    PromptSecurityReport(
+                        surface="user_input",
+                        blocked=False,
+                        finding_codes=["pii_detected_alert"],
+                        pii_alert=True,
+                        pii_entity_count=1,
+                        pii_entity_types=["EMAIL_ADDRESS"],
+                    )
+                ]
+            }
         )
 
 
@@ -722,6 +754,59 @@ def test_chat_turn_persists_user_and_verified_assistant_response(conversation_ap
     assert len(answerer.calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "expected_status"),
+    [("turns", 201), ("turns/stream", 200)],
+)
+def test_pii_alert_audit_is_persisted_for_sync_and_stream_turns(
+    tmp_path, endpoint, expected_status
+):
+    file_stem = endpoint.replace("/", "-")
+    conversation_store = SQLiteConversationStore(tmp_path / f"{file_stem}.sqlite3")
+    audit_store = SQLiteUploadAuditStore(tmp_path / f"{file_stem}-audit.sqlite3")
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        conversation_store,
+        PiiAlertAnswerService(),
+        upload_audit_store=audit_store,
+    )
+
+    with TestClient(app) as client:
+        created = client.post("/v1/conversations", json={}, headers=auth()).json()
+        conversation_id = created["conversation_id"]
+        response = client.post(
+            f"/v1/conversations/{conversation_id}/{endpoint}",
+            json={"question": "What is Redis eviction?"},
+            headers=auth(),
+        )
+
+    assert response.status_code == expected_status
+    event = audit_store._connection.execute(
+        "SELECT request_id, tenant_id, owner_id, surface, resource_type, "
+        "resource_id, alert_count, entity_count, entity_types_json "
+        "FROM pii_security_audit_events"
+    ).fetchone()
+    assert event == (
+        response.headers["x-request-id"],
+        "tenant-a",
+        "owner-1",
+        "user_input",
+        "conversation_turn",
+        conversation_id,
+        1,
+        1,
+        '["EMAIL_ADDRESS"]',
+    )
+    detail = conversation_store.get_conversation(
+        "tenant-a", "owner-1", conversation_id
+    )
+    assert [message.role for message in detail.messages] == ["user", "assistant"]
+    audit_store.close()
+    conversation_store.close()
+
+
 def test_chat_turn_idempotency_replays_cached_response_without_regeneration(
     conversation_api,
 ):
@@ -1022,9 +1107,24 @@ def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_p
         if getattr(route, "path", None)
         == "/v1/conversations/{conversation_id}/turns/stream"
     )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": f"/v1/conversations/{conversation_id}/turns/stream",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("testclient", 12345),
+            "http_version": "1.1",
+        }
+    )
+    request.state.request_id = "request-stream-disconnect"
     response = stream_route.endpoint(
         conversation_id=UUID(conversation_id),
         body=ConversationTurnRequest(question="What is Redis eviction?"),
+        request=request,
         principal=StaticTokenVerifier().verify("owner-token"),
         store=store,
         answerer=answerer,
@@ -1047,6 +1147,7 @@ def test_streamed_chat_turn_disconnect_closes_generation_and_saves_nothing(tmp_p
     retry_response = stream_route.endpoint(
         conversation_id=UUID(conversation_id),
         body=ConversationTurnRequest(question="What is Redis eviction?"),
+        request=request,
         principal=StaticTokenVerifier().verify("owner-token"),
         store=store,
         answerer=answerer,

@@ -16,7 +16,12 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from backend.api.audit import UploadAuditEvent, UploadAuditStore
+from backend.api.audit import (
+    AuditStoreUnavailableError,
+    PiiSecurityAuditEvent,
+    UploadAuditEvent,
+    UploadAuditStore,
+)
 from backend.api.ingestion import DocumentIngestionResult
 from backend.api.scope import (
     AuthorizationError,
@@ -83,7 +88,12 @@ class DocumentIngestionService(Protocol):
     max_upload_bytes: int
 
     def ingest(
-        self, filename: str, content: bytes, principal: AuthenticatedPrincipal
+        self,
+        filename: str,
+        content: bytes,
+        principal: AuthenticatedPrincipal,
+        *,
+        request_id: str | None = None,
     ) -> DocumentIngestionResult:
         """Validate and index one tenant-owned document."""
 
@@ -260,6 +270,79 @@ def _turn_response_metadata(
         "provider": generation.provider,
         "model": generation.model,
     }
+
+
+def _append_pii_alert_events(
+    *,
+    audit_store: UploadAuditStore | None,
+    request_id: str,
+    principal: AuthenticatedPrincipal,
+    reports: list,
+    resource_type: str,
+    resource_id: str,
+) -> None:
+    """Persist alert decisions using metadata only; fail closed on sink errors."""
+
+    grouped: dict[str, dict[str, object]] = {}
+    for report in reports:
+        if not getattr(report, "pii_alert", False):
+            continue
+        entity_count = int(getattr(report, "pii_entity_count", 0))
+        entity_types = getattr(report, "pii_entity_types", [])
+        if entity_count < 1 or not entity_types:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="PII alert metadata is incomplete; request was not persisted",
+            )
+        surface = report.surface
+        current = grouped.setdefault(
+            surface,
+            {"alert_count": 0, "entity_count": 0, "entity_types": set()},
+        )
+        current["alert_count"] = int(current["alert_count"]) + 1
+        current["entity_count"] = int(current["entity_count"]) + entity_count
+        current_types = current["entity_types"]
+        if isinstance(current_types, set):
+            current_types.update(entity_types)
+
+    if not grouped:
+        return
+    if audit_store is None or not callable(getattr(audit_store, "append_pii_alert", None)):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PII alert audit storage is unavailable; request was not persisted",
+        )
+
+    for surface, values in grouped.items():
+        entity_types = values["entity_types"]
+        try:
+            audit_store.append_pii_alert(
+                PiiSecurityAuditEvent(
+                    request_id=request_id,
+                    tenant_id=principal.tenant_id,
+                    owner_id=principal.subject,
+                    surface=surface,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    alert_count=int(values["alert_count"]),
+                    entity_count=int(values["entity_count"]),
+                    entity_types=sorted(entity_types) if isinstance(entity_types, set) else [],
+                )
+            )
+        except Exception as exc:
+            logger.exception(
+                "pii_security_audit_write_failed",
+                extra={
+                    "request_id": request_id,
+                    "tenant_id": principal.tenant_id,
+                    "owner_id": principal.subject,
+                    "surface": surface,
+                },
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="PII alert audit storage is unavailable; request was not persisted",
+            ) from exc
 
 
 def _response_from_idempotent_turn(
@@ -591,7 +674,21 @@ def create_app(
             body.extend(part)
 
         try:
-            result = ingestion_service.ingest(filename, bytes(body), principal)
+            result = ingestion_service.ingest(
+                filename,
+                bytes(body),
+                principal,
+                request_id=request.state.request_id,
+            )
+        except AuditStoreUnavailableError as exc:
+            logger.exception(
+                "pii_alert_audit_unavailable",
+                extra={"tenant_id": principal.tenant_id, "owner_id": principal.subject},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="PII alert audit storage is unavailable; document was not indexed",
+            ) from exc
         except (ValueError, OSError) as exc:
             logger.warning(
                 "document_upload_rejected",
@@ -772,6 +869,7 @@ def create_app(
         conversation_id: UUID,
         body: ConversationTurnRequest,
         response: Response,
+        request: Request,
         principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
         store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
         answerer: AnswerService | None = Depends(get_optional_answer_service),  # noqa: B008
@@ -931,6 +1029,19 @@ def create_app(
             ) from exc
 
         try:
+            _append_pii_alert_events(
+                audit_store=app.state.upload_audit_store,
+                request_id=request.state.request_id,
+                principal=principal,
+                reports=generation.security_reports,
+                resource_type="conversation_turn",
+                resource_id=conversation_id_value,
+            )
+        except HTTPException:
+            release_turn_claim()
+            raise
+
+        try:
             if idempotency_key is not None:
                 persisted_turn = store.append_idempotent_turn(
                     tenant_id=principal.tenant_id,
@@ -1022,6 +1133,7 @@ def create_app(
     def create_conversation_turn_stream(
         conversation_id: UUID,
         body: ConversationTurnRequest,
+        request: Request,
         principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
         store: ConversationStore = Depends(get_conversation_store),  # noqa: B008
         answerer: AnswerService | None = Depends(get_optional_answer_service),  # noqa: B008
@@ -1233,6 +1345,25 @@ def create_app(
                 close_events = getattr(generation_events, "close", None)
                 if callable(close_events):
                     close_events()
+
+            try:
+                _append_pii_alert_events(
+                    audit_store=app.state.upload_audit_store,
+                    request_id=request.state.request_id,
+                    principal=principal,
+                    reports=generation.security_reports,
+                    resource_type="conversation_turn",
+                    resource_id=conversation_id_value,
+                )
+            except HTTPException:
+                yield _sse_event(
+                    "turn.error",
+                    {
+                        "code": "security_audit_unavailable",
+                        "message": "PII alert audit storage is unavailable; this turn was not saved",
+                    },
+                )
+                return
 
             try:
                 if idempotency_key is not None:

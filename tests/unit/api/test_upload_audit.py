@@ -3,8 +3,16 @@ import stat
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import HTTPException
 
-from backend.api.audit import SQLiteUploadAuditStore, UploadAuditEvent
+from backend.api.app import _append_pii_alert_events
+from backend.api.audit import (
+    PiiSecurityAuditEvent,
+    SQLiteUploadAuditStore,
+    UploadAuditEvent,
+)
+from backend.api.security import AuthenticatedPrincipal
+from backend.security.prompt_injection import PromptSecurityReport
 
 
 def build_event(*, occurred_at=None):
@@ -89,3 +97,146 @@ def test_closed_audit_store_rejects_new_events(tmp_path):
 
     with pytest.raises(RuntimeError, match="closed"):
         store.append(build_event())
+
+
+def test_pii_alert_audit_persists_only_privacy_safe_metadata(tmp_path):
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    event = PiiSecurityAuditEvent(
+        request_id="request-pii-1",
+        tenant_id="tenant-1",
+        owner_id="owner-1",
+        surface="document_ingestion",
+        resource_type="document",
+        resource_id="doc-1",
+        alert_count=2,
+        entity_count=3,
+        entity_types=["EMAIL_ADDRESS", "PHONE_NUMBER", "EMAIL_ADDRESS"],
+    )
+
+    store.append_pii_alert(event)
+
+    row = store._connection.execute(
+        "SELECT request_id, tenant_id, owner_id, surface, resource_type, "
+        "resource_id, alert_count, entity_count, entity_types_json "
+        "FROM pii_security_audit_events"
+    ).fetchone()
+    assert row == (
+        "request-pii-1",
+        "tenant-1",
+        "owner-1",
+        "document_ingestion",
+        "document",
+        "doc-1",
+        2,
+        3,
+        '["EMAIL_ADDRESS","PHONE_NUMBER"]',
+    )
+    columns = {
+        item[1]
+        for item in store._connection.execute(
+            "PRAGMA table_info(pii_security_audit_events)"
+        )
+    }
+    assert "matched_value" not in columns
+    assert "source_text" not in columns
+    assert "contact@example.com" not in str(row)
+    store.close()
+
+
+def test_pii_alert_audit_rejects_non_category_entity_types():
+    with pytest.raises(ValueError, match="uppercase category identifiers"):
+        PiiSecurityAuditEvent(
+            request_id="request-pii-1",
+            tenant_id="tenant-1",
+            owner_id="owner-1",
+            surface="user_input",
+            resource_type="conversation_turn",
+            resource_id="conversation-1",
+            alert_count=1,
+            entity_count=1,
+            entity_types=["person: Manoj"],
+        )
+
+
+def test_generation_pii_alerts_are_grouped_and_written_without_source_text(tmp_path):
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    principal = AuthenticatedPrincipal(
+        subject="owner-1",
+        tenant_id="tenant-1",
+        scopes=frozenset({"conversations:write"}),
+    )
+    reports = [
+        PromptSecurityReport(
+            surface="user_input",
+            blocked=False,
+            finding_codes=["pii_detected_alert"],
+            pii_alert=True,
+            pii_entity_count=1,
+            pii_entity_types=["EMAIL_ADDRESS"],
+        ),
+        PromptSecurityReport(
+            surface="user_input",
+            blocked=False,
+            finding_codes=["pii_detected_alert"],
+            pii_alert=True,
+            pii_entity_count=2,
+            pii_entity_types=["PHONE_NUMBER"],
+        ),
+    ]
+
+    _append_pii_alert_events(
+        audit_store=store,
+        request_id="request-generation-1",
+        principal=principal,
+        reports=reports,
+        resource_type="conversation_turn",
+        resource_id="conversation-1",
+    )
+
+    row = store._connection.execute(
+        "SELECT request_id, tenant_id, owner_id, surface, resource_type, "
+        "resource_id, alert_count, entity_count, entity_types_json "
+        "FROM pii_security_audit_events"
+    ).fetchone()
+    assert row == (
+        "request-generation-1",
+        "tenant-1",
+        "owner-1",
+        "user_input",
+        "conversation_turn",
+        "conversation-1",
+        2,
+        3,
+        '["EMAIL_ADDRESS","PHONE_NUMBER"]',
+    )
+    store.close()
+
+
+def test_generation_pii_alerts_fail_closed_without_audit_store():
+    principal = AuthenticatedPrincipal(
+        subject="owner-1",
+        tenant_id="tenant-1",
+        scopes=frozenset({"conversations:write"}),
+    )
+    reports = [
+        PromptSecurityReport(
+            surface="generated_output",
+            blocked=False,
+            finding_codes=["pii_detected_alert"],
+            pii_alert=True,
+            pii_entity_count=1,
+            pii_entity_types=["EMAIL_ADDRESS"],
+        )
+    ]
+
+    with pytest.raises(HTTPException) as error:
+        _append_pii_alert_events(
+            audit_store=None,
+            request_id="request-generation-2",
+            principal=principal,
+            reports=reports,
+            resource_type="conversation_turn",
+            resource_id="conversation-2",
+        )
+
+    assert error.value.status_code == 503

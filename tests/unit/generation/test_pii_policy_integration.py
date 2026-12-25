@@ -203,6 +203,32 @@ def test_pii_block_on_user_input_prevents_retrieval_and_generation() -> None:
     assert EMAIL not in str(response.security_reports)
 
 
+def test_user_input_alert_emits_only_pii_category_metadata() -> None:
+    service, _retriever, _provider, request = make_service()
+    service.pii_policy_engine = PiiPolicyEngine(
+        FakePiiProvider(),
+        PiiPolicyConfig(
+            default_action="allow",
+            surface_actions={"user_input": "alert"},
+        ),
+    )
+
+    response = service.answer(
+        request,
+        current_question=f"What is the token TTL? Contact {EMAIL}",
+    )
+
+    alert_reports = [
+        report
+        for report in response.security_reports
+        if report.surface == "user_input" and report.pii_alert
+    ]
+    assert len(alert_reports) == 1
+    assert alert_reports[0].pii_entity_count == 1
+    assert alert_reports[0].pii_entity_types == ["EMAIL_ADDRESS"]
+    assert EMAIL not in str(alert_reports)
+
+
 def test_redacted_user_question_is_also_used_as_retrieval_query() -> None:
     retriever = FakeRetriever()
     provider = FakeProvider()

@@ -14,8 +14,13 @@ from typing import Protocol
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from backend.api.audit import (
+    AuditStoreUnavailableError,
+    PiiSecurityAuditEvent,
+    UploadAuditStore,
+)
 from backend.api.security import AuthenticatedPrincipal
 from backend.ingestion.chunking import chunk_document
 from backend.ingestion.chunking.schema import Chunk
@@ -56,6 +61,8 @@ class DocumentIngestionResult(BaseModel):
     file_type: str
     page_count: int
     chunk_count: int
+    pii_alert_count: int = Field(default=0, ge=0, exclude=True)
+    pii_alert_entity_types: list[str] = Field(default_factory=list, exclude=True)
 
 
 class DocumentIngestionService:
@@ -83,6 +90,7 @@ class DocumentIngestionService:
         parser_cpu_seconds: int = 25,
         parser_max_output_bytes: int = 32 * 1024 * 1024,
         pii_policy_engine: PiiPolicyEngine | None = None,
+        pii_alert_audit_store: UploadAuditStore | None = None,
     ) -> None:
         if (
             max_upload_bytes <= 0
@@ -120,6 +128,7 @@ class DocumentIngestionService:
         self.parser_cpu_seconds = parser_cpu_seconds
         self.parser_max_output_bytes = parser_max_output_bytes
         self.pii_policy_engine = pii_policy_engine
+        self.pii_alert_audit_store = pii_alert_audit_store
 
     def _parse_in_worker(self, source_path: Path, output_path: Path) -> list[Document]:
         """Parse one upload in a non-root, no-network Bubblewrap sandbox."""
@@ -379,12 +388,17 @@ class DocumentIngestionService:
         filename: str,
         content: bytes,
         principal: AuthenticatedPrincipal,
+        *,
+        request_id: str | None = None,
     ) -> DocumentIngestionResult:
         """Index one upload and return its tenant-owned document summary."""
 
         safe_filename, suffix = self._validate_filename(filename)
         filename_policy_alert = False
         filename_policy_entity_types: list[str] = []
+        pii_alert_count = 0
+        pii_entity_count = 0
+        pii_alert_entity_types: set[str] = set()
         if self.pii_policy_engine is not None:
             filename_result = self.pii_policy_engine.process(
                 safe_filename, surface="document_ingestion"
@@ -398,6 +412,10 @@ class DocumentIngestionService:
                 filename_policy_entity_types = (
                     filename_result.decision.detection.entity_types
                 )
+            if filename_result.decision.alert:
+                pii_alert_count += 1
+                pii_entity_count += filename_result.decision.detection.entity_count
+                pii_alert_entity_types.update(filename_policy_entity_types)
             if filename_result.decision.outcome == "redacted":
                 candidate = filename_result.output_text
                 if (
@@ -524,6 +542,13 @@ class DocumentIngestionService:
                         )
                         | set(filename_policy_entity_types)
                     )
+                if result.decision.alert:
+                    pii_alert_count += 1
+                    if result.decision.detection is not None:
+                        pii_entity_count += result.decision.detection.entity_count
+                        pii_alert_entity_types.update(
+                            result.decision.detection.entity_types
+                        )
                 protected_chunks.append(
                     chunk.model_copy(
                         update={
@@ -534,6 +559,30 @@ class DocumentIngestionService:
                     )
                 )
             chunks = protected_chunks
+
+        if pii_alert_count:
+            if self.pii_alert_audit_store is None:
+                raise AuditStoreUnavailableError(
+                    "PII alert audit storage is unavailable; document was not indexed"
+                )
+            try:
+                self.pii_alert_audit_store.append_pii_alert(
+                    PiiSecurityAuditEvent(
+                        request_id=request_id or str(uuid4()),
+                        tenant_id=principal.tenant_id,
+                        owner_id=principal.subject,
+                        surface="document_ingestion",
+                        resource_type="document",
+                        resource_id=document_id,
+                        alert_count=pii_alert_count,
+                        entity_count=pii_entity_count,
+                        entity_types=sorted(pii_alert_entity_types),
+                    )
+                )
+            except Exception as exc:
+                raise AuditStoreUnavailableError(
+                    "PII alert audit write failed; document was not indexed"
+                ) from exc
 
         vectors = self.encoder.embed_documents([chunk.content for chunk in chunks])
         if len(vectors) != len(chunks):
@@ -547,6 +596,8 @@ class DocumentIngestionService:
             file_type=file_type,
             page_count=page_count,
             chunk_count=len(chunks),
+            pii_alert_count=pii_alert_count,
+            pii_alert_entity_types=sorted(pii_alert_entity_types),
         )
 
 

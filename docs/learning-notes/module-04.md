@@ -295,7 +295,7 @@ The actions are defined as follows:
 | `allow` | Permit the original text and retain detection metadata. |
 | `redact` | Return transformed text with typed placeholders; processing is allowed only when the redactor returns a changed, valid result. |
 | `block` | Deny processing and return no text. |
-| `alert` | Permit the original text and set an alert flag for the application to forward to its audit/monitoring layer. This module does not send alerts itself. |
+| `alert` | Permit the original text and set an alert flag. The API writes a metadata-only event to the local SQLite security audit ledger before indexing or saving a turn. |
 
 Text with no detected PII is allowed unchanged under every action. If detection,
 redaction or provider validation fails, the engine returns `scanner_error`,
@@ -343,6 +343,23 @@ scanner fails, generation/indexing stops without returning the original
 content in the retrieval result. PII decision reports contain only reason
 codes, entity categories and evidence IDs; do not log `output_text`.
 
+### PII alert audit routing
+
+`SQLiteUploadAuditStore` also persists PII alert events in the
+`pii_security_audit_events` table. Document ingestion commits an alert record
+before embedding or vector-store upsert. Synchronous and SSE conversation
+routes commit alert records before the conversation turn is persisted. Events
+contain the request, tenant, owner and resource identifiers, processing
+surface, alert/entity counts, and normalized entity categories only. Matched
+values, source text, offsets and redacted text are not stored in this table.
+If an alert is raised and the audit write is unavailable, the affected
+ingestion or turn fails closed instead of proceeding without an audit record.
+
+This is a restrictive-permission, single-host SQLite ledger, not a tamper-proof
+or multi-replica audit service. Centralized SIEM delivery, immutable retention,
+backup/restore validation and operational alert ownership remain deployment
+requirements; do not treat a local SQLite write as completion of those gates.
+
 Configure the feature explicitly in the runtime environment:
 
 ```bash
@@ -356,8 +373,8 @@ PII_DLP_REQUEST_TIMEOUT_SECONDS=30
 The mapping above is an example, not a recommended legal/privacy policy. Choose
 each action after reviewing the application's purpose, user expectations,
 retention rules and evaluation data. `alert` permits the original content and
-marks the decision for the host application; this module does not itself send
-an alert to an external monitoring service. The runtime flag is off by default,
+requires a metadata-only local audit write; the local SQLite ledger does not
+send an alert to an external monitoring service. The runtime flag is off by default,
 so existing deployments do not start the sidecar or alter processing.
 
 In particular, this prototype does not infer consent, retention authority or
@@ -449,8 +466,8 @@ Before treating Module 4 as production-approved, complete the following
 external gates: approve the Golden Dataset cases; review the threat model and
 per-surface PII actions; measure sidecar startup, throughput, p95/p99 request
 latency and worker restart behavior on the target host; test concurrent requests
-and multi-replica operation; route `alert` outcomes to the chosen audit/monitoring
-system; review PII retention and backup controls; and validate downstream
+and multi-replica operation; forward local PII audit events to the chosen
+centralized audit/monitoring system; review PII retention and backup controls; and validate downstream
 rendering/tool sinks. Malware scanning, embedding-poisoning detection and
 adaptive/multilingual prompt-injection coverage remain separate hardening work.
 
@@ -467,6 +484,6 @@ adaptive/multilingual prompt-injection coverage remain separate hardening work.
 Not yet complete: independent approval of the Golden Dataset templates,
 representative PII precision/recall evaluation, malware scanning for uploaded
 documents, semantic/adaptive and multilingual prompt-injection detection,
-security load/latency testing on the deployment host, operational alert routing,
+security load/latency testing on the deployment host, centralized alert delivery,
 and a formal threat-model review. Do not treat this module as a production
 security certification.

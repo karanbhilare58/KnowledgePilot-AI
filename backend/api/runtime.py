@@ -185,6 +185,7 @@ def create_app_from_environment() -> FastAPI:
                 os.getenv("DOCUMENT_PARSER_MAX_OUTPUT_BYTES", str(32 * 1024 * 1024))
             ),
             pii_policy_engine=pii_policy_engine,
+            pii_alert_audit_store=upload_audit_store,
         )
         conversation_store = SQLiteConversationStore(
             os.getenv("CONVERSATION_DB_PATH", "data/conversations.sqlite3"),
