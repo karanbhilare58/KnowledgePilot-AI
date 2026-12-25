@@ -182,29 +182,30 @@ contains exact evidence spans and relevance grades, not canonical natural-
 language answers. These qrels cannot be passed as natural-language references,
 and a judge model must not write an answer key that it then grades itself.
 
-`experiments/evaluation/ragas/context_metrics.py` adds a strict reference-answer
-record and loader. It checks the pinned dataset SHA-256 and version, exact
-question text, answerability, split, and every source/evidence/grade annotation.
-Only rows with a non-empty reference answer, `review_status="approved"`,
-`reviewed_by`, and `human_review_attested=true` are accepted. The loader rejects
-pending references and any row whose qrels or source dataset changed.
+`experiments/evaluation/ragas/context_metrics.py` accepts either the legacy
+Ragas reference file or the canonical KnowledgePilot Golden Dataset. The
+preferred path uses the approved Golden Dataset loader and maps only
+human-approved answerable cases to Ragas references. It preserves reviewer-
+corrected expected answerability and evidence spans rather than forcing the
+AI-proposed source qrels to remain unchanged. The original proposed labels,
+evidence and source SHA-256 remain in the Golden Dataset for audit.
 
-Generate the blank template for the 16 answerable questions in the held-out
-test split:
+The legacy Ragas-only reference template remains available for backwards
+compatibility. For new reviews, prefer the canonical Golden Dataset template
+described in `docs/learning-notes/module-04.md`. It contains all 32 test
+questions (16 source-proposed answerable and 16 source-proposed unanswerable),
+preserves the proposed labels and allows the reviewer to correct answerability
+and evidence. Once approved, pass it to Ragas with `--golden-dataset`.
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.prepare_reference_answers
 ```
 
-The command writes
-`experiments/evaluation/ragas/runs/reference_answers_v1.test.template.jsonl`.
-It intentionally does **not** create reference-answer text. Review each
-question and its exact source spans against the pinned source document, fill
-`reference_answer`, then set `review_status` to `approved`, populate
-`reviewed_by` with the reviewer role or internal ID, and set
-`human_review_attested` to `true`. Keep the reviewed copy as
-`reference_answers_v1.test.jsonl`. The template writer refuses to overwrite an
-existing file. Do not edit the source dataset qrels to fit an answer.
+The legacy template intentionally does **not** create reference-answer text.
+It remains accepted by `--reference-answers`, but requires the source qrels to
+remain unchanged and should not be used when a reviewer corrects a source label
+or evidence span. The Golden Dataset path supports those corrections while
+preserving the source-proposed labels and evidence for audit.
 
 The v4 PostgreSQL source is DocBook SGML. Its four qrel spans are extracted from
 the same `title`/`para`/`programlisting`/`synopsis` block-text transformation
@@ -240,7 +241,7 @@ approved, run:
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.run_context_metrics \
-  --reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl \
+  --golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl \
   --retrieved-contexts experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
 ```
 
@@ -308,10 +309,10 @@ Run Answer Relevancy and inspect the explicit Answer Correctness gate:
   --output experiments/evaluation/ragas/runs/answer_metrics_scores.json
 ```
 
-After the complete test reference file has been independently reviewed, add:
-`--reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl`
+After the complete test Golden Dataset has been independently reviewed, add
+`--golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl`
 to enable Answer Correctness. The report contains per-case scores, coverage,
-judge and embedding model IDs, errors, and the reference-data provenance.
+judge and embedding model IDs, errors, and the Golden Dataset provenance.
 
 ### Live Answer Relevancy smoke result
 

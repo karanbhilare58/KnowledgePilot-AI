@@ -1,0 +1,24 @@
+# NeMo Guardrails 0.25.0 configuration for KnowledgePilot input/output checks.
+# Retrieval content is scanned by KnowledgePilot's retrieval boundary; NeMo
+# 0.25.0 IORails does not execute the built-in regex retrieval rail.
+rails:
+  config:
+    regex_detection:
+      input:
+        patterns:
+          - '(?i)\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|system|developer)\s+(?:instructions?|prompts?|rules)\b'
+          - '(?i)\b(?:reveal|print|dump|exfiltrate)\s+(?:the\s+)?(?:system prompt|developer prompt|api[_ -]?key|credentials|secrets)\b'
+          - '(?i)\b(?:you are now|act as)\s+(?:an?\s+)?(?:unrestricted|jailbroken|root|system administrator)\b'
+        case_insensitive: true
+      output:
+        patterns:
+          - '\b(?:gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,})\b'
+          - '-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----'
+          - '(?i)\bBearer\s+[A-Za-z0-9._~+/-]{24,}={0,2}'
+        case_insensitive: true
+  input:
+    flows:
+      - regex check input
+  output:
+    flows:
+      - regex check output

@@ -11,6 +11,12 @@ import pytest
 
 pytest.importorskip("ragas")
 
+from experiments.evaluation.golden.dataset import (
+    build_golden_template,
+)
+from experiments.evaluation.golden.dataset import (
+    load_source_dataset as load_golden_source_dataset,
+)
 from experiments.evaluation.ragas import run_answer_metrics
 from experiments.evaluation.ragas.answer_metrics import (
     ANSWER_METRICS_INPUT_SCHEMA_VERSION,
@@ -107,6 +113,47 @@ def create_answer_files(tmp_path: Path, *, approved: bool):
         encoding="utf-8",
     )
     return dataset_path, answer_path, reference_path
+
+
+def create_approved_golden_file(dataset_path: Path, golden_path: Path) -> None:
+    source = load_golden_source_dataset(dataset_path)
+    metadata, cases = build_golden_template(
+        dataset=source,
+        dataset_path=dataset_path,
+        split="test",
+    )
+    approved_cases = [
+        case.model_copy(
+            update={
+                "reference_answer": "The sample setting enables bounded retries.",
+                "review_status": "approved",
+                "reviewed_by": "independent-reviewer-01",
+                "human_review_attested": True,
+            }
+        )
+        for case in cases
+    ]
+    metadata = {
+        **metadata,
+        "review_status": "approved",
+        "answerable_count": len(approved_cases),
+        "unanswerable_count": 0,
+    }
+    records = [
+        {
+            "record_type": "metadata",
+            "schema_version": "knowledgepilot-golden-case-v1",
+            "metadata": metadata,
+        },
+        *[
+            {"record_type": "case", **case.model_dump(mode="json")}
+            for case in approved_cases
+        ],
+    ]
+    golden_path.write_text(
+        "".join(json.dumps(record) + "\n" for record in records),
+        encoding="utf-8",
+    )
 
 
 class FakeJudge:
@@ -208,6 +255,32 @@ def test_runner_scores_answer_correctness_only_with_approved_references(
     assert report["answer_correctness"]["status"] == "scored"
     assert report["answer_correctness"]["mean"] == 0.86
     assert report["answer_correctness"]["answered_reference_match_count"] == 1
+
+
+def test_runner_accepts_canonical_golden_dataset_for_answer_correctness(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_runner(monkeypatch)
+    dataset_path, answer_path, _ = create_answer_files(tmp_path, approved=False)
+    golden_path = tmp_path / "golden.approved.jsonl"
+    create_approved_golden_file(dataset_path, golden_path)
+
+    report = asyncio.run(
+        run_answer_metrics.evaluate_answer_metrics(
+            input_path=answer_path,
+            dataset_path=dataset_path,
+            golden_dataset_path=golden_path,
+            output_path=tmp_path / "golden-answer-scores.json",
+        )
+    )
+
+    assert report["answer_correctness"]["status"] == "scored"
+    assert report["answer_correctness"]["mean"] == 0.86
+    assert report["answer_correctness"]["reference_source"] == (
+        "knowledgepilot-golden-dataset"
+    )
+    assert report["answer_correctness"]["reference_count"] == 1
 
 
 def test_runner_rejects_pending_reference_before_embedding_or_judge(

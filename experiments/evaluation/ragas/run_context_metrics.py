@@ -14,6 +14,7 @@ from typing import Any
 from ragas.metrics.collections import ContextPrecision, ContextRecall
 
 from experiments.evaluation.ragas.context_metrics import (
+    load_approved_golden_reference_answers,
     load_approved_reference_answers,
     merge_context_retrieval_inputs,
     score_context_metric,
@@ -43,19 +44,32 @@ def summarize_scores(rows: list[Any]) -> dict[str, Any]:
 async def evaluate_context_metrics(
     *,
     dataset_path: Path,
-    references_path: Path,
+    references_path: Path | None,
     contexts_paths: Sequence[Path],
     output_path: Path,
+    golden_dataset_path: Path | None = None,
     model: str | None = None,
     timeout_seconds: float = 45.0,
 ) -> dict[str, Any]:
     """Score only independently approved references and matching test retrievals."""
 
-    reference_metadata, references = load_approved_reference_answers(
-        reference_path=references_path,
-        dataset_path=dataset_path,
-        expected_split="test",
-    )
+    if (references_path is None) == (golden_dataset_path is None):
+        raise ValueError(
+            "Provide exactly one of references_path or golden_dataset_path"
+        )
+    if golden_dataset_path is not None:
+        reference_metadata, references = load_approved_golden_reference_answers(
+            golden_path=golden_dataset_path,
+            dataset_path=dataset_path,
+            expected_split="test",
+        )
+    else:
+        assert references_path is not None
+        reference_metadata, references = load_approved_reference_answers(
+            reference_path=references_path,
+            dataset_path=dataset_path,
+            expected_split="test",
+        )
     context_metadata, contexts = merge_context_retrieval_inputs(contexts_paths)
     if context_metadata.get("dataset_sha256") != reference_metadata.get(
         "source_dataset_sha256"
@@ -114,6 +128,10 @@ async def evaluate_context_metrics(
         "split": "test",
         "fold_ids": context_metadata.get("fold_ids", []),
         "approved_reference_count": len(references),
+        "reference_source": reference_metadata.get(
+            "reference_source", "legacy-ragas-reference-file"
+        ),
+        "golden_dataset_sha256": reference_metadata.get("golden_dataset_sha256"),
         "retrieval_record_count": len(contexts),
         "matched_query_count": len(matched_ids),
         "expected_test_query_count": len(expected_test_query_ids),
@@ -145,7 +163,9 @@ async def evaluate_context_metrics(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
-    parser.add_argument("--reference-answers", type=Path, required=True)
+    reference_group = parser.add_mutually_exclusive_group(required=True)
+    reference_group.add_argument("--reference-answers", type=Path)
+    reference_group.add_argument("--golden-dataset", type=Path)
     parser.add_argument(
         "--retrieved-contexts",
         type=Path,
@@ -157,15 +177,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--model", default=None)
     parser.add_argument("--timeout-seconds", type=float, default=45.0)
     args = parser.parse_args(argv)
-    resolve = lambda path: path if path.is_absolute() else ROOT / path
+    resolve = lambda path: path if path is None or path.is_absolute() else ROOT / path
     dataset_path = resolve(args.dataset)
     references_path = resolve(args.reference_answers)
+    golden_dataset_path = resolve(args.golden_dataset)
     context_paths = [resolve(path) for path in args.retrieved_contexts]
     output_path = resolve(args.output)
     report = asyncio.run(
         evaluate_context_metrics(
             dataset_path=dataset_path,
             references_path=references_path,
+            golden_dataset_path=golden_dataset_path,
             contexts_paths=context_paths,
             output_path=output_path,
             model=args.model,

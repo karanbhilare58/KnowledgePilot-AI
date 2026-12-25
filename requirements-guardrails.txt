@@ -1,0 +1,3 @@
+# Isolated AI security/guardrails environment; never install into production .venv.
+nemoguardrails==0.25.0
+pytest>=8.0,<10.0

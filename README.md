@@ -25,6 +25,8 @@ Tasks 01–15 have their planned implementation, tests, and documentation. This 
 
 **Module 3 — RAG evaluation and quality: implementation complete; independent reference review pending.** Tasks 16.1–16.7 provide isolated Ragas dependencies, a Groq judge, Faithfulness, review-gated Context Precision/Recall, Answer Relevancy/Correctness, unified JSON/Markdown reporting, and offline regression tests. The live one-sample smoke checks scored Faithfulness 1.0 and Answer Relevancy 0.9502; both are integration checks, not quality estimates. Answer Correctness and Context Precision/Recall remain blocked until the 16 test reference answers are independently reviewed. The evaluation suite has 72 passing tests and the full project suite has 535 passing tests with 6 skips, even with provider credentials unset. Ragas and its LangChain/OpenAI transitive dependencies remain outside the production `.venv`; BGE embeddings are provided to Ragas by a local worker using the existing project environment. See `docs/learning-notes/module-03.md`.
 
+**Module 4 — AI security and guardrails: implementation foundation in progress.** KnowledgePilot now scans user questions, conversation history, retrieved evidence and generated output for high-confidence prompt-injection and secret-disclosure patterns. NVIDIA NeMo Guardrails 0.25.0 is isolated in `.venv-guardrails` and its IORails input/output check-only configuration passes without LLM calls; retrieved passages are scanned by KnowledgePilot because the NeMo IORails engine does not execute retrieval rails. A source-pinned Golden Dataset scaffold covers the 32-question RAG test split and 12 proposed security cases. The approved Golden Dataset also feeds Module 3 Ragas Context Precision/Recall and Answer Correctness. Both templates still require independent human review; no golden security score is claimed. See `docs/learning-notes/module-04.md`.
+
 ## Repository structure
 
 ```text
@@ -131,24 +133,23 @@ Run Answer Relevancy and the review-gated Answer Correctness metric:
 ```
 
 Answer Relevancy uses the existing BGE model through an offline local worker.
-Answer Correctness is marked blocked until the complete human-reviewed
-`reference_answers_v1.test.jsonl` exists. Once approved, pass it with
-`--reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl`.
+Answer Correctness is marked blocked until the complete human-reviewed Golden Dataset exists. Once approved, pass it with
+`--golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl`.
 Neither Ragas nor the embedding worker is part of the production API path.
 
-For Context Precision/Recall, first create the review template for the 16
-answerable questions in the untouched test split:
+For Context Precision/Recall and Answer Correctness, create the canonical Golden Dataset review template for all 32 questions in the untouched test split:
 
 ```bash
-.venv-eval/bin/python -m experiments.evaluation.ragas.prepare_reference_answers
+.venv/bin/python -m experiments.evaluation.golden.prepare_golden_dataset --split test
 ```
 
-Review and complete each row in
-`experiments/evaluation/ragas/runs/reference_answers_v1.test.template.jsonl`;
-save the approved copy as `reference_answers_v1.test.jsonl`. The evaluator
-requires a non-empty answer, `review_status="approved"`, `reviewed_by`, and
-`human_review_attested=true`, and verifies every question and qrel against the
-exact source dataset hash.
+Review each row in
+`experiments/evaluation/golden/runs/golden_rag_quality_v1.test.template.jsonl`;
+save the approved copy as `golden_rag_quality_v1.test.approved.jsonl`. Preserve
+the proposed labels/source hash, independently correct the expected labels and
+evidence if needed, add reference answers for answerable cases, and attest each
+row and the metadata as approved. Ragas consumes this reviewed Golden Dataset
+directly using `--golden-dataset`.
 
 Capture actual top-10 hybrid-RRF passages for the complete untouched test split
 using the retrieval-only source-holdout benchmark (no Groq generation calls):
@@ -168,7 +169,7 @@ reference rows have been approved, score the retrieval export:
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.run_context_metrics \
-  --reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl \
+  --golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl \
   --retrieved-contexts experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
 ```
 

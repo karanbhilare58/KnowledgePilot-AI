@@ -11,6 +11,12 @@ import pytest
 
 pytest.importorskip("ragas")
 
+from experiments.evaluation.golden.dataset import (
+    build_golden_template,
+)
+from experiments.evaluation.golden.dataset import (
+    load_source_dataset as load_golden_source_dataset,
+)
 from experiments.evaluation.ragas import run_context_metrics
 from experiments.evaluation.ragas.context_metrics import (
     CONTEXT_INPUT_SCHEMA_VERSION,
@@ -97,6 +103,47 @@ def create_source_files(tmp_path: Path, *, approved: bool) -> tuple[Path, Path, 
         encoding="utf-8",
     )
     return dataset_path, reference_path, context_path
+
+
+def create_approved_golden_file(dataset_path: Path, golden_path: Path) -> None:
+    source = load_golden_source_dataset(dataset_path)
+    metadata, cases = build_golden_template(
+        dataset=source,
+        dataset_path=dataset_path,
+        split="test",
+    )
+    approved_cases = [
+        case.model_copy(
+            update={
+                "reference_answer": "The sample setting enables bounded retries.",
+                "review_status": "approved",
+                "reviewed_by": "independent-reviewer-01",
+                "human_review_attested": True,
+            }
+        )
+        for case in cases
+    ]
+    metadata = {
+        **metadata,
+        "review_status": "approved",
+        "answerable_count": len(approved_cases),
+        "unanswerable_count": 0,
+    }
+    records = [
+        {
+            "record_type": "metadata",
+            "schema_version": "knowledgepilot-golden-case-v1",
+            "metadata": metadata,
+        },
+        *[
+            {"record_type": "case", **case.model_dump(mode="json")}
+            for case in approved_cases
+        ],
+    ]
+    golden_path.write_text(
+        "".join(json.dumps(record) + "\n" for record in records),
+        encoding="utf-8",
+    )
 
 
 def test_context_metric_runner_blocks_pending_references_before_judge_call(
@@ -186,3 +233,59 @@ def test_context_metric_runner_reports_precision_and_recall_with_mock_judge(
     assert report["context_precision"]["mean"] == 0.9
     assert report["context_recall"]["mean"] == 0.8
     assert json.loads(output_path.read_text())["split"] == "test"
+
+
+def test_context_metrics_accepts_canonical_reviewed_golden_dataset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_path, _, context_path = create_source_files(tmp_path, approved=False)
+    golden_path = tmp_path / "golden.approved.jsonl"
+    create_approved_golden_file(dataset_path, golden_path)
+
+    class FakeJudge:
+        llm = object()
+        model = "mock-golden-judge"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+    class FakeMetric:
+        def __init__(self, *, llm):
+            self.llm = llm
+
+        async def ascore(self, **kwargs):
+            assert kwargs["reference"] == "The sample setting enables bounded retries."
+            return SimpleNamespace(value=0.9)
+
+    class FakePrecision(FakeMetric):
+        pass
+
+    class FakeRecall(FakeMetric):
+        pass
+
+    monkeypatch.setattr(
+        run_context_metrics,
+        "create_groq_ragas_judge",
+        lambda **kwargs: FakeJudge(),
+    )
+    monkeypatch.setattr(run_context_metrics, "ContextPrecision", FakePrecision)
+    monkeypatch.setattr(run_context_metrics, "ContextRecall", FakeRecall)
+
+    report = asyncio.run(
+        run_context_metrics.evaluate_context_metrics(
+            dataset_path=dataset_path,
+            references_path=None,
+            golden_dataset_path=golden_path,
+            contexts_paths=[context_path],
+            output_path=tmp_path / "golden-context-scores.json",
+        )
+    )
+
+    assert report["reference_source"] == "knowledgepilot-golden-dataset"
+    assert report["approved_reference_count"] == 1
+    assert report["context_precision"]["mean"] == 0.9
+    assert report["context_recall"]["mean"] == 0.9

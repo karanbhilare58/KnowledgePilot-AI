@@ -6,7 +6,10 @@ __pycache__/
 # Virtual environment
 .venv/
 .venv-eval/
+.venv-guardrails/
 experiments/evaluation/ragas/runs/
+experiments/evaluation/golden/runs/
+experiments/security/runs/
 
 # Environment variables
 .env

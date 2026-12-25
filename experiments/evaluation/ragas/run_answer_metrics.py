@@ -20,7 +20,10 @@ from experiments.evaluation.ragas.answer_metrics import (
     score_answer_relevancy,
 )
 from experiments.evaluation.ragas.bge_embeddings import ProjectBgeEmbeddings
-from experiments.evaluation.ragas.context_metrics import load_approved_reference_answers
+from experiments.evaluation.ragas.context_metrics import (
+    load_approved_golden_reference_answers,
+    load_approved_reference_answers,
+)
 from experiments.evaluation.ragas.groq_judge import create_groq_ragas_judge
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -97,6 +100,7 @@ async def evaluate_answer_metrics(
     dataset_path: Path,
     output_path: Path,
     reference_answers_path: Path | None = None,
+    golden_dataset_path: Path | None = None,
     judge_model: str | None = None,
     timeout_seconds: float = 45.0,
     relevance_strictness: int = 3,
@@ -104,9 +108,31 @@ async def evaluate_answer_metrics(
     """Evaluate completed answers; correctness stays blocked without reviewed refs."""
 
     input_metadata, samples = load_answer_metrics_inputs(input_path)
+    if reference_answers_path is not None and golden_dataset_path is not None:
+        raise ValueError(
+            "Provide only one of reference_answers_path or golden_dataset_path"
+        )
     references: dict[str, str] | None = None
     reference_metadata: dict[str, Any] | None = None
-    if reference_answers_path is not None:
+    if golden_dataset_path is not None:
+        reference_metadata, approved = load_approved_golden_reference_answers(
+            golden_path=golden_dataset_path,
+            dataset_path=dataset_path,
+            expected_split="test",
+        )
+        if input_metadata.get("dataset_sha256") != reference_metadata.get(
+            "source_dataset_sha256"
+        ):
+            raise ValueError("Answer samples and Golden Dataset use different dataset snapshots")
+        if input_metadata.get("dataset_version") != reference_metadata.get(
+            "source_dataset_version"
+        ):
+            raise ValueError("Answer samples and Golden Dataset use different dataset versions")
+        references = {
+            query_id: record.reference_answer or ""
+            for query_id, record in approved.items()
+        }
+    elif reference_answers_path is not None:
         reference_metadata, approved = load_approved_reference_answers(
             reference_path=reference_answers_path,
             dataset_path=dataset_path,
@@ -188,6 +214,9 @@ async def evaluate_answer_metrics(
             **(
                 {
                     "reference_metadata": reference_metadata,
+                    "reference_source": reference_metadata.get(
+                        "reference_source", "legacy-ragas-reference-file"
+                    ),
                     "reference_count": len(references or {}),
                     "answered_reference_match_count": len(correctness_rows),
                 }
@@ -217,6 +246,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--reference-answers", type=Path, default=None)
+    parser.add_argument("--golden-dataset", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--model", default=None)
     parser.add_argument("--timeout-seconds", type=float, default=45.0)
@@ -228,6 +258,7 @@ def main(argv: list[str] | None = None) -> None:
             input_path=resolve(args.inputs),
             dataset_path=resolve(args.dataset),
             reference_answers_path=resolve(args.reference_answers),
+            golden_dataset_path=resolve(args.golden_dataset),
             output_path=resolve(args.output),
             judge_model=args.model,
             timeout_seconds=args.timeout_seconds,

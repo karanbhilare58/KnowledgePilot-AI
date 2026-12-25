@@ -11,6 +11,13 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from experiments.evaluation.golden.dataset import (
+    load_approved_golden_dataset,
+)
+from experiments.evaluation.golden.dataset import (
+    sha256_file as golden_sha256_file,
+)
+
 REFERENCE_ANSWER_SCHEMA_VERSION = "ragas-reference-answer-v1"
 CONTEXT_INPUT_SCHEMA_VERSION = "ragas-context-input-v1"
 
@@ -341,6 +348,64 @@ def load_approved_reference_answers(
     if not approved:
         raise ValueError("Reference-answer file contains no approved reference answers")
     return metadata, approved
+
+
+def load_approved_golden_reference_answers(
+    *,
+    golden_path: Path,
+    dataset_path: Path,
+    expected_split: Literal["calibration", "test"] = "test",
+) -> tuple[dict[str, Any], dict[str, ReferenceAnswerRecord]]:
+    """Adapt the canonical human-reviewed Golden Dataset into Ragas references.
+
+    Unlike the legacy Ragas reference-file loader, this path uses reviewer-
+    approved answerability and evidence labels. The original AI-proposed labels
+    remain preserved in the Golden Dataset and are checked by its own loader.
+    """
+
+    golden_metadata, cases = load_approved_golden_dataset(
+        golden_path=golden_path,
+        dataset_path=dataset_path,
+        expected_split=expected_split,
+    )
+    source_metadata = {
+        "source_dataset_version": golden_metadata["source_dataset_version"],
+        "source_dataset_sha256": golden_metadata["source_dataset_sha256"],
+        "split": expected_split,
+        "reference_source": "knowledgepilot-golden-dataset",
+        "golden_schema_version": "knowledgepilot-golden-case-v1",
+        "golden_dataset_sha256": golden_sha256_file(golden_path),
+        "golden_case_count": len(cases),
+        "golden_answerable_count": sum(
+            case.expected_answerability is True for case in cases.values()
+        ),
+        "golden_unanswerable_count": sum(
+            case.expected_answerability is False for case in cases.values()
+        ),
+    }
+    references: dict[str, ReferenceAnswerRecord] = {}
+    for case_id, case in cases.items():
+        if case.expected_answerability is not True:
+            continue
+        references[case_id] = ReferenceAnswerRecord(
+            query_id=case_id,
+            user_input=case.input_text,
+            reference_answer=case.reference_answer,
+            evidence_spans=[
+                ReferenceEvidenceSpan(
+                    source=span.source,
+                    evidence=span.evidence,
+                    grade=span.grade,
+                )
+                for span in case.evidence_spans
+            ],
+            review_status="approved",
+            reviewed_by=case.reviewed_by,
+            human_review_attested=case.human_review_attested,
+        )
+    if not references:
+        raise ValueError("Approved Golden Dataset contains no answerable reference cases")
+    return source_metadata, references
 
 
 def load_context_retrieval_inputs(

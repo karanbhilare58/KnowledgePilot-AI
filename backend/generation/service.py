@@ -4,7 +4,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.conversations.schema import ConversationMessage
 from backend.generation.citations import validate_answer_citations
@@ -42,6 +42,10 @@ from backend.retrieval.evidence_gate import (
     EvidenceSufficiencyGate,
 )
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+from backend.security.prompt_injection import (
+    PromptInjectionScanner,
+    PromptSecurityReport,
+)
 
 MAX_STREAM_RESPONSE_CHARACTERS = 100_000
 
@@ -67,6 +71,7 @@ class AnswerGenerationResponse(BaseModel):
     semantic_decision: SemanticVerificationDecision | None = None
     question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None
     question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None
+    security_reports: list[PromptSecurityReport] = Field(default_factory=list)
     provider: str | None = None
     model: str | None = None
 
@@ -103,6 +108,7 @@ class AnswerGenerationService:
         max_characters: int = 12_000,
         temperature: float = 0.1,
         max_completion_tokens: int = 1_200,
+        prompt_security_scanner: PromptInjectionScanner | None = None,
     ) -> None:
         if max_passages < 1:
             raise ValueError("max_passages must be at least 1")
@@ -117,6 +123,7 @@ class AnswerGenerationService:
         self.max_characters = max_characters
         self.temperature = temperature
         self.max_completion_tokens = max_completion_tokens
+        self.prompt_security_scanner = prompt_security_scanner or PromptInjectionScanner()
 
     def answer(
         self,
@@ -127,6 +134,50 @@ class AnswerGenerationService:
     ) -> AnswerGenerationResponse:
         """Run one bounded answer attempt with optional untrusted history context."""
 
+        question_source = request.query if current_question is None else current_question
+        normalized_question = question_source.strip()
+        if not normalized_question or len(normalized_question) > 2_000:
+            raise ValueError(
+                "The answer question must contain between 1 and 2000 characters"
+            )
+
+        input_security = self.prompt_security_scanner.inspect_user_input(
+            normalized_question
+        )
+        security_reports = [input_security]
+        if input_security.blocked:
+            retrieval = RetrievalResponse(
+                query=normalized_question,
+                result_count=0,
+                results=[],
+            )
+            decision = self.evidence_gate.evaluate(retrieval)
+            return self._abstained_response(
+                retrieval,
+                decision,
+                "The request was blocked by the prompt-injection security policy.",
+                security_reports=security_reports,
+            )
+
+        if conversation_history:
+            history_security = self.prompt_security_scanner.inspect_conversation_history(
+                [message.content for message in conversation_history]
+            )
+            security_reports.append(history_security)
+            if history_security.blocked:
+                retrieval = RetrievalResponse(
+                    query=normalized_question,
+                    result_count=0,
+                    results=[],
+                )
+                decision = self.evidence_gate.evaluate(retrieval)
+                return self._abstained_response(
+                    retrieval,
+                    decision,
+                    "Conversation history contained instruction-like content and was withheld.",
+                    security_reports=security_reports,
+                )
+
         retrieval = self.retriever.retrieve(request)
         decision = self.evidence_gate.evaluate(retrieval)
 
@@ -135,6 +186,7 @@ class AnswerGenerationService:
                 retrieval,
                 decision,
                 self._gate_abstention_reason(decision),
+                security_reports=security_reports,
             )
 
         context = build_evidence_context(
@@ -142,19 +194,24 @@ class AnswerGenerationService:
             max_passages=self.max_passages,
             max_characters=self.max_characters,
         )
-        question_source = request.query if current_question is None else current_question
-        normalized_question = question_source.strip()
-        if not normalized_question or len(normalized_question) > 2_000:
-            raise ValueError(
-                "The answer question must contain between 1 and 2000 characters"
-            )
         context = context.model_copy(update={"question": normalized_question})
+        context_security = self.prompt_security_scanner.inspect_retrieved_context(context)
+        security_reports.append(context_security)
+        if context_security.blocked:
+            return self._abstained_response(
+                retrieval,
+                decision,
+                "Retrieved evidence contained instruction-like content and was withheld.",
+                context=context,
+                security_reports=security_reports,
+            )
         if not context.passages:
             return self._abstained_response(
                 retrieval,
                 decision,
                 "Retrieved results contained no usable evidence passages.",
                 context=context,
+                security_reports=security_reports,
             )
 
         question_result, question_decision = self._verify_question_evidence(context)
@@ -166,6 +223,7 @@ class AnswerGenerationService:
                 context=context,
                 question_evidence_verification=question_result,
                 question_evidence_decision=question_decision,
+                security_reports=security_reports,
             )
 
         provider_request = ChatCompletionRequest(
@@ -188,6 +246,7 @@ class AnswerGenerationService:
             completion,
             question_evidence_verification=question_result,
             question_evidence_decision=question_decision,
+            security_reports=security_reports,
         )
 
     def answer_stream(
@@ -198,6 +257,73 @@ class AnswerGenerationService:
         current_question: str | None = None,
     ) -> Iterator[AnswerGenerationEvent]:
         """Stream safe status events, withholding answer content until verified."""
+
+        question_source = request.query if current_question is None else current_question
+        normalized_question = question_source.strip()
+        if not normalized_question or len(normalized_question) > 2_000:
+            raise ValueError(
+                "The answer question must contain between 1 and 2000 characters"
+            )
+        input_security = self.prompt_security_scanner.inspect_user_input(
+            normalized_question
+        )
+        security_reports = [input_security]
+        yield AnswerGenerationEvent(
+            "security.check",
+            {
+                "surface": input_security.surface,
+                "blocked": input_security.blocked,
+                "finding_codes": input_security.finding_codes,
+            },
+        )
+        if input_security.blocked:
+            retrieval = RetrievalResponse(
+                query=normalized_question,
+                result_count=0,
+                results=[],
+            )
+            decision = self.evidence_gate.evaluate(retrieval)
+            response = self._abstained_response(
+                retrieval,
+                decision,
+                "The request was blocked by the prompt-injection security policy.",
+                security_reports=security_reports,
+            )
+            yield AnswerGenerationEvent(
+                "answer.verified", {"status": response.answer.status}, response
+            )
+            return
+
+        if conversation_history:
+            history_security = self.prompt_security_scanner.inspect_conversation_history(
+                [message.content for message in conversation_history]
+            )
+            security_reports.append(history_security)
+            yield AnswerGenerationEvent(
+                "security.check",
+                {
+                    "surface": history_security.surface,
+                    "blocked": history_security.blocked,
+                    "finding_codes": history_security.finding_codes,
+                },
+            )
+            if history_security.blocked:
+                retrieval = RetrievalResponse(
+                    query=normalized_question,
+                    result_count=0,
+                    results=[],
+                )
+                decision = self.evidence_gate.evaluate(retrieval)
+                response = self._abstained_response(
+                    retrieval,
+                    decision,
+                    "Conversation history contained instruction-like content and was withheld.",
+                    security_reports=security_reports,
+                )
+                yield AnswerGenerationEvent(
+                    "answer.verified", {"status": response.answer.status}, response
+                )
+                return
 
         yield AnswerGenerationEvent("retrieval.started")
         retrieval = self.retriever.retrieve(request)
@@ -219,6 +345,7 @@ class AnswerGenerationService:
                 retrieval,
                 decision,
                 self._gate_abstention_reason(decision),
+                security_reports=security_reports,
             )
             yield AnswerGenerationEvent(
                 "answer.verified", {"status": response.answer.status}, response
@@ -230,19 +357,37 @@ class AnswerGenerationService:
             max_passages=self.max_passages,
             max_characters=self.max_characters,
         )
-        question_source = request.query if current_question is None else current_question
-        normalized_question = question_source.strip()
-        if not normalized_question or len(normalized_question) > 2_000:
-            raise ValueError(
-                "The answer question must contain between 1 and 2000 characters"
-            )
         context = context.model_copy(update={"question": normalized_question})
+        context_security = self.prompt_security_scanner.inspect_retrieved_context(context)
+        security_reports.append(context_security)
+        yield AnswerGenerationEvent(
+            "security.check",
+            {
+                "surface": context_security.surface,
+                "blocked": context_security.blocked,
+                "finding_codes": context_security.finding_codes,
+                "affected_evidence_ids": context_security.affected_evidence_ids,
+            },
+        )
+        if context_security.blocked:
+            response = self._abstained_response(
+                retrieval,
+                decision,
+                "Retrieved evidence contained instruction-like content and was withheld.",
+                context=context,
+                security_reports=security_reports,
+            )
+            yield AnswerGenerationEvent(
+                "answer.verified", {"status": response.answer.status}, response
+            )
+            return
         if not context.passages:
             response = self._abstained_response(
                 retrieval,
                 decision,
                 "Retrieved results contained no usable evidence passages.",
                 context=context,
+                security_reports=security_reports,
             )
             yield AnswerGenerationEvent(
                 "answer.verified", {"status": response.answer.status}, response
@@ -266,6 +411,7 @@ class AnswerGenerationService:
                 context=context,
                 question_evidence_verification=question_result,
                 question_evidence_decision=question_decision,
+                security_reports=security_reports,
             )
             yield AnswerGenerationEvent(
                 "answer.verified", {"status": response.answer.status}, response
@@ -341,6 +487,7 @@ class AnswerGenerationService:
             completion,
             question_evidence_verification=question_result,
             question_evidence_decision=question_decision,
+            security_reports=security_reports,
         )
         yield AnswerGenerationEvent(
             "answer.verified", {"status": response.answer.status}, response
@@ -355,11 +502,38 @@ class AnswerGenerationService:
         *,
         question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None,
         question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None,
+        security_reports: Sequence[PromptSecurityReport] = (),
     ) -> AnswerGenerationResponse:
         """Parse and validate one complete provider response before returning it."""
 
         generated_answer = parse_generated_answer(completion)
         citation_report = validate_answer_citations(generated_answer, context)
+        output_security = self.prompt_security_scanner.inspect_generated_output(
+            generated_answer
+        )
+        completed_security_reports = [*security_reports, output_security]
+
+        if output_security.blocked:
+            withheld = GeneratedAnswer(
+                status="abstained",
+                claims=[],
+                abstention_reason=(
+                    "The generated response matched a sensitive-data disclosure "
+                    "rule and was withheld."
+                ),
+            )
+            return AnswerGenerationResponse(
+                retrieval=retrieval,
+                evidence_decision=decision,
+                answer=withheld,
+                evidence_context=context,
+                citation_validation=citation_report,
+                question_evidence_verification=question_evidence_verification,
+                question_evidence_decision=question_evidence_decision,
+                security_reports=completed_security_reports,
+                provider=completion.provider,
+                model=completion.model,
+            )
 
         if not citation_report.valid:
             generated_answer = GeneratedAnswer(
@@ -378,6 +552,7 @@ class AnswerGenerationService:
                 citation_validation=citation_report,
                 question_evidence_verification=question_evidence_verification,
                 question_evidence_decision=question_evidence_decision,
+                security_reports=completed_security_reports,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -391,6 +566,7 @@ class AnswerGenerationService:
                 citation_validation=citation_report,
                 question_evidence_verification=question_evidence_verification,
                 question_evidence_decision=question_evidence_decision,
+                security_reports=completed_security_reports,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -412,6 +588,7 @@ class AnswerGenerationService:
                 citation_validation=citation_report,
                 question_evidence_verification=question_evidence_verification,
                 question_evidence_decision=question_evidence_decision,
+                security_reports=completed_security_reports,
                 provider=completion.provider,
                 model=completion.model,
             )
@@ -438,6 +615,7 @@ class AnswerGenerationService:
             semantic_decision=semantic_decision,
             question_evidence_verification=question_evidence_verification,
             question_evidence_decision=question_evidence_decision,
+            security_reports=completed_security_reports,
             provider=completion.provider,
             model=completion.model,
         )
@@ -541,6 +719,7 @@ class AnswerGenerationService:
         context: EvidenceContext | None = None,
         question_evidence_verification: QuestionEvidenceSufficiencyResult | None = None,
         question_evidence_decision: QuestionEvidenceSufficiencyDecision | None = None,
+        security_reports: Sequence[PromptSecurityReport] = (),
     ) -> AnswerGenerationResponse:
         return AnswerGenerationResponse(
             retrieval=retrieval,
@@ -553,4 +732,5 @@ class AnswerGenerationService:
             evidence_context=context,
             question_evidence_verification=question_evidence_verification,
             question_evidence_decision=question_evidence_decision,
+            security_reports=list(security_reports),
         )
