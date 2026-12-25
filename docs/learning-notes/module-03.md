@@ -75,10 +75,10 @@ correctness.
 | Metric | Required signal | Current data readiness |
 |---|---|---|
 | Faithfulness | Response and exact retrieved contexts | Implemented for completed answer records; abstentions are excluded |
-| Answer relevancy | User question and response | Can be evaluated on completed answer records |
+| Answer relevancy | User question and response | Implemented; one answered sample passed a live smoke evaluation |
 | Context precision | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
 | Context recall | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
-| Answer correctness | Response and reference answer | Blocked on reviewed reference answers |
+| Answer correctness | Response and reference answer | Implemented; blocked on reviewed reference answers |
 | Abstention quality | Answerability label, response status, reason | Use deterministic project-specific metrics alongside Ragas |
 
 Ragas scores are model-assisted measurements and can be noisy or correlated
@@ -95,7 +95,7 @@ zero without explicitly labeling that policy.
 | 16.2 | Groq judge-model adapter | Complete — deterministic transport tests and one live structured-output smoke test |
 | 16.3 | Faithfulness | Complete — exact-context export, deterministic tests, and a one-sample live metric pilot |
 | 16.4 | Context precision and recall | Implementation complete; live scoring is gated until all 16 test-split references receive human source review |
-| 16.5 | Answer relevancy and correctness | Metric-specific fixtures, judged examples, and abstention separation |
+| 16.5 | Answer relevancy and correctness | Implementation complete; live relevancy smoke passed; correctness awaits reviewed references |
 | 16.6 | Reporting | Per-case JSON and Markdown summaries with coverage and errors |
 | 16.7 | Regression tests | Offline deterministic tests; no network/API calls in the default test suite |
 
@@ -252,6 +252,79 @@ No live Context Precision/Recall score is reported yet because independently
 reviewed reference answers have not been supplied. These metrics remain
 diagnostic and cannot configure the production evidence gate.
 
+
+## Task 16.5 — Answer Relevancy and Answer Correctness
+
+**Status: implementation complete; Answer Correctness review gate pending.**
+
+`experiments/evaluation/ragas/answer_metrics.py` defines a versioned input
+contract for completed answers. The existing answer benchmark now accepts
+`--answer-metrics-inputs-jsonl` and exports the question plus newline-separated
+verified claims, dataset SHA-256/version, fold, answer/verifier model IDs, and
+embedding model. Only completed `answered` records are exported; abstentions
+and pipeline errors remain separate operational/answerability outcomes.
+Checkpoint and sidecar IDs must match, so a resumed run cannot silently mix or
+omit answer records. Use a new output path with each `--fresh` benchmark run.
+
+Ragas `AnswerRelevancy` requires an embedding component as well as the judge
+LLM. To keep the evaluation environment isolated without duplicating the
+large PyTorch/Sentence Transformers stack, `ProjectBgeEmbeddings` subclasses
+Ragas' embedding interface and communicates with a persistent local worker
+started under the project's existing `.venv`. The worker loads the cached
+`BAAI/bge-small-en-v1.5` snapshot directly, applies the same BGE query
+instruction and normalization as KnowledgePilot retrieval, and runs in offline
+Hugging Face mode. Ragas therefore uses the same 384-dimensional embedding
+model as the retriever without adding Torch or Sentence Transformers to
+`.venv-eval` or production dependencies. The worker is closed after each run.
+
+`run_answer_metrics.py` always runs Answer Relevancy on completed answer rows.
+Answer Correctness uses Ragas' factuality classification plus BGE semantic
+similarity (`weights=[0.75, 0.25]`) against the approved reference-answer set
+from Task 16.4. If no reference file is provided, the report explicitly marks
+Answer Correctness as `blocked_missing_approved_references`; it does not score
+an empty or synthetic reference. When a reference file is supplied, the loader
+first validates the full 16-row test reference set, its reviewer attestations,
+and the exact source dataset hash before initializing the BGE worker or Groq
+judge.
+
+Capture answer inputs using the generation benchmark (source-text and answer
+sidecars are git-ignored):
+
+```bash
+set -a && . ./.env && set +a
+.venv/bin/python -m experiments.generation.run_answer_evaluation \
+  --fold-id fold_a --max-queries 4 --fresh \
+  --output-json experiments/evaluation/ragas/runs/answer_metrics_generation.json \
+  --output-md experiments/evaluation/ragas/runs/answer_metrics_generation.md \
+  --checkpoint-json experiments/evaluation/ragas/runs/answer_metrics_generation.checkpoint.json \
+  --answer-metrics-inputs-jsonl experiments/evaluation/ragas/runs/answer_metrics_inputs.jsonl
+```
+
+Run Answer Relevancy and inspect the explicit Answer Correctness gate:
+
+```bash
+.venv-eval/bin/python -m experiments.evaluation.ragas.run_answer_metrics \
+  --inputs experiments/evaluation/ragas/runs/answer_metrics_inputs.jsonl \
+  --output experiments/evaluation/ragas/runs/answer_metrics_scores.json
+```
+
+After the complete test reference file has been independently reviewed, add:
+`--reference-answers experiments/evaluation/ragas/runs/reference_answers_v1.test.jsonl`
+to enable Answer Correctness. The report contains per-case scores, coverage,
+judge and embedding model IDs, errors, and the reference-data provenance.
+
+### Live Answer Relevancy smoke result
+
+The existing Q072 answer from the prior Faithfulness pilot was reused, so this
+check did not regenerate the answer. With Groq judge `qwen/qwen3.8-27b`, BGE
+`BAAI/bge-small-en-v1.5` (384 dimensions), and `strictness=1`, Ragas Answer
+Relevancy returned **0.9501638626** for the single sample. The run completed
+with no judge or embedding error. The report correctly marked Answer
+Correctness as blocked because the reference set remains unreviewed. This is a
+one-sample integration result only, not a representative quality estimate or
+an independent correctness judgment. Use the default `strictness=3` for
+normal evaluation runs; strictness 1 was used only to minimize calls in this
+smoke check.
 
 ## Production safety gate
 

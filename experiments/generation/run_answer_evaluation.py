@@ -36,6 +36,10 @@ from backend.generation.semantic_verification import LLMClaimEvidenceVerifier
 from backend.generation.service import AnswerGenerationResponse, AnswerGenerationService
 from backend.retrieval.evidence_gate import EvidenceSufficiencyGate
 from backend.retrieval.schema import RetrievalRequest, RetrievalResponse
+from experiments.evaluation.ragas.answer_metrics import (
+    ANSWER_METRICS_INPUT_SCHEMA_VERSION,
+    build_answer_metrics_sample,
+)
 from experiments.evaluation.ragas.context_metrics import (
     CONTEXT_INPUT_SCHEMA_VERSION,
     build_context_retrieval_sample,
@@ -507,6 +511,7 @@ def run_test_queries(
     on_query_complete: Callable[[dict[str, Any]], None] | None = None,
     on_faithfulness_input: Callable[[str, AnswerGenerationResponse], None] | None = None,
     on_context_metrics_input: Callable[[str, RetrievalResponse], None] | None = None,
+    on_answer_metrics_input: Callable[[str, AnswerGenerationResponse], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Run one bounded end-to-end answer attempt per selected test query."""
 
@@ -721,6 +726,8 @@ def run_test_queries(
         rows.append(row)
         if response is not None and on_faithfulness_input is not None:
             on_faithfulness_input(item["id"], response)
+        if response is not None and on_answer_metrics_input is not None:
+            on_answer_metrics_input(item["id"], response)
         if (
             retrieval_succeeded
             and retrieval_response is not None
@@ -915,6 +922,15 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     parser.add_argument(
+        "--answer-metrics-inputs-jsonl",
+        type=Path,
+        default=None,
+        help=(
+            "Optional JSONL sidecar for completed generated answers used by "
+            "Answer Relevancy/Correctness; keep this artifact local and untracked"
+        ),
+    )
+    parser.add_argument(
         "--context-metrics-inputs-jsonl",
         type=Path,
         default=None,
@@ -1074,6 +1090,11 @@ def main(argv: list[str] | None = None) -> None:
                 if args.context_metrics_inputs_jsonl is not None
                 else None
             ),
+            "answer_metrics_input_schema": (
+                ANSWER_METRICS_INPUT_SCHEMA_VERSION
+                if args.answer_metrics_inputs_jsonl is not None
+                else None
+            ),
         }
         try:
             completed_by_id = (
@@ -1095,6 +1116,8 @@ def main(argv: list[str] | None = None) -> None:
         faithfulness_exported_ids: set[str] = set()
         context_export_path: Path | None = None
         context_exported_ids: set[str] = set()
+        answer_metrics_export_path: Path | None = None
+        answer_metrics_exported_ids: set[str] = set()
         faithfulness_export_metadata = {
             "dataset_sha256": checkpoint_config["dataset_sha256"],
             "dataset_version": dataset["version"],
@@ -1172,6 +1195,79 @@ def main(argv: list[str] | None = None) -> None:
                     "The faithfulness JSONL export contains samples that are absent "
                     "from the matching checkpoint. Choose a new output path and "
                     f"restart with --fresh; orphaned sample IDs: {sorted(orphaned_exports)}"
+                )
+
+        answer_metrics_metadata = {
+            "dataset_sha256": checkpoint_config["dataset_sha256"],
+            "dataset_version": dataset["version"],
+            "fold_id": args.fold_id,
+            "query_ids": [item["id"] for item in selected_queries],
+            "embedding_model": encoder.model_name,
+            "answer_model": answer_model,
+            "verifier_model": verifier_model,
+        }
+        if args.answer_metrics_inputs_jsonl is not None:
+            answer_metrics_export_path = (
+                args.answer_metrics_inputs_jsonl
+                if args.answer_metrics_inputs_jsonl.is_absolute()
+                else ROOT / args.answer_metrics_inputs_jsonl
+            )
+            answer_metrics_export_path.parent.mkdir(parents=True, exist_ok=True)
+            answer_metrics_header = {
+                "record_type": "metadata",
+                "schema_version": ANSWER_METRICS_INPUT_SCHEMA_VERSION,
+                "metadata": answer_metrics_metadata,
+            }
+            if args.fresh and answer_metrics_export_path.exists():
+                raise ValueError(
+                    "--fresh cannot reuse an existing answer-metrics JSONL export; "
+                    "choose a new --answer-metrics-inputs-jsonl path"
+                )
+            if answer_metrics_export_path.exists():
+                with answer_metrics_export_path.open(encoding="utf-8") as handle:
+                    try:
+                        existing_answer_metrics_header = json.loads(handle.readline())
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            "Existing answer-metrics JSONL export has an invalid header"
+                        ) from exc
+                    if existing_answer_metrics_header != answer_metrics_header:
+                        raise ValueError(
+                            "Existing answer-metrics export metadata does not match "
+                            "this run; choose a new output path"
+                        )
+                    for line in handle:
+                        if not line.strip():
+                            continue
+                        record = json.loads(line)
+                        if record.get("record_type") != "sample":
+                            raise ValueError(
+                                "Answer-metrics JSONL export contains an unknown record type"
+                            )
+                        answer_metrics_exported_ids.add(str(record.get("sample_id", "")))
+            else:
+                answer_metrics_export_path.write_text(
+                    json.dumps(answer_metrics_header, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            completed_answered_ids = {
+                query_id
+                for query_id, row in completed_by_id.items()
+                if row.get("outcome") == "answered"
+            }
+            missing_answer_metrics = completed_answered_ids - answer_metrics_exported_ids
+            if missing_answer_metrics:
+                raise ValueError(
+                    "The checkpoint contains answered rows without answer-metrics exports. "
+                    "Re-run with --fresh and new output/checkpoint paths; missing IDs: "
+                    f"{sorted(missing_answer_metrics)}"
+                )
+            orphaned_answer_metrics = answer_metrics_exported_ids - completed_answered_ids
+            if orphaned_answer_metrics:
+                raise ValueError(
+                    "The answer-metrics export contains samples absent from the matching "
+                    "checkpoint; choose a new output path and restart with --fresh. "
+                    f"Orphaned IDs: {sorted(orphaned_answer_metrics)}"
                 )
 
         context_export_metadata = {
@@ -1278,6 +1374,37 @@ def main(argv: list[str] | None = None) -> None:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             faithfulness_exported_ids.add(sample.sample_id)
 
+        def export_answer_metrics_input(
+            sample_id: str,
+            response: AnswerGenerationResponse,
+        ) -> None:
+            if answer_metrics_export_path is None or sample_id in answer_metrics_exported_ids:
+                return
+            question = (
+                response.evidence_context.question
+                if response.evidence_context is not None
+                else response.retrieval.query
+            )
+            sample = build_answer_metrics_sample(
+                sample_id=sample_id,
+                answer_status=response.answer.status,
+                user_input=question,
+                answer_claims=[claim.text for claim in response.answer.claims],
+                dataset_version=dataset["version"],
+                dataset_sha256=checkpoint_config["dataset_sha256"],
+                fold_id=args.fold_id,
+                provider=response.provider or "groq",
+                model=response.model or answer_model,
+                verifier_model=verifier_model,
+                embedding_model=encoder.model_name,
+            )
+            if sample is None:
+                return
+            record = {"record_type": "sample", **sample.model_dump(mode="json")}
+            with answer_metrics_export_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            answer_metrics_exported_ids.add(sample.sample_id)
+
         def export_context_metrics_input(
             query_id: str,
             retrieval: RetrievalResponse,
@@ -1357,6 +1484,11 @@ def main(argv: list[str] | None = None) -> None:
                     on_context_metrics_input=(
                         export_context_metrics_input
                         if context_export_path is not None
+                        else None
+                    ),
+                    on_answer_metrics_input=(
+                        export_answer_metrics_input
+                        if answer_metrics_export_path is not None
                         else None
                     ),
                 )

@@ -254,7 +254,6 @@ def test_run_test_queries_retains_gate_decision_after_post_retrieval_error(
     verifier = evaluation.TimedClaimVerifier(
         SimpleNamespace(provider=SimpleNamespace(events=[]))
     )
-
     rows = evaluation.run_test_queries(
         [make_query("Q1", True)],
         retriever=StubRetriever(),
@@ -318,6 +317,7 @@ def test_context_metrics_export_uses_retrieved_passages_even_when_answer_abstain
     verifier = evaluation.TimedClaimVerifier(
         SimpleNamespace(provider=SimpleNamespace(events=[]))
     )
+    answer_metric_callbacks = []
 
     rows = evaluation.run_test_queries(
         [make_query("Q1", True)],
@@ -329,6 +329,9 @@ def test_context_metrics_export_uses_retrieved_passages_even_when_answer_abstain
         on_context_metrics_input=lambda query_id, retrieval: exported.append(
             (query_id, retrieval)
         ),
+        on_answer_metrics_input=lambda query_id, response: answer_metric_callbacks.append(
+            (query_id, response)
+        ),
     )
 
     assert rows[0]["outcome"] == "abstained"
@@ -336,3 +339,5 @@ def test_context_metrics_export_uses_retrieved_passages_even_when_answer_abstain
     assert len(exported) == 1
     assert exported[0][0] == "Q1"
     assert exported[0][1] is retrieval_response
+    assert answer_metric_callbacks[0][0] == "Q1"
+    assert answer_metric_callbacks[0][1].answer.status == "abstained"
