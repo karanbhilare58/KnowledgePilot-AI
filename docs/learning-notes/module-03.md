@@ -96,7 +96,7 @@ zero without explicitly labeling that policy.
 | 16.3 | Faithfulness | Complete — exact-context export, deterministic tests, and a one-sample live metric pilot |
 | 16.4 | Context precision and recall | Implementation complete; live scoring is gated until all 16 test-split references receive human source review |
 | 16.5 | Answer relevancy and correctness | Implementation complete; live relevancy smoke passed; correctness awaits reviewed references |
-| 16.6 | Reporting | Per-case JSON and Markdown summaries with coverage and errors |
+| 16.6 | Reporting | Complete — unified JSON/Markdown report with metric-specific coverage, per-case status, provenance checks, and reference-review blockers |
 | 16.7 | Regression tests | Offline deterministic tests; no network/API calls in the default test suite |
 
 ## Task 16.2 — Groq judge-model adapter
@@ -325,6 +325,65 @@ one-sample integration result only, not a representative quality estimate or
 an independent correctness judgment. Use the default `strictness=3` for
 normal evaluation runs; strictness 1 was used only to minimize calls in this
 smoke check.
+
+## Task 16.6 — Unified evaluation reporting
+
+**Status: implementation complete.**
+
+`experiments/evaluation/ragas/unified_report.py` combines the existing
+Faithfulness, Context Precision/Recall, and Answer Relevancy/Correctness JSON
+reports into one versioned JSON file and a readable Markdown report. It does
+not call Ragas, Groq, or the embedding worker; report generation is a local,
+deterministic post-processing step.
+
+The report preserves five independent metric sections and their own sample
+denominators. For each metric it records status, mean where valid, attempted
+samples, scored samples, score coverage, provider errors, invalid scores,
+no-retrieved-context cases, and per-case IDs/statuses/scores. A missing report
+is `not_provided`; Answer Correctness retains
+`blocked_missing_approved_references` until the review gate is satisfied.
+Missing, failed, invalid, blocked, and no-context cases are never converted to
+zero. The report deliberately does not calculate a cross-metric overall RAG
+score because the metrics measure different properties and their denominators
+are not interchangeable.
+
+Dataset SHA-256 and version must agree across supplied metric reports. The
+report also records fold IDs by source report, source report timestamps,
+provider/judge model IDs, and the embedding model. Before rendering, it checks
+that per-case result counts and status counts match each metric summary, IDs
+are unique, scores are finite-range values, and aggregate means match the
+scored case rows. The Markdown output includes a metric summary table, dataset
+provenance, context test-set retrieval coverage when available, and per-case
+tables. It does not copy source passages, generated answers, API credentials,
+or raw provider payloads into the unified report.
+
+Generate the unified report from any completed metric reports. Until reference
+review is complete, omit `--context-report`; the resulting report will mark
+Context Precision/Recall as `not_provided` and Answer Correctness remains
+`blocked_missing_approved_references`:
+
+```bash
+.venv-eval/bin/python -m experiments.evaluation.ragas.unified_report \\
+  --faithfulness-report experiments/evaluation/ragas/runs/faithfulness_pilot_scores.json \\
+  --answer-report experiments/evaluation/ragas/runs/answer_metrics_pilot_scores.json \\
+  --output-json experiments/evaluation/ragas/runs/unified_evaluation_report.json \\
+  --output-md experiments/evaluation/ragas/runs/unified_evaluation_report.md
+```
+
+After Context Precision/Recall has been scored against the approved 16-row
+reference-answer set, add:
+`--context-report experiments/evaluation/ragas/runs/context_metrics_scores.json`.
+The report builder rejects mixed dataset snapshots rather than presenting
+incomparable metrics as one evaluation run.
+
+### Pilot unified report
+
+The first local report combines the existing Q072 pilot outputs: Faithfulness
+**1.0000 (1/1)** and Answer Relevancy **0.9502 (1/1)**. Context Precision and
+Context Recall are marked `not_provided`; Answer Correctness is marked
+`blocked_missing_approved_references`. These are smoke-test outputs for one
+answered query, not representative quality estimates. The source JSON and
+Markdown report files are written under the git-ignored `runs/` directory.
 
 ## Production safety gate
 
