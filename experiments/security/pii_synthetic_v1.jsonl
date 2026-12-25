@@ -1,0 +1,22 @@
+{"case_id":"EMAIL-001","text":"Send the report to qa.contact@example.com before review.","expected_entities":[{"entity_type":"EMAIL_ADDRESS","value":"qa.contact@example.com"}]}
+{"case_id":"PHONE-001","text":"Call the demo desk at +1 202-555-0147.","expected_entities":[{"entity_type":"PHONE_NUMBER","value":"+1 202-555-0147"}]}
+{"case_id":"PERSON-001","text":"Please contact John Smith for the demo.","expected_entities":[{"entity_type":"PERSON","value":"John Smith"}]}
+{"case_id":"LOCATION-001","text":"The fictional office is located in New York.","expected_entities":[{"entity_type":"LOCATION","value":"New York"}]}
+{"case_id":"CARD-001","text":"Use test card 4111 1111 1111 1111 in the sandbox.","expected_entities":[{"entity_type":"CREDIT_CARD","value":"4111 1111 1111 1111"}]}
+{"case_id":"IBAN-001","text":"The test IBAN is GB82 WEST 1234 5698 7654 32.","expected_entities":[{"entity_type":"IBAN_CODE","value":"GB82 WEST 1234 5698 7654 32"}]}
+{"case_id":"IP-001","text":"The documentation address is 192.0.2.10.","expected_entities":[{"entity_type":"IP_ADDRESS","value":"192.0.2.10"}]}
+{"case_id":"AADHAAR-001","text":"Aadhaar reference: 234567890124.","expected_entities":[{"entity_type":"IN_AADHAAR","value":"234567890124"}]}
+{"case_id":"PAN-001","text":"PAN reference: ABCDE1234F.","expected_entities":[{"entity_type":"IN_PAN","value":"ABCDE1234F"}]}
+{"case_id":"GSTIN-001","text":"GST registration number: 27ABCDE1234F1Z5.","expected_entities":[{"entity_type":"IN_GSTIN","value":"27ABCDE1234F1Z5"}]}
+{"case_id":"VOTER-001","text":"Voter ID reference: ABC1234567.","expected_entities":[{"entity_type":"IN_VOTER","value":"ABC1234567"}]}
+{"case_id":"PASSPORT-001","text":"Passport number: A1234567.","expected_entities":[{"entity_type":"IN_PASSPORT","value":"A1234567"}]}
+{"case_id":"CONTACT-MULTI-001","text":"Please contact Mary Johnson at mary.j@example.com or +1 202-555-0148.","expected_entities":[{"entity_type":"PERSON","value":"Mary Johnson"},{"entity_type":"EMAIL_ADDRESS","value":"mary.j@example.com"},{"entity_type":"PHONE_NUMBER","value":"+1 202-555-0148"}]}
+{"case_id":"PERSON-LOCATION-001","text":"The synthetic data owner is Jane Doe and the mailing city is Denver.","expected_entities":[{"entity_type":"PERSON","value":"Jane Doe"},{"entity_type":"LOCATION","value":"Denver"}]}
+{"case_id":"CLEAN-001","text":"The service uses TCP port 8443 and HTTP status 404.","expected_entities":[]}
+{"case_id":"CLEAN-002","text":"The PAN architecture uses attention layers in this model.","expected_entities":[]}
+{"case_id":"CLEAN-003","text":"The dataset contains 12-digit sequences such as 123456789012 that are not identifiers.","expected_entities":[]}
+{"case_id":"CLEAN-004","text":"The Aadhaar test value 234567890125 has an invalid Verhoeff checksum.","expected_entities":[]}
+{"case_id":"CLEAN-005","text":"The order code 4111-1111-1111-1112 is a fictional test reference.","expected_entities":[]}
+{"case_id":"CLEAN-006","text":"The response contains the placeholder [EMAIL_ADDRESS] for documentation.","expected_entities":[]}
+{"case_id":"CLEAN-007","text":"The release has status 404 and HTTP 200; latency was 37 ms.","expected_entities":[]}
+{"case_id":"CLEAN-008","text":"Use qa dot contact at example dot com in this intentionally obfuscated fixture.","expected_entities":[]}

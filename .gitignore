@@ -10,6 +10,7 @@ __pycache__/
 .venv-pii/
 experiments/evaluation/ragas/runs/
 experiments/evaluation/golden/runs/
+experiments/evaluation/golden/reviews/
 experiments/security/runs/
 
 # Environment variables

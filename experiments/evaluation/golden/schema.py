@@ -1,7 +1,8 @@
-"""Strict contracts for human-reviewed RAG and AI-security golden cases."""
+"""Strict contracts for pending, AI-reviewed and human-approved Golden cases."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -51,10 +52,17 @@ class GoldenCase(BaseModel):
     source_dataset_sha256: str | None = Field(default=None, min_length=64, max_length=64)
     source_query_id: str | None = Field(default=None, max_length=128)
 
-    review_status: Literal["pending", "approved"] = "pending"
+    review_status: Literal["pending", "ai_reviewed", "approved"] = "pending"
     reviewed_by: str | None = Field(default=None, max_length=128)
     human_review_attested: bool = False
     review_notes: str | None = Field(default=None, max_length=2_000)
+    review_method: Literal["ai", "human"] | None = None
+    review_model: str | None = Field(default=None, max_length=128)
+    review_prompt_version: str | None = Field(default=None, max_length=64)
+    review_prompt_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+    review_timestamp: datetime | None = None
+    review_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    review_rationale: str | None = Field(default=None, max_length=4_000)
 
     @model_validator(mode="after")
     def validate_suite_contract(self) -> GoldenCase:
@@ -113,10 +121,44 @@ class GoldenCase(BaseModel):
                 raise ValueError("Approved golden cases require reviewed_by")
             if self.human_review_attested is not True:
                 raise ValueError("Approved golden cases require human_review_attested=true")
-            if (
-                self.suite == "rag_quality"
-                and self.expected_answerability
-                and (not self.reference_answer or not self.reference_answer.strip())
-            ):
-                raise ValueError("Approved answerable cases require a reference_answer")
+            if self.review_method not in {None, "human"}:
+                raise ValueError("Human-approved golden cases cannot declare an AI review method")
+        elif self.review_status == "ai_reviewed":
+            if self.review_method != "ai":
+                raise ValueError("AI-reviewed golden cases require review_method='ai'")
+            if self.reviewed_by is not None or self.human_review_attested is not False:
+                raise ValueError("AI-reviewed golden cases cannot claim a human reviewer or attestation")
+            if not self.review_model or not self.review_model.strip():
+                raise ValueError("AI-reviewed golden cases require review_model")
+            if not self.review_prompt_version or not self.review_prompt_version.strip():
+                raise ValueError("AI-reviewed golden cases require review_prompt_version")
+            if not self.review_prompt_sha256:
+                raise ValueError("AI-reviewed golden cases require review_prompt_sha256")
+            if self.review_timestamp is None:
+                raise ValueError("AI-reviewed golden cases require review_timestamp")
+            if self.review_confidence is None:
+                raise ValueError("AI-reviewed golden cases require review_confidence")
+            if not self.review_rationale or not self.review_rationale.strip():
+                raise ValueError("AI-reviewed golden cases require review_rationale")
+        elif any(
+            value is not None
+            for value in (
+                self.review_method,
+                self.review_model,
+                self.review_prompt_version,
+                self.review_prompt_sha256,
+                self.review_timestamp,
+                self.review_confidence,
+                self.review_rationale,
+            )
+        ):
+            raise ValueError("Pending Golden cases cannot contain completed review provenance")
+
+        if (
+            self.review_status in {"approved", "ai_reviewed"}
+            and self.suite == "rag_quality"
+            and self.expected_answerability
+            and (not self.reference_answer or not self.reference_answer.strip())
+        ):
+            raise ValueError("Reviewed answerable cases require a reference_answer")
         return self

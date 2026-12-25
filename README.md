@@ -23,9 +23,9 @@ The current embedding baseline is `BAAI/bge-small-en-v1.5` for English technical
 
 Tasks 01–15 have their planned implementation, tests, and documentation. This includes bounded evidence context, provider integration, strict structured output, a fail-closed retrieval score gate, pre-generation question-to-evidence sufficiency verification, citation-reference validation, post-generation claim-to-evidence verification, bounded query refinement experiments, end-to-end answer evaluation tooling, verified SSE turns, idempotent turn retries, tokenizer-aware conversation retrieval-query budgeting, evidence-gate risk diagnostics, AI source-grounded qrel validation, independent human answerability review validation, remote Qdrant authentication, and OIDC/JWKS cache/endpoint hardening. The JWT verifier now relies on the five-minute JWKS-set TTL rather than PyJWT's non-expiring per-key cache, bounds JWKS request timeouts, and rejects malformed or out-of-range URL ports. Remote Qdrant requires HTTPS and a non-empty API key at runtime; an opt-in live-server integration test verifies that the project's tenant/owner retrieval filters exclude cross-tenant and unscoped legacy records. The new question verifier blocks generation unless every part of the original question is established by cited passages; the existing post-generation claim verifier remains a separate second layer. Two blinded human-review worksheets cover all 64 external v4 questions against the frozen 14-document corpus, but this is a retrospective review rather than an untouched test set. The v2 claim-verifier diagnostic scored 0.973 accuracy / 0.957 macro F1 on 37 project-authored provisional labels; this is not production reliability evidence. Query refinement remains opt-in because its held-out test showed marginal ranking changes alongside a large latency penalty and lower Recall@10. The previous two-fold answer run was quota-contaminated: 25 Groq daily-token quota errors left only 34/64 queries with completed answer/abstention decisions, so a clean end-to-end quality evaluation remains outstanding. Dataset v4 has no canonical natural-language answer keys, and its 64 qrels are AI-audited research labels, not externally verified gold labels. The AI qrel validator currently passes all 64 rows with zero answerability mismatches, zero grade mismatches, and zero mechanical validation issues. The API also adds authenticated raw-body document upload, trusted tenant/owner metadata binding, file signature and DOCX archive checks, bounded byte/page/chunk/extracted-text limits, structured upload audit events, and per-principal API/upload rate limits. Those rate limits are process-local and are not a substitute for a distributed gateway. The evidence gate remains deliberately uncalibrated and fail-closed: the current hybrid diagnostic falsely accepts 19/32 unsupported prompts. Production readiness still requires a real identity-provider configuration, trusted reindexing of existing documents, a remote Qdrant deployment with server-side API-key enforcement and backup/restore controls, HTTPS termination, distributed edge rate limiting, malware scanning where required, durable audit-log retention, and deployment-specific ACL review. Tenant-scoped SQLite conversation storage and verified non-streaming/SSE turns are implemented; protect database volumes and backups, and migrate to shared transactional storage before multi-replica deployment. See `docs/learning-notes/module-02.md`, the Task 05, 06, 12, 13, and 14 learning notes, and `docs/learning-notes/task-15-oidc-jwks-hardening.md`.
 
-**Module 3 — RAG evaluation and quality: implementation complete; independent reference review pending.** Tasks 16.1–16.7 provide isolated Ragas dependencies, a Groq judge, Faithfulness, review-gated Context Precision/Recall, Answer Relevancy/Correctness, unified JSON/Markdown reporting, and offline regression tests. The live one-sample smoke checks scored Faithfulness 1.0 and Answer Relevancy 0.9502; both are integration checks, not quality estimates. Answer Correctness and Context Precision/Recall remain blocked until the 16 test reference answers are independently reviewed. The evaluation suite has 72 passing tests and the full project suite has 535 passing tests with 6 skips, even with provider credentials unset. Ragas and its LangChain/OpenAI transitive dependencies remain outside the production `.venv`; BGE embeddings are provided to Ragas by a local worker using the existing project environment. See `docs/learning-notes/module-03.md`.
+**Module 3 — RAG evaluation and quality: implementation complete; AI-reviewed references are available, but remain model-generated labels.** Tasks 16.1–16.7 provide isolated Ragas dependencies, a Groq judge, Faithfulness, Context Precision/Recall, Answer Relevancy/Correctness, unified JSON/Markdown reporting, and offline regression tests. The Golden AI reviewer records exact source quotes, model/prompt provenance, confidence and rationale. AI-reviewed references are not independent human gold truth; report this limitation with every result. The live one-sample smoke checks scored Faithfulness 1.0 and Answer Relevancy 0.9502; both are integration checks, not quality estimates. Ragas and its LangChain/OpenAI transitive dependencies remain outside the production `.venv`; BGE embeddings are provided to Ragas by a local worker using the existing project environment. See `docs/learning-notes/module-03.md`.
 
-**Module 4 — AI security and guardrails: implementation complete; security review and deployment sign-off pending.** The answer service scans user questions, conversation history, retrieved evidence and generated output with deterministic prompt-injection/secret rules, plus an optional NeMo Guardrails 0.25.0 IORails sidecar. NeMo runs in `.venv-guardrails`, checks input/output messages without a second LLM generation call, and fails closed when enabled but unavailable. An optional Presidio PII/DLP worker runs in `.venv-pii`; a per-surface policy engine supports `allow`, `redact`, `block` and `alert` across ingestion, retrieval and generation. PII checks are applied before embedding/indexing, before evidence reaches the model, and before generated claims are returned. Alert outcomes are written as metadata-only events to the local SQLite security audit ledger before indexing or conversation persistence; audit-write failures fail closed. Both integrations are disabled by default and require explicit runtime configuration. The Golden Dataset scaffold covers the 32-question RAG test split and 12 proposed security cases; pending templates are not treated as approved gold labels. Independent dataset review, representative PII/security evaluation, target-host load/latency testing, centralized multi-replica audit delivery and formal threat-model review remain outstanding. See `docs/learning-notes/module-04.md`.
+**Module 4 — AI security and guardrails: implementation complete; AI-only Golden review is now the active evaluation path, while deployment sign-off remains pending.** The answer service scans user questions, conversation history, retrieved evidence and generated output with deterministic prompt-injection/secret rules, plus an optional NeMo Guardrails 0.25.0 IORails sidecar. NeMo runs in `.venv-guardrails`, checks input/output messages without a second LLM generation call, and fails closed when enabled but unavailable. An optional Presidio PII/DLP worker runs in `.venv-pii`; a per-surface policy engine supports `allow`, `redact`, `block` and `alert` across ingestion, retrieval and generation. PII checks are applied before embedding/indexing, before evidence reaches the model, and before generated claims are returned. Alert outcomes are written as metadata-only events to the local SQLite security audit ledger before indexing or conversation persistence; audit-write failures fail closed. Both integrations are disabled by default and require explicit runtime configuration. The AI-only Golden review covers 32 RAG cases and 12 security cases. Its records carry model/prompt/source-template hashes, source-document hashes, timestamps, confidence, rationales and exact-evidence validation; this GPT-6 session's review was not blind because it had prior exposure to candidate labels. These datasets are AI-generated regression references, not independent gold truth. Representative PII/security evaluation, target-host load/latency testing, centralized multi-replica audit delivery and formal threat-model review remain outstanding. See `docs/learning-notes/module-04.md`.
 
 ## Repository structure
 
@@ -62,8 +62,9 @@ experiments/
   retrieval/        # Dense vs. BM25 vs. hybrid RRF evaluation
   generation/       # Versioned generation datasets, end-to-end answer evaluator, and out-of-fold reports
   evaluation/ragas/ # Offline Ragas metrics, judge adapters, reference review, and reports
+  evaluation/golden/ # Source-pinned Golden Dataset schema, AI reviewer, and audit reports
 docs/
-  learning-notes/   # Engineering notes and experiments (Modules 01, 02, and 03)
+  learning-notes/   # Engineering notes and experiments (Modules 01, 02, 03, and 04)
 tests/
   unit/ingestion/   # Ingestion and indexing unit tests
   unit/retrieval/   # Retrieval service unit tests
@@ -167,8 +168,8 @@ Run Answer Relevancy and the review-gated Answer Correctness metric:
 ```
 
 Answer Relevancy uses the existing BGE model through an offline local worker.
-Answer Correctness is marked blocked until the complete human-reviewed Golden Dataset exists. Once approved, pass it with
-`--golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl`.
+Answer Correctness accepts the complete AI-reviewed Golden Dataset. AI-generated references must be labelled as such in evaluation reports and must not be described as independent human gold truth. Pass it with
+`--golden-dataset experiments/evaluation/golden/ai_reviewed/golden_rag_quality_v1.test.ai_reviewed.jsonl`.
 Neither Ragas nor the embedding worker is part of the production API path.
 
 For Context Precision/Recall and Answer Correctness, create the canonical Golden Dataset review template for all 32 questions in the untouched test split:
@@ -177,13 +178,22 @@ For Context Precision/Recall and Answer Correctness, create the canonical Golden
 .venv/bin/python -m experiments.evaluation.golden.prepare_golden_dataset --split test
 ```
 
-Review each row in
-`experiments/evaluation/golden/runs/golden_rag_quality_v1.test.template.jsonl`;
-save the approved copy as `golden_rag_quality_v1.test.approved.jsonl`. Preserve
-the proposed labels/source hash, independently correct the expected labels and
-evidence if needed, add reference answers for answerable cases, and attest each
-row and the metadata as approved. Ragas consumes this reviewed Golden Dataset
-directly using `--golden-dataset`.
+Create both pending templates, then run the AI reviewer against the full pinned corpus and security policy:
+
+```bash
+.venv/bin/python -m experiments.evaluation.golden.prepare_security_golden
+set -a && . ./.env && set +a
+.venv/bin/python -m experiments.evaluation.golden.run_ai_review --min-confidence 0.80
+```
+
+The reviewer writes AI-reviewed JSONL files under
+`experiments/evaluation/golden/ai_reviewed/` and per-case audit reports under
+`experiments/evaluation/golden/reviews/ai-review/`. It preserves proposed labels,
+checks every RAG evidence quote against the source files, and leaves unresolved
+or low-confidence cases pending. The loaders accept AI-reviewed or legacy
+human-approved datasets, but AI outputs are explicitly model-generated and are
+not independent gold truth. Do not describe Ragas scores based on these labels
+as human-validated quality estimates.
 
 Capture actual top-10 hybrid-RRF passages for the complete untouched test split
 using the retrieval-only source-holdout benchmark (no Groq generation calls):
@@ -198,12 +208,13 @@ using the retrieval-only source-holdout benchmark (no Groq generation calls):
 
 The export includes all test questions, including unanswerable ones, so
 retrieval coverage can be checked independently. Context Precision/Recall are
-computed only for the 16 approved answerable test references. Once all
-reference rows have been approved, score the retrieval export:
+computed only for the 16 AI-reviewed answerable test references. These are
+model-generated references, not independent human gold truth; retain that
+provenance in any reported metrics. Score the retrieval export with:
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.run_context_metrics \
-  --golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl \
+  --golden-dataset experiments/evaluation/golden/ai_reviewed/golden_rag_quality_v1.test.ai_reviewed.jsonl \
   --retrieved-contexts experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
 ```
 

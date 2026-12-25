@@ -1,0 +1,38 @@
+{
+  "benchmark_id": "pii-single-worker-concurrency-v1",
+  "generated_at_utc": "2026-12-25T13:55:34.919046+00:00",
+  "dataset": {
+    "id": "pii-synthetic-en-in-v1",
+    "sha256": "f3ebfc124cb0c910e2369ed0c1fef9742d484e184106dc8587ec43541cd4d37f",
+    "case_count": 22,
+    "synthetic": true
+  },
+  "runtime": {
+    "engine": "presidio",
+    "presidio_version": "2.2.366",
+    "model": "en_core_web_sm",
+    "worker_process_count": 1,
+    "configured_concurrency": 4,
+    "requests": 40,
+    "worker_startup_ms": 1571.466,
+    "fresh_worker_restart_ms": 1730.374,
+    "fresh_worker_restart_passed": true,
+    "wall_time_ms": 288.458,
+    "throughput_requests_per_second": 138.668,
+    "request_latency_ms": {
+      "mean": 27.707,
+      "p50": 27.06,
+      "p95": 40.791,
+      "max": 44.718
+    },
+    "error_count": 0,
+    "error_types": {},
+    "response_entity_count_total": 36
+  },
+  "limitations": [
+    "Measured on the current development host, not the production deployment host.",
+    "One client and one worker were used; the client serializes JSONL requests with a lock.",
+    "This is a bounded synthetic smoke benchmark, not a capacity or multi-replica test.",
+    "Request fixture contents and detected values are not written to this report."
+  ]
+}

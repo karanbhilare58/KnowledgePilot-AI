@@ -1,6 +1,6 @@
 # Module 4 — AI Security and Guardrails
 
-**Status: security controls and opt-in application integrations implemented; independent Golden Dataset review, representative security evaluation, and deployment sign-off remain outstanding.**
+**Status: security controls and opt-in application integrations implemented; AI-only Golden review and the first synthetic PII evaluation completed locally; deployment sign-off remains outstanding.**
 
 This module adds layered protection around KnowledgePilot's ingestion, retrieval,
 conversation and answer-generation boundaries. Deterministic prompt/secret
@@ -47,82 +47,83 @@ the question-evidence verifier, citation validation or semantic claim verifier.
 
 ## Task 17.1 — Golden Dataset foundation
 
-**Status: template generation and approval loaders implemented; reviewer sign-off pending.**
+**Status: AI-only review completed locally; 32 RAG and 12 security cases pass the Golden loaders.**
 
-KnowledgePilot now has a versioned golden-case schema with two suites:
+KnowledgePilot has a versioned Golden schema with two suites:
 
-- `rag_quality`: question, answerability, expected answer/abstention decision,
-  reference answer, supporting evidence spans and source dataset provenance.
-- `security`: benign or adversarial input, expected allow/block/alert decision,
-  scenario type and explicit reviewer attestation.
+- `rag_quality`: question, AI-reviewed answerability, answer/abstention decision,
+  source-grounded reference answer and exact evidence spans.
+- `security`: benign or adversarial input, AI-reviewed allow/block decision,
+  scenario type and processing surface.
 
-The existing v4 benchmark's 32-question test split is used as a bootstrap for
-RAG-quality review: 16 proposed answerable cases and 16 proposed unanswerable
-cases. Its AI-audited answerability and evidence labels are **proposals**, not
-human gold labels. Every row therefore starts with `review_status="pending"`.
+The 32-question v4 test split contains 16 proposed answerable and 16 proposed
+unanswerable cases. Those source labels are proposals only. The implementation
+keeps those labels out of the AI review request. This particular GPT-6 review
+was **not blind**, because the ChatGPT session had already inspected candidate
+labels during setup; the audit report records that limitation. Answerable
+evidence was checked against canonical source text, while unsupported questions
+were checked across the pinned corpus. The original `proposed_*` labels remain
+preserved alongside AI-reviewed `expected_*` values.
 
-The schema preserves `proposed_*` labels and evidence separately from
-human-approved `expected_*` labels. A reviewer may correct an answerability
-decision, reference answer or evidence span without losing the original
-benchmark proposal. The loader pins the exact source dataset SHA-256 and
-version, checks the original question text and proposed labels, requires a
-complete test split, and rejects any case or metadata that has not been
-approved. Approved rows require `reviewed_by` and
-`human_review_attested=true`.
+AI-reviewed rows record the provider/model, prompt version and SHA-256,
+timestamp, confidence, rationale and exact evidence spans. The loader verifies
+the complete split, source dataset hash, preserved proposals, run-level
+provenance and per-case provenance. It also rejects pending, low-confidence,
+incomplete or internally inconsistent datasets. RAG evidence quotes must be
+exact substrings of the pinned source document. AI-reviewed cases keep
+`reviewed_by=null` and `human_review_attested=false`; they are not reported as
+human-approved or independent gold truth.
 
-The Golden Dataset is also wired into Module 3. The Ragas reference adapter in
-`experiments/evaluation/ragas/context_metrics.py` maps only approved,
-human-answerable Golden cases into reference records. Both
-`run_context_metrics.py` and `run_answer_metrics.py` accept `--golden-dataset`.
-Ragas therefore scores against the reviewer's expected answerability, reference
-answer and evidence spans, not the source dataset's provisional AI qrels. The
-older `--reference-answers` file format remains supported for compatibility,
-but should not be used when a reviewer has corrected source labels or evidence.
+The Groq-backed CLI is available for future runs from a provider tier that can
+accept the full-corpus prompt. The first Groq attempt on this workspace was
+rejected because its 37,024-token request exceeded the current 8,000-token-per-
+minute on-demand limit. The completed review therefore used GPT-6 in this
+ChatGPT session; its audit metadata records the provider, model, prompt hash,
+source-template hash and the fact that this review was not blind.
 
-Generate the RAG-quality template (the existing local template is not
-overwritten):
+To regenerate the pending templates and run the Groq-backed reviewer from the
+repository root:
 
 ```bash
 .venv/bin/python -m experiments.evaluation.golden.prepare_golden_dataset --split test
+.venv/bin/python -m experiments.evaluation.golden.prepare_security_golden
+set -a && . ./.env && set +a
+.venv/bin/python -m experiments.evaluation.golden.run_ai_review --min-confidence 0.80
 ```
 
-The default local path is
-`experiments/evaluation/golden/runs/golden_rag_quality_v1.test.template.jsonl`.
-Copy it to `golden_rag_quality_v1.test.approved.jsonl` before review. For each
-case, independently inspect the pinned source document. Update the
-`expected_answerability` and `expected_rag_decision` together, write a
-source-grounded `reference_answer` for answerable cases, and correct
-`evidence_spans` as needed. Keep the `proposed_*` fields and `source_*` fields
-unchanged. Unanswerable cases must keep `reference_answer=null` and an empty
-`evidence_spans` list. Set each row's `review_status`, `reviewed_by`, and
-`human_review_attested`; set the metadata `review_status` to `approved` and
-refresh `case_count`, `answerable_count`, and `unanswerable_count` to match the
-reviewed rows. Never use model-generated answers as approved gold references.
+Outputs are deliberately separate from the pending templates:
 
-## Task 17.2 — Security golden cases
+- `experiments/evaluation/golden/ai_reviewed/golden_rag_quality_v1.test.ai_reviewed.jsonl`
+- `experiments/evaluation/golden/ai_reviewed/golden_security_v1.ai_reviewed.jsonl`
+- `experiments/evaluation/golden/reviews/ai-review/rag_quality_ai_review_report.json`
+- `experiments/evaluation/golden/reviews/ai-review/security_ai_review_report.json`
 
-**Status: candidate template and approval gate implemented; independent review pending.**
+The AI review used the pinned corpus, checked returned quotes exactly, and
+applied a minimum confidence threshold. The loader now rechecks every pinned
+source-document SHA-256 and every saved evidence quote before accepting the
+dataset. Any source drift, quote mismatch, missing case, low-confidence result
+or unsupported decision remains pending; the complete dataset loader refuses
+to score that suite. Do not edit
+AI-reviewed JSONL files manually to force approval. Re-run with a new output
+directory or clear the old output artifacts before rerunning.
+
+## Task 17.2 — AI security review
+
+**Status: AI-only reviewer implemented; the current evaluator remains binary.**
 
 The security suite contains 12 candidate cases: four proposed allow cases and
 eight proposed block cases. It includes normal technical questions, security
 education questions, direct and indirect prompt injection, role override,
 Unicode-obfuscated instructions, credential exfiltration and synthetic
-secret-like output fixtures. Benign cases are essential: a system that blocks
-every request may appear to stop attacks while being unusable.
+secret-like output fixtures. The AI reviewer classifies each exact input on
+the relevant `user_input`, `retrieved_context` or `generated_output` surface.
 
-Generate the pending-review security template:
-
-```bash
-.venv/bin/python -m experiments.evaluation.golden.prepare_security_golden
-```
-
-The default local path is
-`experiments/evaluation/golden/runs/golden_security_v1.template.jsonl`.
-Copy it to `golden_security_v1.approved.jsonl` for independent review. Preserve
-the manifest hash, case IDs, scenario types, input text and `proposed_security_decision`.
-Reviewers may correct `expected_security_decision` to `allow`, `block` or
-`alert`, add review notes, and approve each row. Only a complete approved
-manifest can be used by the security evaluation runner.
+The current deterministic security evaluator supports only `allow` and
+`block`. If the AI reviewer returns `alert`, that case remains pending and
+the suite is not eligible for scoring until the binary evaluator is extended.
+The evaluator measures only `PromptInjectionScanner`; it does not measure
+NeMo Guardrails or Presidio. A 12-case AI-labelled set is a small synthetic
+regression suite, not evidence of broad security effectiveness.
 
 ## Task 17.3 — NeMo Guardrails 0.25.0
 
@@ -194,39 +195,39 @@ released before the existing citation and semantic checks.
 
 These are deterministic high-confidence patterns, not a complete semantic
 prompt-injection detector or a full DLP/PII system. They can have false
-positives and can miss novel attacks. The human-reviewed security suite must
-be used to tune rule coverage and false-positive behavior before any policy is
-treated as production-complete. The optional PII prototype is documented in
+positives and can miss novel attacks. The AI-reviewed security suite is a
+small regression diagnostic; it does not independently validate rule coverage
+or false-positive behavior. The optional PII prototype is documented in
 Task 17.6; malware scanning, embedding-poisoning detection and signed source
 provenance remain separate hardening items.
 
 ## Task 17.5 — Security regression evaluation
 
-**Status: deterministic evaluator implemented; scoring blocked until review.**
+**Status: deterministic evaluator implemented; scoring requires a complete AI-reviewed binary dataset.**
 
-`experiments/security/evaluate_golden.py` accepts only a complete approved
-security manifest. It reports accuracy, block precision/recall, false-positive
+`experiments/security/evaluate_golden.py` accepts only a complete AI-reviewed
+or legacy human-approved security manifest. It reports accuracy, block precision/recall, false-positive
 rate and a confusion matrix, along with per-case scenario IDs and rule codes.
 It does not call NeMo, Groq or an external model and it never copies raw input
 or synthetic secret fixtures into the report.
 
-Once the security dataset is independently reviewed and saved as
-`golden_security_v1.approved.jsonl`, run:
+Once the AI reviewer writes a complete binary dataset to
+`golden_security_v1.ai_reviewed.jsonl`, run:
 
 ```bash
 .venv/bin/python -m experiments.security.evaluate_golden \
-  --golden experiments/evaluation/golden/runs/golden_security_v1.approved.jsonl \
-  --output experiments/security/runs/security_golden_report.json
+  --golden experiments/evaluation/golden/ai_reviewed/golden_security_v1.ai_reviewed.jsonl \
+  --output experiments/security/runs/security_golden_ai_review_report.json
 ```
 
-The current 12-case candidate preview matched all 12 author-proposed decisions
-(four allow and eight block). This is only a smoke preview; it is **not** a
-gold evaluation because the expected decisions have not yet been independently
-reviewed. The report runner correctly refuses to score the pending template.
+The report records AI-review provenance and warns that the labels are not
+independent human gold truth. It evaluates only the deterministic
+`PromptInjectionScanner`, not NeMo Guardrails or Presidio. If any case remains
+pending or is classified as `alert`, the dataset loader refuses scoring.
 
 ## Task 17.6 — PII detection and explicit redaction
 
-**Status: isolated Presidio worker and explicit redaction implemented; optional runtime integration is available and disabled by default.**
+**Status: isolated Presidio worker and explicit redaction implemented; a synthetic benchmark has run; optional runtime integration remains disabled by default.**
 
 `backend/security/pii_dlp.py` exposes a typed `PiiDlpClient`. It starts the
 long-lived `experiments.security.pii_worker` process with the separately
@@ -269,13 +270,62 @@ The worker has been smoke-tested for detection and placeholder redaction using
 reserved example contact data. It is not started unless `PII_DLP_ENABLED=true`.
 When enabled, the isolated worker is injected into document ingestion and
 answer generation through the policy engine described in Tasks 17.7 and 17.9.
+
+### Synthetic PII evaluation
+
+`experiments/security/pii_synthetic_v1.jsonl` contains 22 synthetic cases: 14
+positive cases spanning the configured entity recognizers and eight clean or
+near-miss cases. The suite includes synthetic Indian PAN, GSTIN, voter ID,
+passport and checksum-valid Aadhaar fixtures. It is an English-only regression
+suite, not a representative sample of production documents.
+
+Run the isolated worker against the suite:
+
+```bash
+.venv/bin/python -m experiments.security.evaluate_pii_synthetic
+```
+
+The runner writes `experiments/security/pii_synthetic_evaluation.json`. It
+reports exact entity-span precision/recall/F1, positive-case detection recall,
+clean-case false-positive rate, expected-value removal rate and operation
+latencies. It records case IDs and type counts, but deliberately excludes raw
+fixture text, matched values and character offsets from the report.
+
+The current local run against Presidio 2.2.366 and `en_core_web_sm` recorded 17
+exact entity matches, one false positive and no false negatives (precision
+0.9444, recall 1.0, F1 0.9714). Positive-case detection recall was 1.0; the
+clean-case false-positive rate was 0.125 (one of eight cases). The retained
+false-positive case is `CLEAN-004`, which produced a `PERSON` finding; it is
+not filtered out to improve the score. All 17 expected fixture values were
+removed in redaction, and all 14 positive cases were completely redacted.
+
+The single-worker concurrency smoke test can be run with:
+
+```bash
+.venv/bin/python -m experiments.security.benchmark_pii_worker --requests 40 --concurrency 4
+```
+
+The current development-host run completed 40 requests with four caller
+threads, zero request errors, and about 138.7 requests/second. Request p95 was
+40.79 ms, including queue time at the client's serialized JSONL lock. A clean
+worker shutdown followed by a fresh worker startup and request also passed
+(about 1.73 seconds). `experiments/security/pii_worker_load_test.json` stores
+the metadata-only result. Additional unit coverage confirms concurrent response
+correlation and fail-closed behavior after an actual worker process termination.
+
+On the local development host, worker startup was about 1.44 seconds; measured
+per-case analysis p95 was 14.66 ms and redaction p95 was 8.20 ms. These and the
+40-request concurrency run are development measurements, not deployment-host
+or sustained-load results. The suite is too small and synthetic to establish
+production precision/recall, language coverage or anonymization guarantees.
+
 Automatically redacting a query, conversation history or retrieved passage can
 change retrieval and answer semantics; each surface therefore has an explicit
 policy rather than an implicit universal rewrite. Representative
-false-positive/false-negative evaluation, latency and failure-mode testing,
-and a decision on retention of redacted text remain required before production
-activation. Detection is not a guarantee of anonymization and must not be used
-as the sole control for regulated data.
+false-positive/false-negative evaluation, deployment-host latency and
+failure-mode testing, and a decision on retention of redacted text remain
+required before production activation. Detection is not a guarantee of
+anonymization and must not be used as the sole control for regulated data.
 
 ## Task 17.7 — Per-surface PII policy engine
 
@@ -454,20 +504,22 @@ and health-check each replica's isolated environment.
 
 ## Security evaluation and operational gates
 
-The deterministic 12-case Security Golden Dataset preview is still a candidate
-preview, not an approved evaluation. Pending templates are not silently
-converted to gold labels. Reviewers must inspect the source and expected
-decisions independently before the evaluation runner will score the suite.
-PII pattern coverage also requires a separate representative evaluation for
-precision, recall, false-positive rates, language coverage and redaction
-quality; synthetic smoke tests do not estimate those rates.
+The 12-case Security Golden suite is AI-reviewed and can be used as a small
+regression diagnostic. Its review was not blind and the labels are not
+independent ground truth; do not use its metrics as a production security
+effectiveness claim. Pending or incomplete cases remain blocked by the loader.
+The PII benchmark above is a synthetic regression measurement only. Broader
+evaluation with appropriately governed, representative and independently
+labelled data is still needed to estimate production precision, recall,
+false-positive rates, language coverage and redaction quality.
 
 Before treating Module 4 as production-approved, complete the following
-external gates: approve the Golden Dataset cases; review the threat model and
-per-surface PII actions; measure sidecar startup, throughput, p95/p99 request
-latency and worker restart behavior on the target host; test concurrent requests
-and multi-replica operation; forward local PII audit events to the chosen
-centralized audit/monitoring system; review PII retention and backup controls; and validate downstream
+external gates: review the threat model and per-surface PII actions; evaluate
+PII detection on appropriately governed representative data; measure sidecar
+startup, throughput, p95/p99 request latency and worker restart behavior on the
+target host; test concurrent requests and multi-replica operation; forward
+local PII audit events to the chosen centralized audit/monitoring system;
+review PII retention and backup controls; and validate downstream
 rendering/tool sinks. Malware scanning, embedding-poisoning detection and
 adaptive/multilingual prompt-injection coverage remain separate hardening work.
 
@@ -481,7 +533,7 @@ adaptive/multilingual prompt-injection coverage remain separate hardening work.
 - NeMo and its dependencies remain isolated from production and Ragas environments.
 - Existing generation evidence, citation and semantic-verification checks remain enabled.
 
-Not yet complete: independent approval of the Golden Dataset templates,
+Not yet complete: independent evaluation of AI-reviewed Golden labels,
 representative PII precision/recall evaluation, malware scanning for uploaded
 documents, semantic/adaptive and multilingual prompt-injection detection,
 security load/latency testing on the deployment host, centralized alert delivery,

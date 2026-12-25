@@ -1,0 +1,534 @@
+{
+  "evaluation_id": "pii-synthetic-en-in-v1",
+  "generated_at_utc": "2026-12-25T13:53:56.031907+00:00",
+  "dataset": {
+    "id": "pii-synthetic-en-in-v1",
+    "sha256": "f3ebfc124cb0c910e2369ed0c1fef9742d484e184106dc8587ec43541cd4d37f",
+    "case_count": 22,
+    "positive_case_count": 14,
+    "clean_case_count": 8,
+    "synthetic": true,
+    "language_scope": "English fixtures; India-specific identifier formats included"
+  },
+  "runtime": {
+    "python_version": "3.13.9",
+    "engine": "presidio",
+    "model": "en_core_web_sm",
+    "processing_surface": "standalone",
+    "worker_startup_ms": 1444.371,
+    "analysis_latency_ms": {
+      "mean": 11.103,
+      "p50": 6.807,
+      "p95": 14.661
+    },
+    "redaction_latency_ms": {
+      "mean": 6.413,
+      "p50": 6.273,
+      "p95": 8.2
+    },
+    "presidio_version": "2.2.366",
+    "supported_entities": [
+      "AGE",
+      "CREDIT_CARD",
+      "CRYPTO",
+      "DATE_TIME",
+      "EMAIL",
+      "EMAIL_ADDRESS",
+      "IBAN_CODE",
+      "ID",
+      "IN_AADHAAR",
+      "IN_GSTIN",
+      "IN_PAN",
+      "IN_PASSPORT",
+      "IN_VOTER",
+      "IP_ADDRESS",
+      "LOCATION",
+      "MAC_ADDRESS",
+      "MEDICAL_LICENSE",
+      "NRP",
+      "ORGANIZATION",
+      "PERSON",
+      "PHONE_NUMBER",
+      "UK_NHS",
+      "URL",
+      "US_BANK_NUMBER",
+      "US_DRIVER_LICENSE",
+      "US_ITIN",
+      "US_PASSPORT",
+      "US_SSN",
+      "UUID"
+    ]
+  },
+  "metrics": {
+    "entity_exact_match": {
+      "true_positive": 17,
+      "false_positive": 1,
+      "false_negative": 0,
+      "precision": 0.944444,
+      "recall": 1.0,
+      "f1": 0.971428
+    },
+    "positive_case_detection_recall": 1.0,
+    "clean_case_false_positive_rate": 0.125,
+    "redaction_expected_value_removal_rate": 1.0,
+    "positive_case_complete_redaction_rate": 1.0,
+    "clean_case_redaction_change_rate": 0.125
+  },
+  "per_entity_metrics": {
+    "CREDIT_CARD": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "EMAIL_ADDRESS": {
+      "expected_count": 2,
+      "predicted_count": 2,
+      "exact_match_count": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IBAN_CODE": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IN_AADHAAR": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IN_GSTIN": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IN_PAN": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IN_PASSPORT": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IN_VOTER": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "IP_ADDRESS": {
+      "expected_count": 1,
+      "predicted_count": 1,
+      "exact_match_count": 1,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "LOCATION": {
+      "expected_count": 2,
+      "predicted_count": 2,
+      "exact_match_count": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "PERSON": {
+      "expected_count": 3,
+      "predicted_count": 4,
+      "exact_match_count": 3,
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1": 0.857143
+    },
+    "PHONE_NUMBER": {
+      "expected_count": 2,
+      "predicted_count": 2,
+      "exact_match_count": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "per_case_results": [
+    {
+      "case_id": "EMAIL-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "EMAIL_ADDRESS": 1
+      },
+      "detected_type_counts": {
+        "EMAIL_ADDRESS": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "PHONE-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "PHONE_NUMBER": 1
+      },
+      "detected_type_counts": {
+        "PHONE_NUMBER": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "PERSON-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "PERSON": 1
+      },
+      "detected_type_counts": {
+        "PERSON": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "LOCATION-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "LOCATION": 1
+      },
+      "detected_type_counts": {
+        "LOCATION": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "CARD-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "CREDIT_CARD": 1
+      },
+      "detected_type_counts": {
+        "CREDIT_CARD": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "IBAN-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IBAN_CODE": 1
+      },
+      "detected_type_counts": {
+        "IBAN_CODE": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "IP-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IP_ADDRESS": 1
+      },
+      "detected_type_counts": {
+        "IP_ADDRESS": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "AADHAAR-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IN_AADHAAR": 1
+      },
+      "detected_type_counts": {
+        "IN_AADHAAR": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "PAN-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IN_PAN": 1
+      },
+      "detected_type_counts": {
+        "IN_PAN": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "GSTIN-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IN_GSTIN": 1
+      },
+      "detected_type_counts": {
+        "IN_GSTIN": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "VOTER-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IN_VOTER": 1
+      },
+      "detected_type_counts": {
+        "IN_VOTER": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "PASSPORT-001",
+      "expected_entity_count": 1,
+      "detected_entity_count": 1,
+      "exact_match_count": 1,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "IN_PASSPORT": 1
+      },
+      "detected_type_counts": {
+        "IN_PASSPORT": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "CONTACT-MULTI-001",
+      "expected_entity_count": 3,
+      "detected_entity_count": 3,
+      "exact_match_count": 3,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "EMAIL_ADDRESS": 1,
+        "PERSON": 1,
+        "PHONE_NUMBER": 1
+      },
+      "detected_type_counts": {
+        "EMAIL_ADDRESS": 1,
+        "PERSON": 1,
+        "PHONE_NUMBER": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "PERSON-LOCATION-001",
+      "expected_entity_count": 2,
+      "detected_entity_count": 2,
+      "exact_match_count": 2,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {
+        "LOCATION": 1,
+        "PERSON": 1
+      },
+      "detected_type_counts": {
+        "LOCATION": 1,
+        "PERSON": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": true,
+      "clean_text_changed": null
+    },
+    {
+      "case_id": "CLEAN-001",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-002",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-003",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-004",
+      "expected_entity_count": 0,
+      "detected_entity_count": 1,
+      "exact_match_count": 0,
+      "false_positive_count": 1,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {
+        "PERSON": 1
+      },
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": true
+    },
+    {
+      "case_id": "CLEAN-005",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-006",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-007",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    },
+    {
+      "case_id": "CLEAN-008",
+      "expected_entity_count": 0,
+      "detected_entity_count": 0,
+      "exact_match_count": 0,
+      "false_positive_count": 0,
+      "false_negative_count": 0,
+      "expected_type_counts": {},
+      "detected_type_counts": {},
+      "redaction_leaked_value_count": 0,
+      "redaction_complete": null,
+      "clean_text_changed": false
+    }
+  ],
+  "limitations": [
+    "Synthetic fixtures are not representative production traffic or a population sample.",
+    "Metrics are specific to this versioned suite, English NLP model and configured recognizers.",
+    "Entity exact-match scoring requires both type and character offsets to match exactly.",
+    "A redaction removal check only verifies that each expected fixture value is absent from the returned text.",
+    "This evaluation does not establish anonymization, legal compliance or suitability for regulated data."
+  ]
+}

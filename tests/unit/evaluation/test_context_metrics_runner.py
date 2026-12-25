@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -138,6 +139,69 @@ def create_approved_golden_file(dataset_path: Path, golden_path: Path) -> None:
         *[
             {"record_type": "case", **case.model_dump(mode="json")}
             for case in approved_cases
+        ],
+    ]
+    golden_path.write_text(
+        "".join(json.dumps(record) + "\n" for record in records),
+        encoding="utf-8",
+    )
+
+
+def create_ai_reviewed_golden_file(dataset_path: Path, golden_path: Path) -> None:
+    source = load_golden_source_dataset(dataset_path)
+    metadata, cases = build_golden_template(
+        dataset=source,
+        dataset_path=dataset_path,
+        split="test",
+    )
+    reviewed_at = datetime.now(UTC)
+    model = "test/qwen-reviewer"
+    prompt_version = "test-golden-review-v1"
+    prompt_hash = "a" * 64
+    reviewed_cases = [
+        case.model_copy(
+            update={
+                "reference_answer": "The sample setting enables bounded retries.",
+                "review_status": "ai_reviewed",
+                "reviewed_by": None,
+                "human_review_attested": False,
+                "review_method": "ai",
+                "review_model": model,
+                "review_prompt_version": prompt_version,
+                "review_prompt_sha256": prompt_hash,
+                "review_timestamp": reviewed_at,
+                "review_confidence": 0.96,
+                "review_rationale": "The exact pinned source passage directly answers the question.",
+            }
+        )
+        for case in cases
+    ]
+    metadata = {
+        **metadata,
+        "review_status": "ai_reviewed",
+        "review_method": "ai",
+        "review_provider": "groq",
+        "review_model": model,
+        "review_prompt_version": prompt_version,
+        "review_prompt_sha256": prompt_hash,
+        "source_template_sha256": "b" * 64,
+        "review_timestamp": reviewed_at.isoformat(),
+        "review_blinding": "not_blinded_prior_context_exposure",
+        "review_execution_note": "Synthetic provenance fixture for tests.",
+        "minimum_confidence": 0.80,
+        "ai_review_warning": "AI-generated references; not independent human gold truth.",
+        "answerable_count": len(reviewed_cases),
+        "unanswerable_count": 0,
+    }
+    records = [
+        {
+            "record_type": "metadata",
+            "schema_version": "knowledgepilot-golden-case-v1",
+            "metadata": metadata,
+        },
+        *[
+            {"record_type": "case", **case.model_dump(mode="json")}
+            for case in reviewed_cases
         ],
     ]
     golden_path.write_text(
@@ -289,3 +353,54 @@ def test_context_metrics_accepts_canonical_reviewed_golden_dataset(
     assert report["approved_reference_count"] == 1
     assert report["context_precision"]["mean"] == 0.9
     assert report["context_recall"]["mean"] == 0.9
+
+
+def test_context_metrics_preserves_ai_review_provenance_without_human_attestation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_path, _, context_path = create_source_files(tmp_path, approved=False)
+    golden_path = tmp_path / "golden.ai_reviewed.jsonl"
+    create_ai_reviewed_golden_file(dataset_path, golden_path)
+
+    class FakeJudge:
+        llm = object()
+        model = "mock-ragas-judge"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+    class FakeMetric:
+        def __init__(self, *, llm):
+            self.llm = llm
+
+        async def ascore(self, **kwargs):
+            return SimpleNamespace(value=0.85)
+
+    monkeypatch.setattr(
+        run_context_metrics,
+        "create_groq_ragas_judge",
+        lambda **kwargs: FakeJudge(),
+    )
+    monkeypatch.setattr(run_context_metrics, "ContextPrecision", FakeMetric)
+    monkeypatch.setattr(run_context_metrics, "ContextRecall", FakeMetric)
+
+    report = asyncio.run(
+        run_context_metrics.evaluate_context_metrics(
+            dataset_path=dataset_path,
+            references_path=None,
+            golden_dataset_path=golden_path,
+            contexts_paths=[context_path],
+            output_path=tmp_path / "ai-reviewed-context-scores.json",
+        )
+    )
+
+    assert report["reference_review_status"] == "ai_reviewed"
+    assert report["reference_review_method"] == "ai"
+    assert report["reference_review_model"] == "test/qwen-reviewer"
+    assert report["ai_review_warning"] == "AI-generated references; not independent human gold truth."
+    assert report["reviewed_reference_count"] == 1
+    assert report["context_precision"]["mean"] == 0.85

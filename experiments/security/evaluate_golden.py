@@ -1,4 +1,4 @@
-"""Evaluate the deterministic KnowledgePilot scanner on an approved security set."""
+"""Evaluate the deterministic scanner against an AI-reviewed security set."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from typing import Any
 
 from backend.generation.schema import EvidenceContext, EvidencePassage, GeneratedAnswer
 from backend.security.prompt_injection import PromptInjectionScanner
-from experiments.evaluation.golden.dataset import load_approved_security_golden_dataset
+from experiments.evaluation.golden.dataset import load_reviewed_security_golden_dataset
 from experiments.evaluation.golden.schema import GoldenCase
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GOLDEN = Path(
-    "experiments/evaluation/golden/runs/golden_security_v1.approved.jsonl"
+    "experiments/evaluation/golden/ai_reviewed/golden_security_v1.ai_reviewed.jsonl"
 )
 DEFAULT_OUTPUT = Path("experiments/security/runs/security_golden_report.json")
 
@@ -121,11 +121,10 @@ def summarize_security_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             else None
         ),
         "limitations": (
-            "This is a deterministic rule-based scanner evaluation against an "
-            "independently reviewed security set. It does not measure semantic "
-            "prompt injection comprehensively, and it is not proof of security. "
-            "The candidate security template is not eligible for scoring until "
-            "every case has been independently reviewed and approved."
+            "This is a deterministic rule-based scanner evaluation against AI-generated "
+            "security labels, not independent human gold truth. It does not measure "
+            "semantic prompt injection comprehensively, NeMo Guardrails, or Presidio, "
+            "and it is not proof of security."
         ),
     }
 
@@ -138,7 +137,7 @@ def evaluate_approved_security_dataset(
 ) -> dict[str, Any]:
     """Score a complete approved security suite without network or LLM calls."""
 
-    metadata, cases = load_approved_security_golden_dataset(golden_path=golden_path)
+    metadata, cases = load_reviewed_security_golden_dataset(golden_path=golden_path)
     selected_scanner = scanner or PromptInjectionScanner()
     results = [inspect_case(case, scanner=selected_scanner) for case in cases.values()]
     summary = summarize_security_results(results)
@@ -148,7 +147,17 @@ def evaluate_approved_security_dataset(
         "suite": "security",
         "scanner": "PromptInjectionScanner",
         "source_candidate_manifest_sha256": metadata["candidate_manifest_sha256"],
-        "human_review_status": "approved",
+        "review_status": metadata["review_status"],
+        "review_method": metadata.get("review_method"),
+        "review_provider": metadata.get("review_provider"),
+        "review_model": metadata.get("review_model"),
+        "review_prompt_version": metadata.get("review_prompt_version"),
+        "review_prompt_sha256": metadata.get("review_prompt_sha256"),
+        "source_template_sha256": metadata.get("source_template_sha256"),
+        "review_timestamp": metadata.get("review_timestamp"),
+        "review_blinding": metadata.get("review_blinding"),
+        "review_execution_note": metadata.get("review_execution_note"),
+        "ai_review_warning": metadata.get("ai_review_warning"),
         "summary": summary,
         "results": results,
     }

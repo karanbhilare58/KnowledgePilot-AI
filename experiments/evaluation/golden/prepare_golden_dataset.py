@@ -1,4 +1,4 @@
-"""Create a source-pinned, human-review template from evaluation dataset v4."""
+"""Create a source-pinned pending template for the Golden AI reviewer."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> None:
         "--split",
         choices=("calibration", "test"),
         default="test",
-        help="Create a review template for one split; never mix calibration and test rows",
+        help="Create a pending template for one split; never mix calibration and test rows",
     )
     args = parser.parse_args(argv)
     dataset_path = args.dataset if args.dataset.is_absolute() else ROOT / args.dataset
@@ -34,9 +34,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     print(f"Source dataset: {dataset_path}")
     print(f"Split: {args.split}")
-    print(f"Golden cases awaiting review: {count}")
+    print(f"Golden cases pending AI review: {count}")
     print(f"Review template: {output_path}")
-    print("No reference answers or human approvals were generated.")
+    print("No reference answers or AI-review results were generated.")
 
 
 if __name__ == "__main__":

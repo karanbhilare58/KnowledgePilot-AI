@@ -14,8 +14,8 @@ from typing import Any
 from ragas.metrics.collections import ContextPrecision, ContextRecall
 
 from experiments.evaluation.ragas.context_metrics import (
-    load_approved_golden_reference_answers,
     load_approved_reference_answers,
+    load_reviewed_golden_reference_answers,
     merge_context_retrieval_inputs,
     score_context_metric,
     validate_test_reference_context_coverage,
@@ -51,14 +51,14 @@ async def evaluate_context_metrics(
     model: str | None = None,
     timeout_seconds: float = 45.0,
 ) -> dict[str, Any]:
-    """Score only independently approved references and matching test retrievals."""
+    """Score reviewed references and matching test retrievals with explicit provenance."""
 
     if (references_path is None) == (golden_dataset_path is None):
         raise ValueError(
             "Provide exactly one of references_path or golden_dataset_path"
         )
     if golden_dataset_path is not None:
-        reference_metadata, references = load_approved_golden_reference_answers(
+        reference_metadata, references = load_reviewed_golden_reference_answers(
             golden_path=golden_dataset_path,
             dataset_path=dataset_path,
             expected_split="test",
@@ -128,6 +128,16 @@ async def evaluate_context_metrics(
         "split": "test",
         "fold_ids": context_metadata.get("fold_ids", []),
         "approved_reference_count": len(references),
+        "reviewed_reference_count": len(references),
+        "reference_review_status": reference_metadata.get("review_status", "approved"),
+        "reference_review_method": reference_metadata.get("review_method", "human"),
+        "reference_review_model": reference_metadata.get("review_model"),
+        "reference_review_prompt_version": reference_metadata.get("review_prompt_version"),
+        "reference_review_prompt_sha256": reference_metadata.get("review_prompt_sha256"),
+        "reference_source_template_sha256": reference_metadata.get("source_template_sha256"),
+        "reference_review_blinding": reference_metadata.get("review_blinding"),
+        "reference_review_execution_note": reference_metadata.get("review_execution_note"),
+        "ai_review_warning": reference_metadata.get("ai_review_warning"),
         "reference_source": reference_metadata.get(
             "reference_source", "legacy-ragas-reference-file"
         ),
@@ -142,8 +152,10 @@ async def evaluate_context_metrics(
         "context_precision": summarize_scores(precision),
         "context_recall": summarize_scores(recall),
         "limitations": (
-            "Scores use human-reviewed reference answers and the exact top-k "
-            "passages from the recorded retrieval run. Only approved test references "
+            "Scores use source-grounded reviewed reference answers and the exact top-k "
+            "passages from the recorded retrieval run. Reference provenance states "
+            "whether labels are AI-reviewed or legacy human-approved. AI-reviewed "
+            "labels are not independent human gold truth. Only complete test references "
             "are scored. Retrieval-only rows are unanswerable test questions and are "
             "reported separately, not treated as missing references. Missing retrieval "
             "rows are reported as coverage gaps; empty "
@@ -195,7 +207,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     )
     print(f"Judge model: {report['judge_model']}")
-    print(f"Approved references: {report['approved_reference_count']}")
+    print(f"Reviewed references: {report['reviewed_reference_count']}")
     print(f"Matched retrieval records: {report['matched_query_count']}")
     print(f"Context Precision: {report['context_precision']['mean']}")
     print(f"Context Recall: {report['context_recall']['mean']}")

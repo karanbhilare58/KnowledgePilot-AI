@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from backend.security.pii_dlp import (
     PiiFinding,
     PiiRedactionResult,
 )
+from backend.security.pii_policy import PiiPolicyEngine
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PII_PYTHON = PROJECT_ROOT / ".venv-pii" / "bin" / "python"
@@ -153,3 +155,45 @@ def test_pii_worker_does_not_inherit_application_secrets(monkeypatch) -> None:
     assert "QDRANT_API_KEY" not in environment
     assert "JWT_SECRET" not in environment
     assert environment["OTEL_SDK_DISABLED"] == "true"
+
+
+def test_pii_worker_handles_concurrent_requests_without_response_mixing(
+    pii_client: PiiDlpClient,
+) -> None:
+    sample = "Contact concurrency.test@example.com for the synthetic test."
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        reports = list(
+            executor.map(
+                lambda _index: pii_client.analyze(sample, surface="standalone"),
+                range(16),
+            )
+        )
+
+    assert len(reports) == 16
+    assert all(report.surface == "standalone" for report in reports)
+    assert all("EMAIL_ADDRESS" in report.entity_types for report in reports)
+
+
+def test_worker_crash_fails_closed_and_a_fresh_worker_restarts() -> None:
+    if not PII_PYTHON.is_file():
+        pytest.skip("isolated .venv-pii is not installed")
+
+    client = PiiDlpClient(project_root=PROJECT_ROOT, startup_timeout_seconds=120)
+    try:
+        client._process.terminate()
+        client._process.wait(timeout=5)
+        result = PiiPolicyEngine(client).process(
+            "Synthetic worker crash test", surface="standalone"
+        )
+        assert result.decision.outcome == "scanner_error"
+        assert result.decision.allowed is False
+        assert result.output_text is None
+    finally:
+        client.close()
+
+    with PiiDlpClient(project_root=PROJECT_ROOT, startup_timeout_seconds=120) as restarted:
+        report = restarted.analyze(
+            "Contact restart.test@example.com for the synthetic test.",
+            surface="standalone",
+        )
+        assert "EMAIL_ADDRESS" in report.entity_types

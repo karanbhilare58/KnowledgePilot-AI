@@ -1,4 +1,4 @@
-"""Create a pending-review security test case template."""
+"""Create a pending security template for the Golden AI reviewer."""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ def main() -> None:
     args = parser.parse_args()
     output_path = args.output if args.output.is_absolute() else ROOT / args.output
     count = write_security_golden_template(output_path=output_path)
-    print(f"Pending security cases: {count}")
+    print(f"Security cases pending AI review: {count}")
     print(f"Review template: {output_path}")
-    print("Candidate decisions are author-proposed and require independent human review.")
+    print("Candidate decisions are proposals; run run_ai_review.py to evaluate them.")
 
 
 if __name__ == "__main__":

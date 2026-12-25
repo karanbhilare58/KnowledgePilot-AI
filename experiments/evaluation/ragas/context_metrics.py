@@ -6,13 +6,14 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from experiments.evaluation.golden.dataset import (
-    load_approved_golden_dataset,
+    load_reviewed_golden_dataset,
 )
 from experiments.evaluation.golden.dataset import (
     sha256_file as golden_sha256_file,
@@ -33,7 +34,7 @@ class ReferenceEvidenceSpan(BaseModel):
 
 
 class ReferenceAnswerRecord(BaseModel):
-    """Reference answer requiring explicit human review before metric use."""
+    """Source-grounded reference answer with explicit review provenance."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -44,9 +45,16 @@ class ReferenceAnswerRecord(BaseModel):
     user_input: str = Field(min_length=1, max_length=2_000)
     reference_answer: str | None = Field(default=None, max_length=10_000)
     evidence_spans: list[ReferenceEvidenceSpan] = Field(min_length=1)
-    review_status: Literal["pending", "approved"] = "pending"
+    review_status: Literal["pending", "ai_reviewed", "approved"] = "pending"
     reviewed_by: str | None = Field(default=None, max_length=128)
     human_review_attested: bool = False
+    review_method: Literal["ai", "human"] | None = None
+    review_model: str | None = Field(default=None, max_length=128)
+    review_prompt_version: str | None = Field(default=None, max_length=64)
+    review_prompt_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+    review_timestamp: datetime | None = None
+    review_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    review_rationale: str | None = Field(default=None, max_length=4_000)
 
     @model_validator(mode="after")
     def validate_approval(self) -> ReferenceAnswerRecord:
@@ -57,6 +65,26 @@ class ReferenceAnswerRecord(BaseModel):
                 raise ValueError("Approved reference answers require reviewed_by")
             if self.human_review_attested is not True:
                 raise ValueError("Approved reference answers require human_review_attested=true")
+            if self.review_method not in {None, "human"}:
+                raise ValueError("Human-approved reference answers cannot declare an AI review method")
+        elif self.review_status == "ai_reviewed":
+            if not self.reference_answer or not self.reference_answer.strip():
+                raise ValueError("AI-reviewed reference answers require non-empty reference_answer")
+            if self.review_method != "ai":
+                raise ValueError("AI-reviewed reference answers require review_method='ai'")
+            if self.reviewed_by is not None or self.human_review_attested is not False:
+                raise ValueError("AI-reviewed references cannot claim human reviewer attestation")
+            if not all(
+                (
+                    self.review_model,
+                    self.review_prompt_version,
+                    self.review_prompt_sha256,
+                    self.review_timestamp,
+                    self.review_confidence is not None,
+                    self.review_rationale,
+                )
+            ):
+                raise ValueError("AI-reviewed references require complete model and prompt provenance")
         return self
 
 
@@ -350,20 +378,21 @@ def load_approved_reference_answers(
     return metadata, approved
 
 
-def load_approved_golden_reference_answers(
+def load_reviewed_golden_reference_answers(
     *,
     golden_path: Path,
     dataset_path: Path,
     expected_split: Literal["calibration", "test"] = "test",
 ) -> tuple[dict[str, Any], dict[str, ReferenceAnswerRecord]]:
-    """Adapt the canonical human-reviewed Golden Dataset into Ragas references.
+    """Adapt an AI-reviewed or legacy human-approved Golden Dataset to Ragas.
 
     Unlike the legacy Ragas reference-file loader, this path uses reviewer-
-    approved answerability and evidence labels. The original AI-proposed labels
-    remain preserved in the Golden Dataset and are checked by its own loader.
+    reviewed answerability and evidence labels. AI-generated references retain
+    their model/prompt provenance and are never marked as human-attested. The
+    original proposed labels remain preserved and are checked by the Golden loader.
     """
 
-    golden_metadata, cases = load_approved_golden_dataset(
+    golden_metadata, cases = load_reviewed_golden_dataset(
         golden_path=golden_path,
         dataset_path=dataset_path,
         expected_split=expected_split,
@@ -382,6 +411,16 @@ def load_approved_golden_reference_answers(
         "golden_unanswerable_count": sum(
             case.expected_answerability is False for case in cases.values()
         ),
+        "review_status": golden_metadata["review_status"],
+        "review_method": golden_metadata.get("review_method", "human"),
+        "review_model": golden_metadata.get("review_model"),
+        "review_prompt_version": golden_metadata.get("review_prompt_version"),
+        "review_prompt_sha256": golden_metadata.get("review_prompt_sha256"),
+        "source_template_sha256": golden_metadata.get("source_template_sha256"),
+        "review_timestamp": golden_metadata.get("review_timestamp"),
+        "review_blinding": golden_metadata.get("review_blinding"),
+        "review_execution_note": golden_metadata.get("review_execution_note"),
+        "ai_review_warning": golden_metadata.get("ai_review_warning"),
     }
     references: dict[str, ReferenceAnswerRecord] = {}
     for case_id, case in cases.items():
@@ -399,13 +438,35 @@ def load_approved_golden_reference_answers(
                 )
                 for span in case.evidence_spans
             ],
-            review_status="approved",
+            review_status=case.review_status,
             reviewed_by=case.reviewed_by,
             human_review_attested=case.human_review_attested,
+            review_method=case.review_method,
+            review_model=case.review_model,
+            review_prompt_version=case.review_prompt_version,
+            review_prompt_sha256=case.review_prompt_sha256,
+            review_timestamp=case.review_timestamp,
+            review_confidence=case.review_confidence,
+            review_rationale=case.review_rationale,
         )
     if not references:
-        raise ValueError("Approved Golden Dataset contains no answerable reference cases")
+        raise ValueError("Reviewed Golden Dataset contains no answerable reference cases")
     return source_metadata, references
+
+
+def load_approved_golden_reference_answers(
+    *,
+    golden_path: Path,
+    dataset_path: Path,
+    expected_split: Literal["calibration", "test"] = "test",
+) -> tuple[dict[str, Any], dict[str, ReferenceAnswerRecord]]:
+    """Backward-compatible alias for the reviewed Golden Dataset adapter."""
+
+    return load_reviewed_golden_reference_answers(
+        golden_path=golden_path,
+        dataset_path=dataset_path,
+        expected_split=expected_split,
+    )
 
 
 def load_context_retrieval_inputs(

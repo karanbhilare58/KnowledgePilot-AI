@@ -352,7 +352,7 @@ def build_unified_report(
     ]
     if context_report is None:
         limitations.append(
-            "Context Precision/Recall were not supplied; current test references still require independent human review."
+            "Context Precision/Recall were not supplied; an AI-reviewed Golden Dataset has not yet been scored. AI-generated references must not be described as independent human gold truth."
         )
 
     return {
@@ -417,7 +417,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "",
                 f"- Split: `{context.get('split')}`",
                 f"- Retrieval records: {context.get('retrieval_record_count')} / {context.get('expected_test_query_count')} ({coverage_text})",
-                f"- Independently approved references: {context.get('approved_reference_count')}",
+                f"- Reviewed references: {context.get('reviewed_reference_count', context.get('approved_reference_count'))}",
                 f"- Matched query IDs: {context.get('matched_query_count')}",
                 "",
             ]

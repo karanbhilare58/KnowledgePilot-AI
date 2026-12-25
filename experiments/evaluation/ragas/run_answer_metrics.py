@@ -21,8 +21,8 @@ from experiments.evaluation.ragas.answer_metrics import (
 )
 from experiments.evaluation.ragas.bge_embeddings import ProjectBgeEmbeddings
 from experiments.evaluation.ragas.context_metrics import (
-    load_approved_golden_reference_answers,
     load_approved_reference_answers,
+    load_reviewed_golden_reference_answers,
 )
 from experiments.evaluation.ragas.groq_judge import create_groq_ragas_judge
 
@@ -115,7 +115,7 @@ async def evaluate_answer_metrics(
     references: dict[str, str] | None = None
     reference_metadata: dict[str, Any] | None = None
     if golden_dataset_path is not None:
-        reference_metadata, approved = load_approved_golden_reference_answers(
+        reference_metadata, approved = load_reviewed_golden_reference_answers(
             golden_path=golden_dataset_path,
             dataset_path=dataset_path,
             expected_split="test",
@@ -217,6 +217,15 @@ async def evaluate_answer_metrics(
                     "reference_source": reference_metadata.get(
                         "reference_source", "legacy-ragas-reference-file"
                     ),
+                    "reference_review_status": reference_metadata.get("review_status", "approved"),
+                    "reference_review_method": reference_metadata.get("review_method", "human"),
+                    "reference_review_model": reference_metadata.get("review_model"),
+                    "reference_review_prompt_version": reference_metadata.get("review_prompt_version"),
+                    "reference_review_prompt_sha256": reference_metadata.get("review_prompt_sha256"),
+                    "reference_source_template_sha256": reference_metadata.get("source_template_sha256"),
+                    "reference_review_blinding": reference_metadata.get("review_blinding"),
+                    "reference_review_execution_note": reference_metadata.get("review_execution_note"),
+                    "ai_review_warning": reference_metadata.get("ai_review_warning"),
                     "reference_count": len(references or {}),
                     "answered_reference_match_count": len(correctness_rows),
                 }
@@ -228,7 +237,8 @@ async def evaluate_answer_metrics(
             "Answer Relevancy is an LLM-generated-question cosine-similarity diagnostic "
             "using the same BGE query encoder as the project retriever. Answer Correctness "
             "combines LLM factuality classification and BGE semantic similarity against "
-            "human-reviewed references. Both remain model-assisted diagnostics and must "
+            "source-grounded reviewed references. AI-reviewed references are not "
+            "independent human gold truth. Both remain model-assisted diagnostics and must "
             "not configure production evidence gates. Abstentions and pipeline errors are "
             "excluded from answer metrics and must be monitored separately."
         ),

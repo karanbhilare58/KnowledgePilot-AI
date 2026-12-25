@@ -58,12 +58,14 @@ have source-grounded AI qrel audits. Those audits are provisional labels, not
 independent human-verified gold truth.
 
 Dataset v4 has no canonical natural-language reference answers. Its supported
-records include exact supporting source spans, and unsupported records include
-an unanswerable reason, but neither should be silently converted into a gold
-answer. Before enabling reference-based Ragas metrics, add a separately
-versioned, source-grounded reference-answer set with source/provenance and exact
-supporting spans, then review it independently. Do not ask the same evaluation
-model to invent references and then score itself against them.
+records include proposed source spans, but they are not canonical answer keys.
+The Module 4 AI reviewer now creates a separate versioned reference set by
+examining all 14 pinned source documents, writing source-grounded answers, and
+checking every evidence quote against the exact source file. Its outputs record
+the reviewer model, prompt hash/version, confidence and rationale. They are
+AI-generated evaluation labels, not independent human gold truth. Use a
+separately configured Ragas judge model where possible to reduce direct model
+reuse, but do not treat model diversity as proof of independent correctness.
 
 For unsupported questions, evaluate the system's abstention decision and
 abstention reason separately. Do not treat an empty response or a generic
@@ -76,9 +78,9 @@ correctness.
 |---|---|---|
 | Faithfulness | Response and exact retrieved contexts | Implemented for completed answer records; abstentions are excluded |
 | Answer relevancy | User question and response | Implemented; one answered sample passed a live smoke evaluation |
-| Context precision | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
-| Context recall | Retrieved contexts and reference answer | Blocked on reviewed reference answers |
-| Answer correctness | Response and reference answer | Implemented; blocked on reviewed reference answers |
+| Context precision | Retrieved contexts and reference answer | AI-reviewed references available; diagnostic only |
+| Context recall | Retrieved contexts and reference answer | AI-reviewed references available; diagnostic only |
+| Answer correctness | Response and reference answer | AI-reviewed references available; diagnostic only |
 | Abstention quality | Answerability label, response status, reason | Use deterministic project-specific metrics alongside Ragas |
 
 Ragas scores are model-assisted measurements and can be noisy or correlated
@@ -94,8 +96,8 @@ zero without explicitly labeling that policy.
 | 16.1 | Isolated Ragas dependencies | Complete — dedicated environment imports pinned Ragas; production dependencies remain unchanged |
 | 16.2 | Groq judge-model adapter | Complete — deterministic transport tests and one live structured-output smoke test |
 | 16.3 | Faithfulness | Complete — exact-context export, deterministic tests, and a one-sample live metric pilot |
-| 16.4 | Context precision and recall | Implementation complete; live scoring is gated until all 16 test-split references receive human source review |
-| 16.5 | Answer relevancy and correctness | Implementation complete; live relevancy smoke passed; correctness awaits reviewed references |
+| 16.4 | Context precision and recall | Implementation complete; accepts complete AI-reviewed Golden references and reports their provenance |
+| 16.5 | Answer relevancy and correctness | Implementation complete; live relevancy smoke passed; correctness accepts AI-reviewed Golden references |
 | 16.6 | Reporting | Complete — unified JSON/Markdown report with metric-specific coverage, per-case status, provenance checks, and reference-review blockers |
 | 16.7 | Regression tests | Complete — 72 evaluation tests and 535 project tests pass with provider credentials unset; 6 expected project skips |
 
@@ -184,18 +186,22 @@ and a judge model must not write an answer key that it then grades itself.
 
 `experiments/evaluation/ragas/context_metrics.py` accepts either the legacy
 Ragas reference file or the canonical KnowledgePilot Golden Dataset. The
-preferred path uses the approved Golden Dataset loader and maps only
-human-approved answerable cases to Ragas references. It preserves reviewer-
-corrected expected answerability and evidence spans rather than forcing the
-AI-proposed source qrels to remain unchanged. The original proposed labels,
-evidence and source SHA-256 remain in the Golden Dataset for audit.
+preferred path uses the reviewed Golden Dataset loader and maps AI-reviewed or
+legacy human-approved answerable cases to Ragas references. It preserves the
+reviewed expected answerability and evidence spans rather than forcing the
+proposed source qrels to remain unchanged. The original proposed labels,
+evidence and source SHA-256 remain in the Golden Dataset for audit. AI-review
+provenance, including the model, prompt, source-template hash and non-blind
+execution note where applicable, is carried into the Ragas report.
 
 The legacy Ragas-only reference template remains available for backwards
-compatibility. For new reviews, prefer the canonical Golden Dataset template
-described in `docs/learning-notes/module-04.md`. It contains all 32 test
-questions (16 source-proposed answerable and 16 source-proposed unanswerable),
-preserves the proposed labels and allows the reviewer to correct answerability
-and evidence. Once approved, pass it to Ragas with `--golden-dataset`.
+compatibility and still requires its legacy human-attestation fields. For new
+runs, use the AI-only Golden reviewer described in `docs/learning-notes/module-04.md`.
+It covers all 32 test questions, preserves the proposed labels, writes canonical
+answers for supported questions, and keeps low-confidence or invalid cases
+pending. Once the AI reviewer and Golden loader accept the complete dataset,
+pass it to Ragas with `--golden-dataset`. Its provenance remains explicitly
+AI-generated, not independent human gold truth.
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.prepare_reference_answers
@@ -236,12 +242,12 @@ Run the full retrieval-only test export (the benchmark does not call Groq):
   --context-metrics-inputs-jsonl experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
 ```
 
-After all 16 test reference answers have been independently reviewed and
-approved, run:
+After the Golden AI reviewer has produced a complete dataset and the
+reviewed-dataset loader accepts it, run:
 
 ```bash
 .venv-eval/bin/python -m experiments.evaluation.ragas.run_context_metrics \
-  --golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl \
+  --golden-dataset experiments/evaluation/golden/ai_reviewed/golden_rag_quality_v1.test.ai_reviewed.jsonl \
   --retrieved-contexts experiments/evaluation/ragas/runs/context_retrievals_v4_test.jsonl
 ```
 
@@ -249,9 +255,10 @@ The scorer reports Context Precision and Context Recall separately, including
 coverage gaps, provider errors, invalid scores, and queries with no retrieved
 contexts. An empty retrieval set is reported as `no_retrieved_context`, not an
 invented zero. Only the untouched `test` split is accepted by the scoring CLI.
-No live Context Precision/Recall score is reported yet because independently
-reviewed reference answers have not been supplied. These metrics remain
-diagnostic and cannot configure the production evidence gate.
+The resulting Context Precision/Recall scores are diagnostics against
+AI-generated references. They must be reported with the Golden model/prompt
+provenance and must not be described as independent human-grounded quality
+estimates or used to configure the production evidence gate.
 
 
 ## Task 16.5 — Answer Relevancy and Answer Correctness
@@ -280,13 +287,14 @@ model as the retriever without adding Torch or Sentence Transformers to
 
 `run_answer_metrics.py` always runs Answer Relevancy on completed answer rows.
 Answer Correctness uses Ragas' factuality classification plus BGE semantic
-similarity (`weights=[0.75, 0.25]`) against the approved reference-answer set
+similarity (`weights=[0.75, 0.25]`) against the reviewed reference-answer set
 from Task 16.4. If no reference file is provided, the report explicitly marks
 Answer Correctness as `blocked_missing_approved_references`; it does not score
-an empty or synthetic reference. When a reference file is supplied, the loader
-first validates the full 16-row test reference set, its reviewer attestations,
-and the exact source dataset hash before initializing the BGE worker or Groq
-judge.
+an empty or synthetic reference. When the AI-reviewed Golden file is supplied,
+the loader validates the complete reviewed test split, its model/prompt
+provenance and the exact source dataset hash before initializing the BGE worker
+or Groq judge. The resulting score is model-assisted and not independently
+validated against human gold truth.
 
 Capture answer inputs using the generation benchmark (source-text and answer
 sidecars are git-ignored):
@@ -309,10 +317,11 @@ Run Answer Relevancy and inspect the explicit Answer Correctness gate:
   --output experiments/evaluation/ragas/runs/answer_metrics_scores.json
 ```
 
-After the complete test Golden Dataset has been independently reviewed, add
-`--golden-dataset experiments/evaluation/golden/runs/golden_rag_quality_v1.test.approved.jsonl`
+After the Golden AI reviewer has generated a complete dataset accepted by the
+Golden loader, add
+`--golden-dataset experiments/evaluation/golden/ai_reviewed/golden_rag_quality_v1.test.ai_reviewed.jsonl`
 to enable Answer Correctness. The report contains per-case scores, coverage,
-judge and embedding model IDs, errors, and the Golden Dataset provenance.
+judge and embedding model IDs, errors, and the AI-review provenance.
 
 ### Live Answer Relevancy smoke result
 
@@ -321,7 +330,7 @@ check did not regenerate the answer. With Groq judge `qwen/qwen3.8-27b`, BGE
 `BAAI/bge-small-en-v1.5` (384 dimensions), and `strictness=1`, Ragas Answer
 Relevancy returned **0.9501638626** for the single sample. The run completed
 with no judge or embedding error. The report correctly marked Answer
-Correctness as blocked because the reference set remains unreviewed. This is a
+Correctness as blocked because no AI-reviewed Golden Dataset was supplied. This is a
 one-sample integration result only, not a representative quality estimate or
 an independent correctness judgment. Use the default `strictness=3` for
 normal evaluation runs; strictness 1 was used only to minimize calls in this
