@@ -405,10 +405,41 @@ values, source text, offsets and redacted text are not stored in this table.
 If an alert is raised and the audit write is unavailable, the affected
 ingestion or turn fails closed instead of proceeding without an audit record.
 
+The same SQLite transaction now appends a metadata-only row to
+`pii_audit_outbox`. `backend/api/pii_audit_forwarder.py` runs an optional
+background dispatcher that leases bounded batches and sends events over HTTPS
+with bearer authentication. It uses the event ID as `Idempotency-Key`; the
+receiver must deduplicate because transport is at-least-once. Failed deliveries
+use bounded exponential backoff and move to a dead-letter state after the
+configured attempt limit. The request path depends on the local transaction,
+not on SIEM availability; pending rows survive restarts and can be delivered
+when the endpoint recovers. Only event metadata and category names are sent.
+Outbox cleanup deletes only delivered or dead-lettered rows after retention;
+pending alerts remain queued even when older than the nominal retention window.
+
+Enable forwarding with `PII_AUDIT_FORWARD_URL` and
+`PII_AUDIT_FORWARD_BEARER_TOKEN`. Remote endpoints must use HTTPS; HTTP is
+permitted only for loopback development. `PII_AUDIT_FORWARD_TIMEOUT_SECONDS`,
+`PII_AUDIT_FORWARD_POLL_SECONDS`, `PII_AUDIT_FORWARD_BATCH_SIZE`,
+`PII_AUDIT_FORWARD_LEASE_SECONDS` and `PII_AUDIT_FORWARD_MAX_ATTEMPTS` bound
+runtime behavior. The lease must be at least ceil(timeout_seconds * batch_size) + 5
+seconds (the default configuration uses 180 seconds). HTTP timeouts apply to
+network phases, not a strict overall wall-clock limit, so duplicate sends remain
+possible and receiver idempotency is required. On shutdown, the audit database is
+kept open if the worker outlives its bounded join. The forwarder is not started
+when no endpoint is configured. `pii_audit_delivery_stats()` exposes local
+aggregate counters; no admin HTTP metrics endpoint is included.
+
+This implementation targets one host with a local SQLite ledger. Do not share
+that database file between production hosts; a multi-replica deployment needs a
+shared transactional outbox/lease store and receiver-side idempotency.
+
 This is a restrictive-permission, single-host SQLite ledger, not a tamper-proof
-or multi-replica audit service. Centralized SIEM delivery, immutable retention,
-backup/restore validation and operational alert ownership remain deployment
-requirements; do not treat a local SQLite write as completion of those gates.
+or multi-replica audit service. The HTTP delivery mechanism is implemented but
+is not considered operationally complete until a real SIEM endpoint is
+configured and verified, dead-letter monitoring is assigned, immutable remote
+retention is reviewed, and backup/restore is tested. Do not treat a local
+SQLite write or a successful mock-sink test as completion of those gates.
 
 Configure the feature explicitly in the runtime environment:
 

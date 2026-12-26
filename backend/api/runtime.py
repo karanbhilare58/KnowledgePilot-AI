@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -13,6 +14,10 @@ from qdrant_client import QdrantClient
 from backend.api.app import create_app
 from backend.api.audit import SQLiteUploadAuditStore
 from backend.api.ingestion import DocumentIngestionService
+from backend.api.pii_audit_forwarder import (
+    HttpPiiAuditSink,
+    PiiAuditOutboxForwarder,
+)
 from backend.api.scope import TenantOwnerDocumentPolicy
 from backend.api.security import JWTAuthenticator, JWTSettings
 from backend.conversations import SQLiteConversationStore
@@ -112,6 +117,70 @@ def _build_pii_policy_engine() -> tuple[PiiDlpClient | None, PiiPolicyEngine | N
     return client, PiiPolicyEngine(client, config)
 
 
+def _build_pii_audit_forwarder(
+    audit_store: SQLiteUploadAuditStore,
+) -> PiiAuditOutboxForwarder | None:
+    """Build optional HTTPS SIEM forwarding from the durable local outbox."""
+
+    endpoint = os.getenv("PII_AUDIT_FORWARD_URL", "").strip()
+    bearer_token = os.getenv("PII_AUDIT_FORWARD_BEARER_TOKEN", "").strip()
+    if not endpoint:
+        if bearer_token:
+            raise ValueError(
+                "PII_AUDIT_FORWARD_URL is required when a forward token is set"
+            )
+        return None
+    if not bearer_token:
+        raise ValueError(
+            "PII_AUDIT_FORWARD_BEARER_TOKEN is required when forwarding is enabled"
+        )
+    timeout_seconds = float(os.getenv("PII_AUDIT_FORWARD_TIMEOUT_SECONDS", "5"))
+    poll_interval_seconds = float(os.getenv("PII_AUDIT_FORWARD_POLL_SECONDS", "2"))
+    batch_size = int(os.getenv("PII_AUDIT_FORWARD_BATCH_SIZE", "25"))
+    lease_seconds = int(os.getenv("PII_AUDIT_FORWARD_LEASE_SECONDS", "180"))
+    max_attempts = int(os.getenv("PII_AUDIT_FORWARD_MAX_ATTEMPTS", "8"))
+
+    if not 0.1 <= timeout_seconds <= 60:
+        raise ValueError(
+            "PII_AUDIT_FORWARD_TIMEOUT_SECONDS must be between 0.1 and 60"
+        )
+    if not 0.1 <= poll_interval_seconds <= 300:
+        raise ValueError(
+            "PII_AUDIT_FORWARD_POLL_SECONDS must be between 0.1 and 300"
+        )
+    if not 1 <= batch_size <= 500:
+        raise ValueError("PII_AUDIT_FORWARD_BATCH_SIZE must be between 1 and 500")
+    if not 1 <= max_attempts <= 100:
+        raise ValueError("PII_AUDIT_FORWARD_MAX_ATTEMPTS must be between 1 and 100")
+
+    # One worker sends events serially, so the lease must cover a full batch
+    # at the configured per-request timeout plus a small scheduling margin.
+    minimum_lease_seconds = math.ceil(timeout_seconds * batch_size) + 5
+    if not minimum_lease_seconds <= lease_seconds <= 3_600:
+        raise ValueError(
+            "PII_AUDIT_FORWARD_LEASE_SECONDS must be between "
+            f"{minimum_lease_seconds} and 3600 for the configured timeout and batch size"
+        )
+
+    sink = HttpPiiAuditSink(
+        endpoint,
+        bearer_token,
+        timeout_seconds=timeout_seconds,
+    )
+    try:
+        return PiiAuditOutboxForwarder(
+            audit_store,
+            sink,
+            poll_interval_seconds=poll_interval_seconds,
+            batch_size=batch_size,
+            lease_seconds=lease_seconds,
+            max_attempts=max_attempts,
+        )
+    except Exception:
+        sink.close()
+        raise
+
+
 def create_app_from_environment() -> FastAPI:
     """Build the API from configured OIDC, embedding, and Qdrant services.
 
@@ -143,6 +212,7 @@ def create_app_from_environment() -> FastAPI:
     verifier_provider: GroqChatCompletionProvider | None = None
     pii_client: PiiDlpClient | None = None
     nemo_client: NemoGuardrailsClient | None = None
+    pii_audit_forwarder: PiiAuditOutboxForwarder | None = None
     try:
         pii_client, pii_policy_engine = _build_pii_policy_engine()
         guardrails_enabled = _environment_flag("NEMO_GUARDRAILS_ENABLED")
@@ -150,6 +220,7 @@ def create_app_from_environment() -> FastAPI:
             os.getenv("UPLOAD_AUDIT_DB_PATH", "data/audit/upload_audit.sqlite3"),
             retention_days=int(os.getenv("UPLOAD_AUDIT_RETENTION_DAYS", "365")),
         )
+        pii_audit_forwarder = _build_pii_audit_forwarder(upload_audit_store)
         if not qdrant_client.collection_exists(collection_name):
             raise ValueError(
                 f"Qdrant collection {collection_name!r} does not exist; "
@@ -255,7 +326,17 @@ def create_app_from_environment() -> FastAPI:
         )
         app.add_event_handler("shutdown", qdrant_client.close)
         app.add_event_handler("shutdown", conversation_store.close)
-        app.add_event_handler("shutdown", upload_audit_store.close)
+        if pii_audit_forwarder is not None:
+            app.add_event_handler("startup", pii_audit_forwarder.start)
+
+        def shutdown_audit_resources() -> None:
+            # Never close SQLite while an in-flight forwarding thread may still
+            # be using it. A worker that exceeds the bounded join is left for
+            # process teardown; stop() emits a critical operational log.
+            if pii_audit_forwarder is None or pii_audit_forwarder.stop():
+                upload_audit_store.close()
+
+        app.add_event_handler("shutdown", shutdown_audit_resources)
         if answer_provider is not None:
             app.add_event_handler("shutdown", answer_provider.close)
         if verifier_provider is not None:
@@ -266,6 +347,12 @@ def create_app_from_environment() -> FastAPI:
             app.add_event_handler("shutdown", pii_client.close)
         return app
     except Exception:
+        forwarder_stopped = pii_audit_forwarder is None
+        if pii_audit_forwarder is not None:
+            try:
+                forwarder_stopped = pii_audit_forwarder.stop()
+            except Exception:  # noqa: BLE001 - preserve the original startup failure
+                forwarder_stopped = False
         if nemo_client is not None:
             nemo_client.close()
         if pii_client is not None:
@@ -276,7 +363,7 @@ def create_app_from_environment() -> FastAPI:
             verifier_provider.close()
         if conversation_store is not None:
             conversation_store.close()
-        if upload_audit_store is not None:
+        if upload_audit_store is not None and forwarder_stopped:
             upload_audit_store.close()
         qdrant_client.close()
         raise

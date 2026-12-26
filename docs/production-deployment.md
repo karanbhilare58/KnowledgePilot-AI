@@ -113,6 +113,43 @@ sent.
   storage/SIEM with retention, alerting, and independent backups for a
   multi-host or compliance-sensitive deployment; application logs alone are
   not a complete audit system.
+- Optional PII alert forwarding is available through `PII_AUDIT_FORWARD_URL`
+  and `PII_AUDIT_FORWARD_BEARER_TOKEN`. Configure the receiver through a secret
+  manager or protected environment file; remote endpoints must use HTTPS, and
+  HTTP is accepted only for loopback development. The API commits each PII alert
+  and its metadata-only outbox row in the same local SQLite transaction. A
+  background dispatcher sends bounded JSON batches with bearer authentication
+  and an `Idempotency-Key` equal to the immutable event ID. The receiver must
+  deduplicate that key: delivery is **at least once**, not exactly once. Only a
+  successful 2xx response marks an event delivered. Network/HTTP failures are
+  retried with bounded exponential backoff and eventually dead-lettered after
+  `PII_AUDIT_FORWARD_MAX_ATTEMPTS`. The store exposes aggregate counters via
+  `pii_audit_delivery_stats()`, but this implementation does not add an admin
+  HTTP metrics endpoint; connect that method and dead-letter rows to an operator
+  monitor. The local event remains authoritative
+  even while the remote endpoint is unavailable. Do not put matched PII, source
+  text, redacted text, or credentials in the receiver payload. The payload
+  contains request/tenant/owner/resource identifiers, processing surface,
+  alert/entity counts, entity categories, event ID and timestamp. Outbox cleanup
+  removes only delivered or dead-lettered rows after the retention window;
+  pending rows are preserved so cleanup cannot silently discard an alert that
+  has not reached the receiver. Pending rows can therefore outlive the nominal
+  retention period while the receiver is unavailable.
+- The dispatcher runs inside each API process and leases outbox rows to avoid
+  concurrent workers sending the same item under normal operation. Lease expiry
+  and process crashes can still cause duplicate delivery, so receiver-side
+  idempotency is mandatory. Do not put multiple production replicas on a shared
+  SQLite/NFS file and assume it is a distributed transactional database; move
+  the audit ledger and outbox to shared transactional storage before multi-host
+  deployment. Provision one forwarder per replica only when each replica uses a
+  supported shared outbox/lease implementation. The configured lease must be
+  at least ceil(timeout_seconds * batch_size) + 5 seconds; the example defaults
+  (5-second request timeout, batch size 25) use a 180-second lease. HTTP client
+  timeouts apply to network phases rather than providing a strict end-to-end
+  wall-clock deadline, so lease expiry can still cause duplicate sends.
+  Receiver-side idempotency remains mandatory. During shutdown, the API keeps
+  the audit database open if the forwarding thread does not exit within its
+  bounded join; the process supervisor should still enforce a shutdown deadline.
 - Encrypt/protect the SQLite database volume and backups. Move to shared
   transactional storage before running multiple application replicas.
 - Set host firewall rules, patch the OS and Nginx, configure certificate

@@ -1,6 +1,7 @@
 import pytest
 
 from backend.api import runtime
+from backend.api.audit import SQLiteUploadAuditStore
 from backend.api.runtime import validate_qdrant_url
 
 
@@ -94,3 +95,109 @@ def test_pii_worker_environment_rejects_invalid_surface_action_json(monkeypatch)
     monkeypatch.setenv("PII_DLP_SURFACE_ACTIONS", "not-json")
     with pytest.raises(ValueError, match="valid JSON"):
         runtime._build_pii_policy_engine()
+
+
+def test_pii_audit_forwarding_stays_disabled_without_endpoint(monkeypatch, tmp_path):
+    monkeypatch.delenv("PII_AUDIT_FORWARD_URL", raising=False)
+    monkeypatch.delenv("PII_AUDIT_FORWARD_BEARER_TOKEN", raising=False)
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+
+    assert runtime._build_pii_audit_forwarder(store) is None
+    store.close()
+
+
+def test_pii_audit_forwarding_requires_bearer_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("PII_AUDIT_FORWARD_URL", "https://audit.example.com/events")
+    monkeypatch.delenv("PII_AUDIT_FORWARD_BEARER_TOKEN", raising=False)
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+
+    with pytest.raises(ValueError, match="BEARER_TOKEN is required"):
+        runtime._build_pii_audit_forwarder(store)
+    store.close()
+
+
+def test_pii_audit_forwarding_rejects_lease_shorter_than_batch_timeout(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("PII_AUDIT_FORWARD_URL", "https://audit.example.com/events")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_BEARER_TOKEN", "test-token")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_BATCH_SIZE", "25")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_LEASE_SECONDS", "129")
+
+    class UnexpectedSink:
+        def __init__(self, *args, **kwargs):
+            pytest.fail("Sink must not be created for an invalid lease")
+
+    monkeypatch.setattr(runtime, "HttpPiiAuditSink", UnexpectedSink)
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+
+    with pytest.raises(ValueError, match="between 130 and 3600"):
+        runtime._build_pii_audit_forwarder(store)
+    store.close()
+
+
+def test_pii_audit_forwarder_closes_sink_if_worker_construction_fails(
+    monkeypatch, tmp_path
+):
+    class FakeSink:
+        def __init__(self, *args, **kwargs):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    sink = FakeSink()
+
+    def make_sink(*args, **kwargs):
+        return sink
+
+    def fail_forwarder(*args, **kwargs):
+        raise RuntimeError("simulated forwarder construction failure")
+
+    monkeypatch.setenv("PII_AUDIT_FORWARD_URL", "https://audit.example.com/events")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_BEARER_TOKEN", "test-token")
+    monkeypatch.setattr(runtime, "HttpPiiAuditSink", make_sink)
+    monkeypatch.setattr(runtime, "PiiAuditOutboxForwarder", fail_forwarder)
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+
+    with pytest.raises(RuntimeError, match="simulated forwarder construction failure"):
+        runtime._build_pii_audit_forwarder(store)
+
+    assert sink.closed is True
+    store.close()
+
+
+def test_pii_audit_forwarder_runtime_configuration(monkeypatch, tmp_path):
+    class FakeSink:
+        def __init__(self, endpoint, bearer_token, **kwargs):
+            self.endpoint = endpoint
+            self.bearer_token = bearer_token
+            self.kwargs = kwargs
+            self.closed = False
+
+        def send(self, event):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setenv("PII_AUDIT_FORWARD_URL", "https://audit.example.com/events")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_BEARER_TOKEN", "test-token")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_TIMEOUT_SECONDS", "4")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_POLL_SECONDS", "3")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_BATCH_SIZE", "10")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_LEASE_SECONDS", "90")
+    monkeypatch.setenv("PII_AUDIT_FORWARD_MAX_ATTEMPTS", "6")
+    monkeypatch.setattr(runtime, "HttpPiiAuditSink", FakeSink)
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+
+    forwarder = runtime._build_pii_audit_forwarder(store)
+
+    assert forwarder is not None
+    assert forwarder.poll_interval_seconds == 3
+    assert forwarder.batch_size == 10
+    assert forwarder.lease_seconds == 90
+    assert forwarder.max_attempts == 6
+    forwarder.stop()
+    store.close()

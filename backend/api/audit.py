@@ -162,6 +162,26 @@ class SQLiteUploadAuditStore:
                 "CREATE INDEX IF NOT EXISTS idx_pii_security_audit_time "
                 "ON pii_security_audit_events(occurred_at)"
             )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS pii_audit_outbox (
+                    event_id TEXT PRIMARY KEY,
+                    occurred_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                    next_attempt_at TEXT NOT NULL,
+                    locked_until TEXT,
+                    delivered_at TEXT,
+                    dead_lettered_at TEXT,
+                    last_error_type TEXT
+                )
+                """
+            )
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pii_audit_outbox_pending "
+                "ON pii_audit_outbox(next_attempt_at, locked_until) "
+                "WHERE delivered_at IS NULL AND dead_lettered_at IS NULL"
+            )
             self.cleanup_expired()
         except Exception:
             self._connection.close()
@@ -231,6 +251,174 @@ class SQLiteUploadAuditStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
+    def claim_pii_audit_batch(
+        self,
+        *,
+        limit: int = 50,
+        lease_seconds: int = 60,
+    ) -> list[PiiSecurityAuditEvent]:
+        """Atomically lease pending PII events for at-least-once delivery."""
+
+        if not 1 <= limit <= 500:
+            raise ValueError("PII audit batch limit must be between 1 and 500")
+        if not 1 <= lease_seconds <= 3_600:
+            raise ValueError("PII audit lease_seconds must be between 1 and 3600")
+        now = datetime.now(UTC)
+        now_text = now.isoformat(timespec="microseconds")
+        lease_text = (now + timedelta(seconds=lease_seconds)).isoformat(
+            timespec="microseconds"
+        )
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self._connection.execute(
+                    """
+                    SELECT event_id, payload_json
+                    FROM pii_audit_outbox
+                    WHERE delivered_at IS NULL
+                      AND dead_lettered_at IS NULL
+                      AND next_attempt_at <= ?
+                      AND (locked_until IS NULL OR locked_until <= ?)
+                    ORDER BY occurred_at, event_id
+                    LIMIT ?
+                    """,
+                    (now_text, now_text, limit),
+                ).fetchall()
+                for event_id, _payload in rows:
+                    self._connection.execute(
+                        """
+                        UPDATE pii_audit_outbox
+                        SET locked_until = ?, attempts = attempts + 1
+                        WHERE event_id = ?
+                        """,
+                        (lease_text, event_id),
+                    )
+                self._connection.execute("COMMIT")
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+        return [
+            PiiSecurityAuditEvent.model_validate_json(payload)
+            for _event_id, payload in rows
+        ]
+
+    def mark_pii_audit_delivered(self, event_id: str) -> None:
+        """Mark a remotely acknowledged event as delivered."""
+
+        delivered_at = datetime.now(UTC).isoformat(timespec="microseconds")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            cursor = self._connection.execute(
+                """
+                UPDATE pii_audit_outbox
+                SET delivered_at = ?, locked_until = NULL, last_error_type = NULL
+                WHERE event_id = ? AND delivered_at IS NULL
+                  AND dead_lettered_at IS NULL
+                """,
+                (delivered_at, event_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(
+                    "PII audit outbox event was not found or was already delivered"
+                )
+
+    def release_pii_audit_lease(self, event_id: str) -> None:
+        """Release a claimed event that was not attempted before shutdown."""
+
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            cursor = self._connection.execute(
+                """
+                UPDATE pii_audit_outbox
+                SET locked_until = NULL, attempts = MAX(0, attempts - 1)
+                WHERE event_id = ? AND delivered_at IS NULL
+                  AND dead_lettered_at IS NULL AND locked_until IS NOT NULL
+                """,
+                (event_id,),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("PII audit outbox lease was not found")
+
+    def mark_pii_audit_delivery_failed(
+        self,
+        event_id: str,
+        *,
+        error_type: str,
+        max_attempts: int = 8,
+    ) -> bool:
+        """Schedule exponential retry or dead-letter after the configured limit."""
+
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be positive")
+        safe_error_type = (
+            error_type
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_type)
+            else "UnknownError"
+        )
+        now = datetime.now(UTC)
+        now_text = now.isoformat(timespec="microseconds")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            row = self._connection.execute(
+                "SELECT attempts, delivered_at, dead_lettered_at "
+                "FROM pii_audit_outbox WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            if row is None or row[1] is not None or row[2] is not None:
+                raise KeyError("PII audit outbox event is not pending")
+            attempts = int(row[0])
+            if attempts >= max_attempts:
+                self._connection.execute(
+                    """
+                    UPDATE pii_audit_outbox
+                    SET dead_lettered_at = ?, locked_until = NULL,
+                        last_error_type = ?
+                    WHERE event_id = ?
+                    """,
+                    (now_text, safe_error_type, event_id),
+                )
+                return True
+            delay_seconds = min(2 ** max(0, attempts - 1), 300)
+            next_attempt_at = (now + timedelta(seconds=delay_seconds)).isoformat(
+                timespec="microseconds"
+            )
+            self._connection.execute(
+                """
+                UPDATE pii_audit_outbox
+                SET next_attempt_at = ?, locked_until = NULL, last_error_type = ?
+                WHERE event_id = ?
+                """,
+                (next_attempt_at, safe_error_type, event_id),
+            )
+            return False
+
+    def pii_audit_delivery_stats(self) -> dict[str, int]:
+        """Return aggregate delivery counts without disclosing event metadata."""
+
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            row = self._connection.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN dead_lettered_at IS NOT NULL THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL
+                              AND locked_until > ? THEN 1 ELSE 0 END)
+                FROM pii_audit_outbox
+                """,
+                (datetime.now(UTC).isoformat(timespec="microseconds"),),
+            ).fetchone()
+            keys = ("total", "delivered", "dead_lettered", "pending", "leased")
+            return {key: int(value or 0) for key, value in zip(keys, row, strict=True)}
+
     def append_pii_alert(self, event: PiiSecurityAuditEvent) -> None:
         """Commit only categorized PII alert metadata, never source content."""
 
@@ -265,6 +453,19 @@ class SQLiteUploadAuditStore:
                     """,
                     values,
                 )
+                self._connection.execute(
+                    """
+                    INSERT INTO pii_audit_outbox (
+                        event_id, occurred_at, payload_json, next_attempt_at
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        event.event_id,
+                        occurred_at,
+                        event.model_dump_json(),
+                        datetime.now(UTC).isoformat(timespec="microseconds"),
+                    ),
+                )
                 self._connection.execute("COMMIT")
             except Exception:
                 self._connection.execute("ROLLBACK")
@@ -286,7 +487,22 @@ class SQLiteUploadAuditStore:
                 "DELETE FROM pii_security_audit_events WHERE occurred_at < ?",
                 (cutoff,),
             )
-            return int(cursor.rowcount) + int(pii_cursor.rowcount)
+            # Pending events are retained until delivery or dead-lettering.
+            # Retention must never silently discard an alert that has not reached
+            # the centralized receiver.
+            outbox_cursor = self._connection.execute(
+                """
+                DELETE FROM pii_audit_outbox
+                WHERE occurred_at < ?
+                  AND (delivered_at IS NOT NULL OR dead_lettered_at IS NOT NULL)
+                """,
+                (cutoff,),
+            )
+            return (
+                int(cursor.rowcount)
+                + int(pii_cursor.rowcount)
+                + int(outbox_cursor.rowcount)
+            )
 
     def close(self) -> None:
         """Close the underlying SQLite connection exactly once."""
