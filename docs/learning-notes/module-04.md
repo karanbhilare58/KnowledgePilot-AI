@@ -746,16 +746,17 @@ KEY_ID=audit-prod-2026
 ```
 
 For restore, pass the same `--public-key` and `--key-id` options alongside
-`--manifest` and `--confirm-offline`. Signature verification occurs before the
-destination is replaced. Trust the public key through a separate authenticated
-configuration channel; do not fetch a replacement key from the manifest itself.
+`--manifest` and `--confirm-offline`, or use the trusted-key directory described
+in Task 17.16. Restore verifies the staged copy before destination installation
+as described in Task 17.17. Trust public keys through a separate authenticated
+configuration channel; do not fetch replacement keys from the manifest itself.
 Keep old public keys available for the maximum backup-retention/recovery window
 when rotating signing keys. This implementation reads unencrypted PEM keys from
-owner-only files; it does not integrate a KMS/HSM or provide key revocation,
-rotation automation, encrypted key storage, off-host backup, or immutable
-manifest retention. Use a KMS/HSM-backed signing service where those controls
-are required. Local tests cover valid signatures, altered metadata, wrong keys,
-key-ID mismatch, unsafe key-file permissions and signed CLI restore.
+owner-only files; it does not integrate a KMS/HSM, rotation automation, encrypted
+key storage, off-host backup, or immutable manifest retention. Use a KMS/HSM-backed
+signing service where those controls are required. Local tests cover valid
+signatures, altered metadata, wrong keys, key-ID mismatch, unsafe key-file
+permissions and signed CLI restore.
 
 ## Task 17.16 — Trusted audit-manifest keyring and rotation
 
@@ -802,6 +803,36 @@ current keys, signed restore with the old key, directory-permission rejection,
 key-ID traversal rejection, symlink rejection and missing-key fail-closed
 behavior. This is a file-based allowlist, not an automated key-management
 service or KMS/HSM integration.
+
+## Task 17.17 — Verify the staged restore artifact before installation
+
+**Status: restore now verifies the exact staged bytes against the supplied manifest and trusted key before atomic installation; local integrity and failure-preservation tests pass.**
+
+Previously, the CLI verified the source backup path and then invoked a separate
+copy operation. If that source path were replaced between verification and the
+copy, the installed database could differ from the signed bytes. Restore now
+opens the backup without following symlinks, copies it byte-for-byte into a
+private `0700` staging directory on the destination filesystem, checks that the
+source file identity and timestamps did not change while it was read, and
+verifies SQLite integrity/schema plus the checksum manifest and optional
+Ed25519 signature against the staged copy. The staged filename retains the
+backup basename so it is checked against the manifest's database-name binding.
+
+Only after staged verification succeeds does restore atomically install those
+same bytes: a hard link provides no-clobber behavior by default, while
+`--replace` uses atomic replacement. The destination directory is synced after
+installation. Failed signature, hash, schema or copy checks leave an existing
+destination untouched. The staged file is not rewritten through SQLite after
+verification, so the installed file remains byte-identical to the signed backup.
+
+The CLI performs the signature verification as part of the restore operation;
+it does not rely on a separate preflight verification of the source path. This
+protects against source-path replacement between the check and installation.
+The operator must still stop every API and outbox process and pass
+`--confirm-offline`; the flag is an operator assertion, not process discovery.
+Tests cover signed restore, byte-for-byte identity, mismatch rejection before
+replacement, no-clobber behavior, invalid-source rejection and destination
+preservation.
 
 ## Security evaluation and operational gates
 

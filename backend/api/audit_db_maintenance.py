@@ -192,18 +192,20 @@ def main(argv: list[str] | None = None) -> int:
                 trusted_key_dir=args.trusted_key_dir,
                 key_id=args.key_id,
             )
-            if args.manifest is not None:
-                verify_audit_backup_manifest(
-                    args.backup,
-                    args.manifest,
-                    verification_key_path=verification_key,
-                    expected_key_id=expected_key_id,
-                )
-            elif verification_key is not None:
+            if args.manifest is None and verification_key is not None:
                 raise ValueError("Trusted verification key options require --manifest")
             destination = restore_audit_database(
-                args.backup, args.destination, overwrite=args.replace
+                args.backup,
+                args.destination,
+                overwrite=args.replace,
+                manifest_path=args.manifest,
+                verification_key_path=verification_key,
+                expected_key_id=expected_key_id,
             )
+            if args.manifest is not None:
+                print("Audit backup manifest verified against staged restore bytes.")
+                if verification_key is not None:
+                    print("Audit backup manifest signature: OK")
             print(f"Audit database restored and verified: {destination}")
             _print_counts(verify_audit_database(destination))
             return 0

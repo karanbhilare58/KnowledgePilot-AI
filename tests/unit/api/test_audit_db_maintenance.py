@@ -9,6 +9,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from backend.api import audit as audit_module
 from backend.api.audit import (
     PiiSecurityAuditEvent,
     SQLiteUploadAuditStore,
@@ -538,7 +539,10 @@ def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, c
             "--confirm-offline",
         ]
     ) == 0
-    assert "Audit database restored and verified" in capsys.readouterr().out
+    restore_output = capsys.readouterr().out
+    assert "Audit backup manifest verified against staged restore bytes." in restore_output
+    assert "Audit database restored and verified" in restore_output
+    assert destination.read_bytes() == backup.read_bytes()
 
 
 def test_trusted_keyring_verifies_rotated_keys_and_restores_older_manifests(
@@ -668,3 +672,65 @@ def test_trusted_keyring_rejects_revoked_keys_invalid_ids_and_unsafe_directory(
     trusted_file.symlink_to(public_key)
     assert main(arguments) == 1
     assert "must not be a symlink" in capsys.readouterr().err
+
+
+def test_restore_rejects_source_replacement_after_precheck_and_preserves_destination(
+    tmp_path, monkeypatch
+):
+    original_source = tmp_path / "original-source" / "events.sqlite3"
+    original_store = SQLiteUploadAuditStore(original_source)
+    original_store.append_pii_alert(_event(70))
+    original_backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(original_source, original_backup)
+    original_store.close()
+
+    altered_source = tmp_path / "altered-source" / "events.sqlite3"
+    altered_store = SQLiteUploadAuditStore(altered_source)
+    altered_store.append_pii_alert(_event(71))
+    altered_backup = tmp_path / "altered-backups" / "snapshot.sqlite3"
+    backup_audit_database(altered_source, altered_backup)
+    altered_store.close()
+
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+    manifest = create_audit_backup_manifest(
+        original_backup,
+        signing_key_path=private_key,
+        key_id="audit-prod-2026",
+    )
+
+    destination = tmp_path / "destination" / "events.sqlite3"
+    destination_store = SQLiteUploadAuditStore(destination)
+    destination_event = _event(72)
+    destination_store.append_pii_alert(destination_event)
+    destination_store.close()
+    destination_before = destination.read_bytes()
+
+    original_mkdtemp = audit_module.tempfile.mkdtemp
+
+    def replace_source_before_staging(*args, **kwargs):
+        # This runs after the source's initial SQLite precheck but before the
+        # restore code opens the backup descriptor for its private staging copy.
+        original_backup.write_bytes(altered_backup.read_bytes())
+        original_backup.chmod(0o600)
+        return original_mkdtemp(*args, **kwargs)
+
+    monkeypatch.setattr(
+        audit_module.tempfile, "mkdtemp", replace_source_before_staging
+    )
+
+    with pytest.raises(ValueError, match="does not match its integrity manifest"):
+        restore_audit_database(
+            original_backup,
+            destination,
+            overwrite=True,
+            manifest_path=manifest,
+            verification_key_path=public_key,
+            expected_key_id="audit-prod-2026",
+        )
+
+    assert destination.read_bytes() == destination_before
+    restored_store = SQLiteUploadAuditStore(destination)
+    assert restored_store._connection.execute(
+        "SELECT event_id FROM pii_audit_outbox"
+    ).fetchone()[0] == destination_event.event_id
+    restored_store.close()

@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
@@ -500,20 +501,39 @@ def verify_audit_backup_manifest(
 
 
 def restore_audit_database(
-    backup: str | Path, destination: str | Path, *, overwrite: bool = False
+    backup: str | Path,
+    destination: str | Path,
+    *,
+    overwrite: bool = False,
+    manifest_path: str | Path | None = None,
+    verification_key_path: str | Path | None = None,
+    expected_key_id: str | None = None,
 ) -> Path:
-    """Atomically restore a verified audit snapshot to an offline DB path.
+    """Stage, verify and atomically install the exact audit backup bytes.
 
     The caller must stop every API process and audit forwarder using the
     destination first. Existing SQLite sidecar files are rejected so an old
     WAL, shared-memory or rollback-journal file cannot be applied to the newly
-    installed database. Existing database replacement is opt-in.
+    installed database. Existing database replacement is opt-in. When a
+    manifest is supplied, the staged byte-for-byte copy is verified before
+    installation so the bytes installed are the bytes covered by its digest
+    and optional Ed25519 signature.
     """
+
+    if (verification_key_path is None) != (expected_key_id is None):
+        raise ValueError("Manifest verification requires both a public key and expected key ID")
+    if manifest_path is None and verification_key_path is not None:
+        raise ValueError("A trusted verification key requires a backup manifest")
 
     backup_path = Path(backup).expanduser()
     destination_path = Path(destination).expanduser()
+    _validate_private_database_path(backup_path, create_parent=False)
+    # Reject an invalid source before creating the destination directory. The
+    # staged copy is verified again below and is the only file installed.
     verify_audit_database(backup_path)
     _validate_private_database_path(destination_path, create_parent=True)
+    if (destination_path.exists() or destination_path.is_symlink()) and not overwrite:
+        raise FileExistsError("Audit database restore destination already exists")
     if backup_path.resolve() == destination_path.resolve():
         raise ValueError("Audit restore source and destination must differ")
 
@@ -532,11 +552,98 @@ def restore_audit_database(
             "and resolve them before restoring"
         )
 
-    restored_path = backup_audit_database(
-        backup_path, destination_path, overwrite=overwrite
+    staging_directory = Path(
+        tempfile.mkdtemp(
+            prefix=f".{destination_path.name}.restore-",
+            dir=destination_path.parent,
+        )
     )
-    verify_audit_database(restored_path)
-    return restored_path
+    candidate_path = staging_directory / backup_path.name
+    temporary_copy_path: Path | None = None
+    source_descriptor: int | None = None
+    temporary_descriptor: int | None = None
+    try:
+        source_descriptor = os.open(
+            backup_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        )
+        source_before = os.fstat(source_descriptor)
+        if (
+            not stat.S_ISREG(source_before.st_mode)
+            or stat.S_IMODE(source_before.st_mode) & 0o077
+        ):
+            raise ValueError("Audit backup file must be regular and owner-only")
+
+        temporary_descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".audit-restore-", suffix=".tmp", dir=staging_directory
+        )
+        temporary_copy_path = Path(temporary_name)
+        output_stream = os.fdopen(temporary_descriptor, "wb")
+        temporary_descriptor = None
+        with output_stream as target_stream:
+            with os.fdopen(source_descriptor, "rb", closefd=False) as source_stream:
+                shutil.copyfileobj(source_stream, target_stream, length=1024 * 1024)
+            os.fchmod(target_stream.fileno(), 0o600)
+            target_stream.flush()
+            os.fsync(target_stream.fileno())
+
+        source_after = os.fstat(source_descriptor)
+        source_identity_before = (
+            source_before.st_dev,
+            source_before.st_ino,
+            source_before.st_size,
+            source_before.st_mtime_ns,
+            source_before.st_ctime_ns,
+        )
+        source_identity_after = (
+            source_after.st_dev,
+            source_after.st_ino,
+            source_after.st_size,
+            source_after.st_mtime_ns,
+            source_after.st_ctime_ns,
+        )
+        if source_identity_before != source_identity_after:
+            raise ValueError("Audit backup changed while it was being staged")
+
+        os.replace(temporary_copy_path, candidate_path)
+        temporary_copy_path = None
+
+        if manifest_path is None:
+            verify_audit_database(candidate_path)
+        else:
+            verify_audit_backup_manifest(
+                candidate_path,
+                manifest_path,
+                verification_key_path=verification_key_path,
+                expected_key_id=expected_key_id,
+            )
+
+        # The candidate lives in a private directory on the destination
+        # filesystem. Link for no-clobber semantics or replace only with the
+        # caller's explicit overwrite acknowledgement.
+        if overwrite:
+            os.replace(candidate_path, destination_path)
+        else:
+            os.link(candidate_path, destination_path, follow_symlinks=False)
+            candidate_path.unlink()
+
+        directory_descriptor = os.open(
+            destination_path.parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+        )
+        try:
+            os.fsync(directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
+        return destination_path
+    finally:
+        if source_descriptor is not None:
+            os.close(source_descriptor)
+        if temporary_descriptor is not None:
+            os.close(temporary_descriptor)
+        if temporary_copy_path is not None:
+            temporary_copy_path.unlink(missing_ok=True)
+        candidate_path.unlink(missing_ok=True)
+        staging_directory.rmdir()
 
 
 class SQLiteUploadAuditStore:

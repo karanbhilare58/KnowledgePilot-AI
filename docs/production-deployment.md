@@ -259,8 +259,10 @@ through `--trusted-key-dir`. The keyring contains one regular, non-symlink file
 per key, named `<key-id>.pub.pem`; the directory must be mode `0700` and each key
 file mode `0600`. The expected `--key-id` is still supplied by the operator, so
 the manifest cannot select its own trust anchor. Restore accepts the same key
-options alongside `--manifest` and verifies the signature before replacing the
-destination.
+options alongside `--manifest`. It stages a byte-for-byte copy in a private
+temporary directory, verifies that exact staged file against the checksum and
+signature, and only then atomically installs it. A failed verification leaves
+an existing destination unchanged.
 
 For rotation, add a new public key to the keyring before signing new manifests,
 keep prior public keys for the maximum backup recovery window, and choose the
