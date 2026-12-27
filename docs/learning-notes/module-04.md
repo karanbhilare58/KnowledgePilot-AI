@@ -895,6 +895,18 @@ paraphrases, transliteration, all Unicode confusables, leetspeak, semantic or
 adaptive attacks. NeMo/Presidio configuration, governed representative
 multilingual evaluation, and deployment-host testing remain separate gates.
 
+## Task 17.21 — Cross-surface multilingual prompt-injection regression tests
+
+**Status: implemented and locally regression-tested.**
+
+Added explicit tests that route the selected multilingual override fixtures
+through the conversation-history and retrieved-context scanner methods. The
+retrieved-context assertion checks that the report identifies only the affected
+evidence ID and does not expose the source passage. Together with Task 17.20's
+user-input fixtures, these tests verify the shared deterministic patterns are
+active across the three untrusted-input surfaces. They remain unit-level
+coverage and do not measure production attack-detection effectiveness.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small
