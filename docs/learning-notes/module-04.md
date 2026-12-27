@@ -862,6 +862,20 @@ trust configuration, unsigned-manifest rejection for both verification and
 restore, preserving an existing destination after rejection, and successful
 signed restore with the explicit policy.
 
+## Task 17.19 — Repository-level security threat-model baseline
+
+**Status: engineering draft created; independent security review and deployment-owner sign-off remain outstanding.**
+
+`docs/security-threat-model.md` records the current system purpose, assets,
+actors, trust boundaries, repository-evidenced controls, STRIDE abuse cases,
+residual risks, and production release gates. It explicitly separates controls
+implemented in code from controls that require a real identity provider,
+remote Qdrant, gateway, SIEM receiver, monitoring host, protected backup
+infrastructure, or target-host testing. The document is a review baseline, not
+a penetration-test report or security certification. Named reviewers must
+challenge the assumptions, assign owners to open risks, and record risk
+acceptance before production approval.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small
