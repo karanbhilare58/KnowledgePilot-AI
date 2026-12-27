@@ -739,17 +739,20 @@ Create and verify a signed manifest:
 KEY_ID=audit-prod-2026
 .venv/bin/python -m backend.api.audit_db_maintenance manifest \
   --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
-  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID"
+  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID" \
+  --replace
 .venv/bin/python -m backend.api.audit_db_maintenance verify \
   --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
-  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID"
+  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID" \
+  --require-signature
 ```
 
 For restore, pass the same `--public-key` and `--key-id` options alongside
-`--manifest` and `--confirm-offline`, or use the trusted-key directory described
-in Task 17.16. Restore verifies the staged copy before destination installation
-as described in Task 17.17. Trust public keys through a separate authenticated
-configuration channel; do not fetch replacement keys from the manifest itself.
+`--manifest`, `--require-signature` and `--confirm-offline`, or use the
+trusted-key directory described in Task 17.16. Restore verifies the staged copy
+before destination installation as described in Task 17.17. Trust public keys
+through a separate authenticated configuration channel; do not fetch replacement
+keys from the manifest itself.
 Keep old public keys available for the maximum backup-retention/recovery window
 when rotating signing keys. This implementation reads unencrypted PEM keys from
 owner-only files; it does not integrate a KMS/HSM, rotation automation, encrypted
@@ -787,7 +790,8 @@ install -m 0600 "$KEY_ROOT/audit-manifest-public.pem" \\
 
 .venv/bin/python -m backend.api.audit_db_maintenance verify \\
   --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \\
-  --trusted-key-dir "$TRUSTED_KEY_DIR" --key-id audit-prod-2026
+  --trusted-key-dir "$TRUSTED_KEY_DIR" --key-id audit-prod-2026 \\
+  --require-signature
 
 # For a planned rotation, add the new public key before signing new backups.
 install -m 0600 "$KEY_ROOT/audit-manifest-2027-public.pem" \\
@@ -833,6 +837,30 @@ The operator must still stop every API and outbox process and pass
 Tests cover signed restore, byte-for-byte identity, mismatch rejection before
 replacement, no-clobber behavior, invalid-source rejection and destination
 preservation.
+
+## Task 17.18 — Explicit signature-required verification and restore policy
+
+**Status: optional fail-closed signature policy implemented for manifest verification and restore; checksum-only workflows remain available when the policy is not requested.**
+
+The CLI now exposes `--require-signature` on both `verify` and `restore`. This
+option requires all three controls: a manifest, an operator-selected trusted
+public key (direct `--public-key` or `--trusted-key-dir`), and the expected
+`--key-id`. Verification rejects an unsigned manifest even when its SHA-256
+digest and database schema are valid. A missing trust anchor is an error; the
+command does not downgrade to checksum-only verification.
+
+Without `--require-signature`, the existing checksum-only workflow remains
+available for deployments that deliberately store manifests under a separate
+trusted or immutable control boundary. Signed manifests still require a matching
+trusted public key and expected key ID even when the flag is omitted. The new
+option makes the operator's signed-only policy explicit and guards against
+accidentally accepting a replacement unsigned manifest during recovery.
+
+For production restore of signed backups, include `--require-signature` with
+the selected trusted key and expected key ID. Tests cover missing manifest or
+trust configuration, unsigned-manifest rejection for both verification and
+restore, preserving an existing destination after rejection, and successful
+signed restore with the explicit policy.
 
 ## Security evaluation and operational gates
 

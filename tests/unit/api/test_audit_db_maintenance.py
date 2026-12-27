@@ -516,6 +516,7 @@ def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, c
             str(public_key),
             "--key-id",
             "audit-prod-2026",
+            "--require-signature",
         ]
     ) == 0
     verify_output = capsys.readouterr().out
@@ -536,6 +537,7 @@ def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, c
             str(public_key),
             "--key-id",
             "audit-prod-2026",
+            "--require-signature",
             "--confirm-offline",
         ]
     ) == 0
@@ -543,6 +545,134 @@ def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, c
     assert "Audit backup manifest verified against staged restore bytes." in restore_output
     assert "Audit database restored and verified" in restore_output
     assert destination.read_bytes() == backup.read_bytes()
+
+
+def test_require_signature_rejects_unsigned_manifest_and_missing_trust(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(54))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    manifest = create_audit_backup_manifest(backup)
+    _private_key, public_key = _write_ed25519_key_pair(tmp_path)
+
+    assert main(
+        [
+            "verify",
+            "--database",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--require-signature",
+        ]
+    ) == 1
+    assert "requires a trusted public key" in capsys.readouterr().err
+
+    assert main(
+        [
+            "verify",
+            "--database",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--public-key",
+            str(public_key),
+            "--key-id",
+            "audit-prod-2026",
+            "--require-signature",
+        ]
+    ) == 1
+    verification_error = capsys.readouterr().err
+    assert "signature is required" in verification_error
+
+    destination = tmp_path / "restored" / "events.sqlite3"
+    destination_store = SQLiteUploadAuditStore(destination)
+    original_event = _event(55)
+    destination_store.append_pii_alert(original_event)
+    destination_store.close()
+    destination_before = destination.read_bytes()
+
+    assert main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--destination",
+            str(destination),
+            "--public-key",
+            str(public_key),
+            "--key-id",
+            "audit-prod-2026",
+            "--require-signature",
+            "--replace",
+            "--confirm-offline",
+        ]
+    ) == 1
+    restore_error = capsys.readouterr().err
+    assert "signature is required" in restore_error
+    assert destination.read_bytes() == destination_before
+
+
+def test_checksum_only_manifest_restore_remains_supported_without_policy_flag(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(56))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    manifest = create_audit_backup_manifest(backup)
+    destination = tmp_path / "restored" / "events.sqlite3"
+
+    assert main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--destination",
+            str(destination),
+            "--confirm-offline",
+        ]
+    ) == 0
+    assert "manifest verified against staged restore bytes" in capsys.readouterr().out
+    assert destination.read_bytes() == backup.read_bytes()
+
+
+def test_require_signature_needs_manifest_and_trusted_key(tmp_path, capsys):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+
+    assert main(
+        ["verify", "--database", str(backup), "--require-signature"]
+    ) == 1
+    assert "--require-signature requires --manifest" in capsys.readouterr().err
+
+    manifest = create_audit_backup_manifest(backup)
+    assert main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--destination",
+            str(tmp_path / "restored" / "events.sqlite3"),
+            "--require-signature",
+            "--confirm-offline",
+        ]
+    ) == 1
+    assert "requires a trusted public key" in capsys.readouterr().err
 
 
 def test_trusted_keyring_verifies_rotated_keys_and_restores_older_manifests(
@@ -598,6 +728,7 @@ def test_trusted_keyring_verifies_rotated_keys_and_restores_older_manifests(
                 str(trusted_directory),
                 "--key-id",
                 key_id,
+                "--require-signature",
             ]
         ) == 0
         assert "signature: OK" in capsys.readouterr().out
@@ -616,6 +747,7 @@ def test_trusted_keyring_verifies_rotated_keys_and_restores_older_manifests(
             str(trusted_directory),
             "--key-id",
             "audit-prod-2025",
+            "--require-signature",
             "--confirm-offline",
         ]
     ) == 0

@@ -246,10 +246,12 @@ KEY_ID=audit-prod-2026
 
 .venv/bin/python -m backend.api.audit_db_maintenance manifest \
   --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
-  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID"
+  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID" \
+  --replace
 .venv/bin/python -m backend.api.audit_db_maintenance verify \
   --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
-  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID"
+  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID" \
+  --require-signature
 ```
 
 A signed manifest is rejected unless verification is given a trusted public
@@ -278,14 +280,19 @@ confirm every outbox worker has exited before replacing the live file. Preserve
 the current database separately before recovery when it is still readable.
 Verify the selected backup, then use the restore command below. It checks the
 backup integrity/schema, rejects destination `-wal`, `-shm` and `-journal`
-sidecars, writes a private temporary database, verifies it, and atomically
-installs it. Existing destinations require `--replace`; the CLI also requires
+sidecars, stages a private byte-for-byte copy, verifies the staged artifact and
+atomically installs those exact bytes. For signed backups, the restore command
+must use the trusted public key and expected key ID. Add `--require-signature`
+to make the signed-only policy explicit and reject checksum-only manifests.
+Existing destinations require `--replace`; the CLI also requires
 `--confirm-offline` as an explicit operator acknowledgement:
 
 ```bash
 .venv/bin/python -m backend.api.audit_db_maintenance restore \
   --backup "$BACKUP_FILE" \
   --manifest "$MANIFEST_FILE" \
+  --public-key "$KEY_ROOT/audit-manifest-public.pem" \
+  --key-id "$KEY_ID" --require-signature \
   --destination "$SOURCE_DB" \
   --replace --confirm-offline
 ```

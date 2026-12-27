@@ -82,6 +82,11 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
     verify.add_argument("--trusted-key-dir", type=Path, help="owner-only directory of trusted <key-id>.pub.pem files")
     verify.add_argument("--key-id", help="expected trusted signing-key identifier")
+    verify.add_argument(
+        "--require-signature",
+        action="store_true",
+        help="reject checksum-only manifests and require a trusted Ed25519 signature",
+    )
 
     manifest = commands.add_parser(
         "manifest", help="create a SHA-256 manifest for a verified audit backup"
@@ -101,6 +106,11 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
     restore.add_argument("--trusted-key-dir", type=Path, help="owner-only directory of trusted <key-id>.pub.pem files")
     restore.add_argument("--key-id", help="expected trusted signing-key identifier")
+    restore.add_argument(
+        "--require-signature",
+        action="store_true",
+        help="reject checksum-only manifests and require a trusted Ed25519 signature",
+    )
     restore.add_argument(
         "--replace",
         action="store_true",
@@ -163,12 +173,19 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.manifest is None and verification_key is not None:
                 raise ValueError("Trusted verification key options require --manifest")
+            if args.require_signature and args.manifest is None:
+                raise ValueError("--require-signature requires --manifest")
+            if args.require_signature and verification_key is None:
+                raise ValueError(
+                    "--require-signature requires a trusted public key and --key-id"
+                )
             counts = (
                 verify_audit_backup_manifest(
                     args.database,
                     args.manifest,
                     verification_key_path=verification_key,
                     expected_key_id=expected_key_id,
+                    require_signature=args.require_signature,
                 )
                 if args.manifest is not None
                 else verify_audit_database(args.database)
@@ -194,6 +211,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.manifest is None and verification_key is not None:
                 raise ValueError("Trusted verification key options require --manifest")
+            if args.require_signature and args.manifest is None:
+                raise ValueError("--require-signature requires --manifest")
+            if args.require_signature and verification_key is None:
+                raise ValueError(
+                    "--require-signature requires a trusted public key and --key-id"
+                )
             destination = restore_audit_database(
                 args.backup,
                 args.destination,
@@ -201,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
                 manifest_path=args.manifest,
                 verification_key_path=verification_key,
                 expected_key_id=expected_key_id,
+                require_signature=args.require_signature,
             )
             if args.manifest is not None:
                 print("Audit backup manifest verified against staged restore bytes.")

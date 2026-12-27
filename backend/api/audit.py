@@ -434,11 +434,16 @@ def verify_audit_backup_manifest(
     *,
     verification_key_path: str | Path | None = None,
     expected_key_id: str | None = None,
+    require_signature: bool = False,
 ) -> dict[str, int]:
     """Verify backup integrity and, when signed, a trusted Ed25519 signature."""
 
     if (verification_key_path is None) != (expected_key_id is None):
         raise ValueError("Manifest verification requires both a public key and expected key ID")
+    if require_signature and verification_key_path is None:
+        raise ValueError(
+            "Signature-required verification needs a trusted public key and expected key ID"
+        )
 
     database_path = Path(database).expanduser()
     manifest_file = (
@@ -479,6 +484,8 @@ def verify_audit_backup_manifest(
         raise ValueError("Audit backup does not match its integrity manifest")
 
     if manifest.signature is None:
+        if require_signature:
+            raise ValueError("Audit backup manifest signature is required")
         if verification_key_path is not None or expected_key_id is not None:
             raise ValueError("Audit backup manifest is unsigned")
     else:
@@ -508,6 +515,7 @@ def restore_audit_database(
     manifest_path: str | Path | None = None,
     verification_key_path: str | Path | None = None,
     expected_key_id: str | None = None,
+    require_signature: bool = False,
 ) -> Path:
     """Stage, verify and atomically install the exact audit backup bytes.
 
@@ -524,6 +532,12 @@ def restore_audit_database(
         raise ValueError("Manifest verification requires both a public key and expected key ID")
     if manifest_path is None and verification_key_path is not None:
         raise ValueError("A trusted verification key requires a backup manifest")
+    if require_signature and manifest_path is None:
+        raise ValueError("Signature-required restore requires a backup manifest")
+    if require_signature and verification_key_path is None:
+        raise ValueError(
+            "Signature-required restore needs a trusted public key and expected key ID"
+        )
 
     backup_path = Path(backup).expanduser()
     destination_path = Path(destination).expanduser()
@@ -615,6 +629,7 @@ def restore_audit_database(
                 manifest_path,
                 verification_key_path=verification_key_path,
                 expected_key_id=expected_key_id,
+                require_signature=require_signature,
             )
 
         # The candidate lives in a private directory on the destination
