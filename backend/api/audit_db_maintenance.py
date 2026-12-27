@@ -40,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="check integrity and required schema")
     verify.add_argument("--database", required=True, type=Path)
     verify.add_argument("--manifest", type=Path, help="also verify a backup checksum manifest")
+    verify.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
+    verify.add_argument("--key-id", help="expected trusted signing-key identifier")
 
     manifest = commands.add_parser(
         "manifest", help="create a SHA-256 manifest for a verified audit backup"
@@ -47,6 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
     manifest.add_argument("--database", required=True, type=Path)
     manifest.add_argument("--manifest", type=Path, help="manifest destination (default: DATABASE.manifest.json)")
     manifest.add_argument("--replace", action="store_true", help="replace an existing manifest")
+    manifest.add_argument("--signing-key", type=Path, help="owner-only Ed25519 private PEM key")
+    manifest.add_argument("--key-id", help="stable identifier for the signing key")
 
     restore = commands.add_parser(
         "restore", help="atomically restore a verified snapshot to an offline database path"
@@ -54,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("--backup", required=True, type=Path)
     restore.add_argument("--destination", required=True, type=Path)
     restore.add_argument("--manifest", type=Path, help="verify the snapshot manifest before restoring")
+    restore.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
+    restore.add_argument("--key-id", help="expected trusted signing-key identifier")
     restore.add_argument(
         "--replace",
         action="store_true",
@@ -97,19 +103,34 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "manifest":
             manifest_path = create_audit_backup_manifest(
-                args.database, args.manifest, overwrite=args.replace
+                args.database,
+                args.manifest,
+                overwrite=args.replace,
+                signing_key_path=args.signing_key,
+                key_id=args.key_id,
             )
             print(f"Audit backup manifest created: {manifest_path}")
+            if args.signing_key is not None:
+                print(f"Manifest signature: Ed25519 (key ID: {args.key_id})")
             return 0
 
         if args.command == "verify":
+            if args.manifest is None and (args.public_key is not None or args.key_id is not None):
+                raise ValueError("--public-key and --key-id require --manifest")
             counts = (
-                verify_audit_backup_manifest(args.database, args.manifest)
+                verify_audit_backup_manifest(
+                    args.database,
+                    args.manifest,
+                    verification_key_path=args.public_key,
+                    expected_key_id=args.key_id,
+                )
                 if args.manifest is not None
                 else verify_audit_database(args.database)
             )
             if args.manifest is not None:
                 print("Audit backup manifest integrity: OK")
+                if args.public_key is not None:
+                    print("Audit backup manifest signature: OK")
             _print_counts(counts)
             return 0
 
@@ -121,7 +142,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             if args.manifest is not None:
-                verify_audit_backup_manifest(args.backup, args.manifest)
+                verify_audit_backup_manifest(
+                    args.backup,
+                    args.manifest,
+                    verification_key_path=args.public_key,
+                    expected_key_id=args.key_id,
+                )
+            elif args.public_key is not None or args.key_id is not None:
+                raise ValueError("--public-key and --key-id require --manifest")
             destination = restore_audit_database(
                 args.backup, args.destination, overwrite=args.replace
             )
@@ -148,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
             store.close()
         print(f"Re-queued {count} dead-lettered PII audit event(s).")
         return 0
-    except (FileExistsError, OSError, sqlite3.Error, ValueError) as exc:
+    except (FileExistsError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
         print(f"Audit database operation failed: {exc}", file=sys.stderr)
         return 1
 

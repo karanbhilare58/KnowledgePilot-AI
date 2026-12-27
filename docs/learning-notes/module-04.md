@@ -695,10 +695,67 @@ that a mismatched manifest prevents replacement of the existing destination.
 
 A plain SHA-256 manifest is not a digital signature. An attacker who can modify
 both the backup and its manifest can recompute the digest. Keep manifests in a
-separately controlled, preferably immutable/off-host location; use a KMS-backed
-signature or equivalent trusted attestation when cryptographic authenticity is
-required. No signing key, encrypted backup target or remote immutable store is
-configured by this project.
+separately controlled, preferably immutable/off-host location; use the signed
+manifest extension below when the deployment controls a trusted Ed25519 key.
+
+## Task 17.15 — Signed audit backup manifests
+
+**Status: optional Ed25519 signing and trusted-key verification implemented and locally tested; key custody, rotation and remote immutable storage remain deployment responsibilities.**
+
+Task 17.14's checksum-only manifests remain supported. To add authenticity,
+`create_audit_backup_manifest()` can sign the canonical JSON representation of
+the manifest metadata (version, timestamp, database basename, byte size, SHA-256,
+table counts, signature algorithm and key ID) with an Ed25519 private key. The
+signature does not include database event contents. The key ID and algorithm are
+covered by the signature so they cannot be changed independently.
+
+The private PEM key must be in a regular file under an owner-only (`0700`)
+directory with mode `0600`; symlinks, group/world-readable files, non-Ed25519
+keys, oversized files and malformed PEM data are rejected. The private key is
+optional at manifest creation, but signing requires both the private key path
+and a stable key ID. Verification of a signed manifest requires both the trusted
+public key path and the expected key ID. A signed manifest cannot fall back to
+checksum-only verification when the trusted key is missing. Unsigned manifests
+continue to use the Task 17.14 checksum verification path.
+
+Example key creation (keep the private key outside the backup and manifest
+locations; `umask 077` applies to newly created files):
+
+```bash
+umask 077
+KEY_ROOT=/mnt/restricted-audit-keys/knowledgepilot
+install -d -m 0700 "$KEY_ROOT"
+openssl genpkey -algorithm ED25519 \
+  -out "$KEY_ROOT/audit-manifest-private.pem"
+openssl pkey -in "$KEY_ROOT/audit-manifest-private.pem" -pubout \
+  -out "$KEY_ROOT/audit-manifest-public.pem"
+chmod 0600 "$KEY_ROOT/audit-manifest-private.pem" \
+  "$KEY_ROOT/audit-manifest-public.pem"
+```
+
+Create and verify a signed manifest:
+
+```bash
+KEY_ID=audit-prod-2026
+.venv/bin/python -m backend.api.audit_db_maintenance manifest \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
+  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID"
+.venv/bin/python -m backend.api.audit_db_maintenance verify \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
+  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID"
+```
+
+For restore, pass the same `--public-key` and `--key-id` options alongside
+`--manifest` and `--confirm-offline`. Signature verification occurs before the
+destination is replaced. Trust the public key through a separate authenticated
+configuration channel; do not fetch a replacement key from the manifest itself.
+Keep old public keys available for the maximum backup-retention/recovery window
+when rotating signing keys. This implementation reads unencrypted PEM keys from
+owner-only files; it does not integrate a KMS/HSM or provide key revocation,
+rotation automation, encrypted key storage, off-host backup, or immutable
+manifest retention. Use a KMS/HSM-backed signing service where those controls
+are required. Local tests cover valid signatures, altered metadata, wrong keys,
+key-ID mismatch, unsafe key-file permissions and signed CLI restore.
 
 ## Security evaluation and operational gates
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -17,7 +18,13 @@ from threading import Lock
 from typing import Literal, Protocol
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class AuditStoreUnavailableError(RuntimeError):
@@ -237,6 +244,31 @@ class AuditBackupManifest(BaseModel):
     size_bytes: int = Field(ge=1)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     table_counts: dict[str, int]
+    signature_algorithm: Literal["ed25519"] | None = None
+    signature_key_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    )
+    signature: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_signature_metadata(self) -> AuditBackupManifest:
+        values = (
+            self.signature_algorithm,
+            self.signature_key_id,
+            self.signature,
+        )
+        if any(value is not None for value in values) and not all(
+            value is not None for value in values
+        ):
+            raise ValueError("Audit backup signature metadata must be complete")
+        if self.signature is not None:
+            try:
+                signature_bytes = base64.b64decode(self.signature, validate=True)
+            except ValueError as exc:
+                raise ValueError("Audit backup signature is not valid base64") from exc
+            if len(signature_bytes) != 64:
+                raise ValueError("Ed25519 audit backup signatures must be 64 bytes")
+        return self
 
 
 def _audit_backup_manifest_path(database: Path) -> Path:
@@ -259,18 +291,78 @@ def _hash_private_audit_database(path: Path) -> tuple[int, str]:
         os.close(descriptor)
 
 
+def _read_owner_only_key_file(path: str | Path) -> bytes:
+    """Read a small regular key file without following symlinks."""
+
+    key_path = Path(path).expanduser()
+    _validate_private_database_path(key_path, create_parent=False)
+    descriptor = os.open(
+        key_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise ValueError("Audit manifest key file must be regular and owner-only")
+        if metadata.st_size > 16_384:
+            raise ValueError("Audit manifest key file exceeds the supported size")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            contents = stream.read(16_385)
+        if len(contents) > 16_384:
+            raise ValueError("Audit manifest key file exceeds the supported size")
+        return contents
+    finally:
+        os.close(descriptor)
+
+
+def _load_ed25519_private_key(path: str | Path) -> Ed25519PrivateKey:
+    key_data = _read_owner_only_key_file(path)
+    try:
+        key = serialization.load_pem_private_key(key_data, password=None)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Audit manifest signing key must be an unencrypted PEM key") from exc
+    if not isinstance(key, Ed25519PrivateKey):
+        raise TypeError("Audit manifest signing key must use Ed25519")
+    return key
+
+
+def _load_ed25519_public_key(path: str | Path) -> Ed25519PublicKey:
+    key_data = _read_owner_only_key_file(path)
+    try:
+        key = serialization.load_pem_public_key(key_data)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Audit manifest verification key must be a PEM public key") from exc
+    if not isinstance(key, Ed25519PublicKey):
+        raise TypeError("Audit manifest verification key must use Ed25519")
+    return key
+
+
+def _manifest_signing_payload(values: dict[str, object]) -> bytes:
+    return json.dumps(
+        values, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+
+
 def create_audit_backup_manifest(
     database: str | Path,
     manifest_path: str | Path | None = None,
     *,
     overwrite: bool = False,
+    signing_key_path: str | Path | None = None,
+    key_id: str | None = None,
 ) -> Path:
     """Create an atomic private manifest for a verified audit backup.
 
-    The manifest contains no event data or database path. Keep it under
-    separate access controls from the backup if it is used to detect tampering;
-    a checksum and manifest stored together are not a digital signature.
+    The manifest contains no event data or database path. A signing key is
+    optional, but the key ID must be supplied with it. Verification requires
+    the corresponding trusted public key and expected key ID.
     """
+
+    if (signing_key_path is None) != (key_id is None):
+        raise ValueError("Signing a manifest requires both a private key and key ID")
+    if key_id is not None and not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", key_id
+    ):
+        raise ValueError("Audit manifest key ID has an invalid format")
 
     database_path = Path(database).expanduser()
     table_counts = verify_audit_database(database_path)
@@ -293,6 +385,19 @@ def create_audit_backup_manifest(
         sha256=digest,
         table_counts=table_counts,
     )
+    if signing_key_path is not None and key_id is not None:
+        private_key = _load_ed25519_private_key(signing_key_path)
+        signing_values = manifest.model_dump(mode="json")
+        signing_values.pop("signature")
+        signing_values["signature_algorithm"] = "ed25519"
+        signing_values["signature_key_id"] = key_id
+        signature = base64.b64encode(
+            private_key.sign(_manifest_signing_payload(signing_values))
+        ).decode("ascii")
+        manifest = AuditBackupManifest(
+            **signing_values,
+            signature=signature,
+        )
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -323,9 +428,16 @@ def create_audit_backup_manifest(
 
 
 def verify_audit_backup_manifest(
-    database: str | Path, manifest_path: str | Path | None = None
+    database: str | Path,
+    manifest_path: str | Path | None = None,
+    *,
+    verification_key_path: str | Path | None = None,
+    expected_key_id: str | None = None,
 ) -> dict[str, int]:
-    """Verify a backup's SHA-256 manifest and return its audit table counts."""
+    """Verify backup integrity and, when signed, a trusted Ed25519 signature."""
+
+    if (verification_key_path is None) != (expected_key_id is None):
+        raise ValueError("Manifest verification requires both a public key and expected key ID")
 
     database_path = Path(database).expanduser()
     manifest_file = (
@@ -364,6 +476,26 @@ def verify_audit_backup_manifest(
         or manifest.table_counts != table_counts
     ):
         raise ValueError("Audit backup does not match its integrity manifest")
+
+    if manifest.signature is None:
+        if verification_key_path is not None or expected_key_id is not None:
+            raise ValueError("Audit backup manifest is unsigned")
+    else:
+        if verification_key_path is None or expected_key_id is None:
+            raise ValueError(
+                "Signed audit backup manifest requires a trusted public key and expected key ID"
+            )
+        if manifest.signature_key_id != expected_key_id:
+            raise ValueError("Audit backup manifest signing key ID does not match")
+        public_key = _load_ed25519_public_key(verification_key_path)
+        signing_values = manifest.model_dump(mode="json", exclude={"signature"})
+        try:
+            public_key.verify(
+                base64.b64decode(manifest.signature, validate=True),
+                _manifest_signing_payload(signing_values),
+            )
+        except (InvalidSignature, ValueError) as exc:
+            raise ValueError("Audit backup manifest signature verification failed") from exc
     return table_counts
 
 

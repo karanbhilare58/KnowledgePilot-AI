@@ -222,11 +222,44 @@ the encrypted backup mount. The output contains table row counts only; it does
 not print audit event contents. A successful verification establishes SQLite
 integrity and the presence of the three required tables/column sets. It does
 not prove that the backup was copied off-host, encrypted by the storage layer,
-or retained according to policy. The checksum manifest is not a digital
-signature: store it under separately controlled, preferably immutable/off-host
-access controls. If an attacker can modify both files, they can recompute the
-checksum; use a trusted signature or KMS-backed attestation when authenticity is
-required.
+or retained according to policy. A checksum-only manifest is not a digital
+signature: an attacker who can modify both files can recompute the digest.
+Store manifests separately under immutable/off-host access controls, or create
+an Ed25519-signed manifest when the deployment has a trusted signing key.
+
+For signed manifests, keep the private key outside the backup and manifest
+locations. The current implementation expects an unencrypted PEM file under an
+owner-only (`0700`) directory with file mode `0600`; protect it with a secret
+manager and prefer a KMS/HSM signing service where required. Create a key pair
+with OpenSSL (run as the backup service identity):
+
+```bash
+umask 077
+KEY_ROOT=/mnt/restricted-audit-keys/knowledgepilot
+install -d -m 0700 "$KEY_ROOT"
+openssl genpkey -algorithm ED25519 -out "$KEY_ROOT/audit-manifest-private.pem"
+openssl pkey -in "$KEY_ROOT/audit-manifest-private.pem" -pubout \
+  -out "$KEY_ROOT/audit-manifest-public.pem"
+chmod 0600 "$KEY_ROOT/audit-manifest-private.pem" \
+  "$KEY_ROOT/audit-manifest-public.pem"
+KEY_ID=audit-prod-2026
+
+.venv/bin/python -m backend.api.audit_db_maintenance manifest \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
+  --signing-key "$KEY_ROOT/audit-manifest-private.pem" --key-id "$KEY_ID"
+.venv/bin/python -m backend.api.audit_db_maintenance verify \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \
+  --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID"
+```
+
+A signed manifest is rejected unless verification is given both the trusted
+public-key file and the expected key ID. The key ID is included in the signature;
+trust the public key out-of-band and retain old public keys for the maximum
+backup recovery window when rotating keys. Restore accepts the same
+`--public-key` and `--key-id` options alongside `--manifest`, and verifies the
+signature before replacing the destination. This local PEM workflow does not
+provide KMS/HSM integration, key revocation, key-rotation automation, encrypted
+backup storage, off-host replication or immutable retention.
 
 For a restore drill or recovery, stop every API process using the database and
 confirm every outbox worker has exited before replacing the live file. Preserve

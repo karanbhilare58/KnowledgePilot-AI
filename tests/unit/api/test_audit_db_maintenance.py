@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import stat
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from backend.api.audit import (
     PiiSecurityAuditEvent,
@@ -24,6 +27,30 @@ def _dead_letter(store: SQLiteUploadAuditStore, event: PiiSecurityAuditEvent) ->
     assert store.mark_pii_audit_delivery_failed(
         event.event_id, error_type="PiiAuditPermanentDeliveryError", max_attempts=1
     )
+
+
+def _write_ed25519_key_pair(directory):
+    key_directory = directory / "signing-keys"
+    key_directory.mkdir(mode=0o700, parents=True)
+    private_key = Ed25519PrivateKey.generate()
+    private_path = key_directory / "audit-signing-private.pem"
+    public_path = key_directory / "audit-signing-public.pem"
+    private_path.write_bytes(
+        private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    public_path.write_bytes(
+        private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    private_path.chmod(0o600)
+    public_path.chmod(0o600)
+    return private_path, public_path
 
 
 def _event(number: int) -> PiiSecurityAuditEvent:
@@ -313,3 +340,202 @@ def test_restore_with_manifest_rejects_mismatch_before_replacing_destination(
         "SELECT event_id FROM pii_audit_outbox"
     ).fetchone() == (original_event.event_id,)
     destination_store.close()
+
+
+def test_signed_manifest_verifies_with_trusted_ed25519_key(tmp_path):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(50))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+    manifest = tmp_path / "manifests" / "snapshot.manifest.json"
+    manifest.parent.mkdir(mode=0o700)
+
+    create_audit_backup_manifest(
+        backup,
+        manifest,
+        signing_key_path=private_key,
+        key_id="audit-prod-2026",
+    )
+
+    manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert manifest_data["signature_algorithm"] == "ed25519"
+    assert manifest_data["signature_key_id"] == "audit-prod-2026"
+    assert len(manifest_data["signature"]) == 88
+    assert verify_audit_backup_manifest(
+        backup,
+        manifest,
+        verification_key_path=public_key,
+        expected_key_id="audit-prod-2026",
+    ) == {
+        "upload_audit_events": 0,
+        "pii_security_audit_events": 1,
+        "pii_audit_outbox": 1,
+    }
+
+
+def test_signed_manifest_requires_trusted_public_key_and_expected_key_id(tmp_path):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(51))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+    manifest = create_audit_backup_manifest(
+        backup, signing_key_path=private_key, key_id="audit-prod-2026"
+    )
+
+    with pytest.raises(ValueError, match="requires a trusted public key"):
+        verify_audit_backup_manifest(backup, manifest)
+    with pytest.raises(ValueError, match="both a public key and expected key ID"):
+        verify_audit_backup_manifest(
+            backup, manifest, verification_key_path=public_key
+        )
+    with pytest.raises(ValueError, match="key ID does not match"):
+        verify_audit_backup_manifest(
+            backup,
+            manifest,
+            verification_key_path=public_key,
+            expected_key_id="retired-audit-key",
+        )
+
+
+def test_signed_manifest_rejects_wrong_public_key_and_manifest_tampering(tmp_path):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(52))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, _public_key = _write_ed25519_key_pair(tmp_path / "trusted")
+    _wrong_private_key, wrong_public_key = _write_ed25519_key_pair(tmp_path / "wrong")
+    manifest = create_audit_backup_manifest(
+        backup, signing_key_path=private_key, key_id="audit-prod-2026"
+    )
+
+    with pytest.raises(ValueError, match="signature verification failed"):
+        verify_audit_backup_manifest(
+            backup,
+            manifest,
+            verification_key_path=wrong_public_key,
+            expected_key_id="audit-prod-2026",
+        )
+
+    contents = json.loads(manifest.read_text(encoding="utf-8"))
+    contents["created_at"] = "2020-01-01T00:00:00Z"
+    manifest.write_text(json.dumps(contents), encoding="utf-8")
+    manifest.chmod(0o600)
+    with pytest.raises(ValueError, match="signature verification failed"):
+        verify_audit_backup_manifest(
+            backup,
+            manifest,
+            verification_key_path=_public_key,
+            expected_key_id="audit-prod-2026",
+        )
+
+
+def test_manifest_signing_rejects_incomplete_configuration_and_unsafe_key_files(
+    tmp_path,
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+
+    with pytest.raises(ValueError, match="both a private key and key ID"):
+        create_audit_backup_manifest(backup, key_id="audit-prod-2026")
+    with pytest.raises(ValueError, match="invalid format"):
+        create_audit_backup_manifest(
+            backup, signing_key_path=private_key, key_id="bad key id"
+        )
+
+    private_key.chmod(0o644)
+    with pytest.raises(ValueError, match="must not grant group or other access"):
+        create_audit_backup_manifest(
+            backup, signing_key_path=private_key, key_id="audit-prod-2026"
+        )
+    private_key.chmod(0o600)
+
+    linked_key = private_key.with_name("linked-private.pem")
+    linked_key.symlink_to(private_key)
+    with pytest.raises(ValueError, match="regular file"):
+        create_audit_backup_manifest(
+            backup, signing_key_path=linked_key, key_id="audit-prod-2026"
+        )
+
+    with pytest.raises(ValueError, match="unsigned"):
+        unsigned_manifest = create_audit_backup_manifest(backup)
+        verify_audit_backup_manifest(
+            backup,
+            unsigned_manifest,
+            verification_key_path=public_key,
+            expected_key_id="audit-prod-2026",
+        )
+
+
+def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, capsys):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(53))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+    manifest = tmp_path / "manifests" / "snapshot.manifest.json"
+    manifest.parent.mkdir(mode=0o700)
+
+    assert main(
+        [
+            "manifest",
+            "--database",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--signing-key",
+            str(private_key),
+            "--key-id",
+            "audit-prod-2026",
+        ]
+    ) == 0
+    assert "Manifest signature: Ed25519" in capsys.readouterr().out
+
+    assert main(
+        [
+            "verify",
+            "--database",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--public-key",
+            str(public_key),
+            "--key-id",
+            "audit-prod-2026",
+        ]
+    ) == 0
+    verify_output = capsys.readouterr().out
+    assert "Audit backup manifest integrity: OK" in verify_output
+    assert "Audit backup manifest signature: OK" in verify_output
+
+    destination = tmp_path / "restored" / "events.sqlite3"
+    assert main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--destination",
+            str(destination),
+            "--public-key",
+            str(public_key),
+            "--key-id",
+            "audit-prod-2026",
+            "--confirm-offline",
+        ]
+    ) == 0
+    assert "Audit database restored and verified" in capsys.readouterr().out
