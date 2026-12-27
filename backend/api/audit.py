@@ -224,6 +224,46 @@ def backup_audit_database(
     return destination_path
 
 
+def restore_audit_database(
+    backup: str | Path, destination: str | Path, *, overwrite: bool = False
+) -> Path:
+    """Atomically restore a verified audit snapshot to an offline DB path.
+
+    The caller must stop every API process and audit forwarder using the
+    destination first. Existing SQLite sidecar files are rejected so an old
+    WAL, shared-memory or rollback-journal file cannot be applied to the newly
+    installed database. Existing database replacement is opt-in.
+    """
+
+    backup_path = Path(backup).expanduser()
+    destination_path = Path(destination).expanduser()
+    verify_audit_database(backup_path)
+    _validate_private_database_path(destination_path, create_parent=True)
+    if backup_path.resolve() == destination_path.resolve():
+        raise ValueError("Audit restore source and destination must differ")
+
+    sidecars = [
+        Path(f"{destination_path}{suffix}")
+        for suffix in ("-wal", "-shm", "-journal")
+    ]
+    present_sidecars = [
+        sidecar.name
+        for sidecar in sidecars
+        if sidecar.exists() or sidecar.is_symlink()
+    ]
+    if present_sidecars:
+        raise ValueError(
+            "Audit restore destination has SQLite sidecar files; stop all users "
+            "and resolve them before restoring"
+        )
+
+    restored_path = backup_audit_database(
+        backup_path, destination_path, overwrite=overwrite
+    )
+    verify_audit_database(restored_path)
+    return restored_path
+
+
 class SQLiteUploadAuditStore:
     """Durable local audit ledger with restrictive permissions and retention.
 

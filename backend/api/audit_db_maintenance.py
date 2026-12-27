@@ -7,7 +7,11 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from backend.api.audit import backup_audit_database, verify_audit_database
+from backend.api.audit import (
+    backup_audit_database,
+    restore_audit_database,
+    verify_audit_database,
+)
 
 
 def _print_counts(counts: dict[str, int]) -> None:
@@ -33,6 +37,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = commands.add_parser("verify", help="check integrity and required schema")
     verify.add_argument("--database", required=True, type=Path)
+
+    restore = commands.add_parser(
+        "restore", help="atomically restore a verified snapshot to an offline database path"
+    )
+    restore.add_argument("--backup", required=True, type=Path)
+    restore.add_argument("--destination", required=True, type=Path)
+    restore.add_argument(
+        "--replace",
+        action="store_true",
+        help="replace the existing destination database",
+    )
+    restore.add_argument(
+        "--confirm-offline",
+        action="store_true",
+        help="confirm all API processes and audit forwarders using the destination are stopped",
+    )
 
     redrive = commands.add_parser(
         "redrive", help="requeue dead-lettered PII audit events after fixing the receiver"
@@ -66,6 +86,20 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "verify":
             _print_counts(verify_audit_database(args.database))
+            return 0
+
+        if args.command == "restore":
+            if not args.confirm_offline:
+                print(
+                    "Restore refused: stop all API/audit-forwarder processes and pass --confirm-offline.",
+                    file=sys.stderr,
+                )
+                return 2
+            destination = restore_audit_database(
+                args.backup, args.destination, overwrite=args.replace
+            )
+            print(f"Audit database restored and verified: {destination}")
+            _print_counts(verify_audit_database(destination))
             return 0
 
         if not args.confirm:

@@ -221,14 +221,27 @@ not prove that the backup was copied off-host, encrypted by the storage layer,
 or retained according to policy.
 
 For a restore drill or recovery, stop every API process using the database and
-confirm the outbox worker has stopped before replacing the live file. First
-verify the selected backup with the command above. Preserve the current file,
-install the verified backup as a new `0600` file in the configured database's
-`0700` directory, set ownership to the API service account, and atomically
-rename it into place. Verify the restored file again before restarting the API.
-Then check the aggregate audit delivery endpoint, confirm pending/dead-letter
-counts, and verify that the receiver is accepting events. Never restore over an
-active SQLite database or copy only one of its internal tables.
+confirm every outbox worker has exited before replacing the live file. Preserve
+the current database separately before recovery when it is still readable.
+Verify the selected backup, then use the restore command below. It checks the
+backup integrity/schema, rejects destination `-wal`, `-shm` and `-journal`
+sidecars, writes a private temporary database, verifies it, and atomically
+installs it. Existing destinations require `--replace`; the CLI also requires
+`--confirm-offline` as an explicit operator acknowledgement:
+
+```bash
+.venv/bin/python -m backend.api.audit_db_maintenance restore \\
+  --backup "$BACKUP_FILE" \\
+  --destination "$SOURCE_DB" \\
+  --replace --confirm-offline
+```
+
+The command cannot prove that no other process has the database open. The
+`--confirm-offline` flag is an operator assertion, not process discovery or a
+lock. Do not run restore until all API and audit-forwarder processes are stopped.
+After restore, verify the aggregate audit delivery endpoint, confirm pending and
+dead-letter counts, and verify that the receiver is accepting events. Never
+restore over an active SQLite database or copy only one of its internal tables.
 
 A restore rolls the local ledger and outbox back to the backup point. Events
 successfully delivered after that point may be sent again after recovery;

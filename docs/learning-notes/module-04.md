@@ -637,6 +637,35 @@ problems remain unresolved. Unit and loopback integration tests cover permanent
 401/409 rejection, transient status retry, explicit confirmation, preserving
 payload identity, and refusal to create a database at a misspelled path.
 
+## Task 17.13 — Controlled audit database restore
+
+**Status: verified atomic restore command implemented and locally tested; target-host restore and recovery objectives remain unverified.**
+
+`restore_audit_database()` restores only a verified private audit snapshot. It
+uses the SQLite online backup API through a private temporary file, validates
+the three required tables and SQLite integrity, then atomically installs the
+result. It rejects a destination with `-wal`, `-shm` or `-journal` sidecars so
+old SQLite journal state cannot be applied to the restored file. Replacing an
+existing destination requires explicit `--replace`.
+
+The CLI also requires an explicit `--confirm-offline` acknowledgement:
+
+```bash
+.venv/bin/python -m backend.api.audit_db_maintenance restore \\
+  --backup "$BACKUP_FILE" \\
+  --destination "$SOURCE_DB" \\
+  --replace --confirm-offline
+```
+
+Stop every API process and audit forwarder before running restore. The command
+cannot independently detect processes holding the database open; the flag is
+an operator assertion, not a lock. After restore, check aggregate audit metrics
+and receiver delivery. An older snapshot can replay events, so receiver-side
+idempotency retention must cover the backup/restore replay window. Local tests
+cover confirmation, overwrite protection, source integrity, sidecar refusal,
+atomic replacement and private file/directory permissions; no deployment host
+or encrypted off-host backup service has been exercised.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

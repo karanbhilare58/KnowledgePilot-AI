@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from backend.api.audit import PiiSecurityAuditEvent, SQLiteUploadAuditStore
+import stat
+
+import pytest
+
+from backend.api.audit import (
+    PiiSecurityAuditEvent,
+    SQLiteUploadAuditStore,
+    backup_audit_database,
+    restore_audit_database,
+)
 from backend.api.audit_db_maintenance import main
 
 
@@ -114,3 +123,86 @@ def test_redrive_command_does_not_create_database_for_a_missing_path(tmp_path, c
     assert result == 1
     assert not missing_database.exists()
     assert "Audit database does not exist" in capsys.readouterr().err
+
+
+def test_restore_cli_requires_offline_confirmation_and_explicit_replace(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_event = _event(10)
+    source_store.append_pii_alert(source_event)
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+
+    destination = tmp_path / "destination" / "events.sqlite3"
+    destination_store = SQLiteUploadAuditStore(destination)
+    old_event = _event(11)
+    destination_store.append_pii_alert(old_event)
+    destination_store.close()
+
+    common = ["restore", "--backup", str(backup), "--destination", str(destination)]
+    assert main([*common, "--replace"]) == 2
+    assert "--confirm-offline" in capsys.readouterr().err
+
+    assert main([*common, "--confirm-offline"]) == 1
+    assert "already exists" in capsys.readouterr().err
+
+    destination_store = SQLiteUploadAuditStore(destination)
+    assert destination_store.pii_audit_delivery_stats()["total"] == 1
+    assert destination_store._connection.execute(
+        "SELECT event_id FROM pii_audit_outbox"
+    ).fetchone()[0] == old_event.event_id
+    destination_store.close()
+
+    assert main([*common, "--confirm-offline", "--replace"]) == 0
+    output = capsys.readouterr().out
+    assert "Audit database restored and verified" in output
+    assert "pii_audit_outbox: 1" in output
+
+    destination_store = SQLiteUploadAuditStore(destination)
+    assert destination_store.pii_audit_delivery_stats()["total"] == 1
+    restored_row = destination_store._connection.execute(
+        "SELECT event_id FROM pii_audit_outbox"
+    ).fetchone()
+    assert restored_row == (source_event.event_id,)
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+    assert stat.S_IMODE(destination.parent.stat().st_mode) == 0o700
+    destination_store.close()
+
+
+def test_restore_rejects_destination_with_sqlite_sidecars(tmp_path):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(20))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+
+    destination = tmp_path / "destination" / "events.sqlite3"
+    destination_store = SQLiteUploadAuditStore(destination)
+    destination_store.close()
+    wal_sidecar = destination.with_name(f"{destination.name}-wal")
+    wal_sidecar.write_bytes(b"stale sidecar")
+
+    with pytest.raises(ValueError, match="SQLite sidecar files"):
+        restore_audit_database(backup, destination, overwrite=True)
+
+    destination_store = SQLiteUploadAuditStore(destination)
+    assert destination_store.pii_audit_delivery_stats()["total"] == 0
+    destination_store.close()
+
+
+def test_restore_rejects_invalid_backup_before_creating_destination(tmp_path):
+    backup = tmp_path / "backups" / "not-a-database.sqlite3"
+    backup.parent.mkdir(mode=0o700)
+    backup.write_bytes(b"invalid backup")
+    backup.chmod(0o600)
+    destination = tmp_path / "restored" / "events.sqlite3"
+
+    with pytest.raises(ValueError, match="unreadable|integrity"):
+        restore_audit_database(backup, destination)
+
+    assert not destination.parent.exists()
+    assert not destination.exists()\n
