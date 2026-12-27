@@ -996,6 +996,20 @@ must authorize the principal first and pass the resulting tenant/owner scope.
 The code audit and local tests do not replace the live remote-Qdrant test from
 Task 17.23 or a deployment-wide review of every service integration.
 
+## Task 17.25 — Composed retrieval tenant/owner isolation regressions
+
+Added `tests/integration/test_retrieval_tenant_owner_isolation.py` using a real
+in-memory Qdrant collection and the production dense, BM25, hybrid, query
+refinement, and reranking components. The fixture deliberately indexes the
+same document ID under two tenants and two owners, plus a legacy point without
+scope metadata. Six retrieval configurations (including refinement layered on
+reranking layered on hybrid retrieval) are checked for owner-scoped and
+tenant-wide results. A second set of cases verifies every configuration
+returns no hits for an explicit empty document allow-list and does not invoke
+the encoder, query refiner, or reranker. The 24-case suite passes locally; it
+complements, but does not replace, the remote Qdrant integration checks from
+Task 17.23.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small
