@@ -161,11 +161,28 @@ class QdrantVectorStore:
         )
         return response.points
 
-    def delete_by_document_id(self, document_id: str) -> None:
-        """Delete all indexed chunks belonging to one source document."""
+    def delete_by_document_id(
+        self,
+        document_id: str,
+        *,
+        tenant_id: str,
+        owner_id: str,
+    ) -> None:
+        """Delete one owner's document chunks inside an explicit tenant scope.
 
-        if not document_id.strip():
-            raise ValueError("document_id cannot be empty")
+        Tenant and owner values must come from the authenticated service layer,
+        never from an untrusted client or document payload. Requiring both
+        filters prevents a colliding document ID from deleting another owner's
+        or tenant's points.
+        """
+
+        for field_name, value in (
+            ("document_id", document_id),
+            ("tenant_id", tenant_id),
+            ("owner_id", owner_id),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} cannot be empty")
         if not self.client.collection_exists(self.collection_name):
             return
 
@@ -177,7 +194,15 @@ class QdrantVectorStore:
                         models.FieldCondition(
                             key="document_id",
                             match=models.MatchValue(value=document_id),
-                        )
+                        ),
+                        models.FieldCondition(
+                            key="tenant_id",
+                            match=models.MatchValue(value=tenant_id),
+                        ),
+                        models.FieldCondition(
+                            key="owner_id",
+                            match=models.MatchValue(value=owner_id),
+                        ),
                     ]
                 )
             ),

@@ -965,6 +965,37 @@ OIDC test tokens or Qdrant test endpoint/key, so these live suites remain
 skipped locally. This task adds reproducible verification but does not establish
 that any production identity provider or Qdrant server is correctly configured.
 
+## Task 17.24 — Tenant/owner isolation for retrieval and destructive vector operations
+
+**Status: repository-level audit completed; unscoped Qdrant document deletion closed and regression-tested.**
+
+The API search endpoint and both conversation-turn modes construct retrieval
+requests from `TenantOwnerDocumentPolicy.authorize()` results, not public
+request fields. Dense retrieval applies tenant and optional owner filters in the
+Qdrant query itself. BM25 applies the same filters while selecting postings;
+hybrid retrieval passes the unchanged scoped request to both branches; reranking
+only reorders the already-scoped candidate set; and query refinement copies the
+original request when issuing alternative searches. The query-embedding cache
+stores vectors, not retrieval results, so each request still executes its own
+authorization-filtered search.
+
+The audit found that the lower-level
+`QdrantVectorStore.delete_by_document_id()` method previously filtered only by
+document ID. A colliding ID could therefore have removed points belonging to a
+different tenant or owner if this internal method were used in a multi-tenant
+deletion workflow. It now requires nonblank `tenant_id` and `owner_id` keyword
+arguments and combines all three values in the Qdrant delete filter. Those
+scope values must be passed from the authenticated service layer, never copied
+from client input or document metadata. Regression coverage uses the same
+document ID in another tenant and for another owner, and verifies both remain
+after the scoped delete.
+
+There is currently no public document-delete API route; this hardening protects
+the data-layer primitive before such a route is introduced. Any future route
+must authorize the principal first and pass the resulting tenant/owner scope.
+The code audit and local tests do not replace the live remote-Qdrant test from
+Task 17.23 or a deployment-wide review of every service integration.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

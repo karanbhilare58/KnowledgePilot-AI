@@ -85,23 +85,76 @@ def test_qdrant_search_rejects_wrong_query_vector_dimension():
     client.close()
 
 
-def test_qdrant_store_can_delete_all_chunks_for_one_document():
+def test_qdrant_store_deletes_document_only_inside_tenant_and_owner_scope():
     client = QdrantClient(":memory:")
     store = QdrantVectorStore(client, "test_chunks", vector_size=2)
-    first_chunk = make_chunk("a" * 64)
+    first_chunk = make_chunk("a" * 64).model_copy(
+        update={"tenant_id": "tenant-a", "owner_id": "owner-1"}
+    )
     second_chunk = make_chunk("b" * 64).model_copy(
-        update={"document_id": "another-document"}
+        update={
+            "document_id": "another-document",
+            "tenant_id": "tenant-a",
+            "owner_id": "owner-1",
+        }
+    )
+    same_document_other_tenant = make_chunk("c" * 64).model_copy(
+        update={"tenant_id": "tenant-b", "owner_id": "owner-1"}
+    )
+    same_document_other_owner = make_chunk("d" * 64).model_copy(
+        update={"tenant_id": "tenant-a", "owner_id": "owner-2"}
     )
 
     store.upsert(
-        [first_chunk, second_chunk],
-        [[1.0, 0.0], [0.0, 1.0]],
+        [
+            first_chunk,
+            second_chunk,
+            same_document_other_tenant,
+            same_document_other_owner,
+        ],
+        [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [-1.0, 0.0]],
     )
-    store.delete_by_document_id("document-123")
+    store.delete_by_document_id(
+        "document-123",
+        tenant_id="tenant-a",
+        owner_id="owner-1",
+    )
 
-    assert client.count("test_chunks").count == 1
-    remaining = store.search([0.0, 1.0], limit=1)
-    assert remaining[0].payload["document_id"] == "another-document"
+    assert client.count("test_chunks").count == 3
+    remaining = store.search([1.0, 0.0], limit=10)
+    assert {
+        (point.payload["document_id"], point.payload["tenant_id"], point.payload["owner_id"])
+        for point in remaining
+    } == {
+        ("another-document", "tenant-a", "owner-1"),
+        ("document-123", "tenant-b", "owner-1"),
+        ("document-123", "tenant-a", "owner-2"),
+    }
+    client.close()
+
+
+@pytest.mark.parametrize(
+    ("document_id", "tenant_id", "owner_id", "invalid_field"),
+    [
+        ("", "tenant-a", "owner-1", "document_id"),
+        ("document-123", "", "owner-1", "tenant_id"),
+        ("document-123", "tenant-a", "", "owner_id"),
+        ("document-123", "   ", "owner-1", "tenant_id"),
+    ],
+)
+def test_qdrant_delete_requires_nonblank_document_tenant_and_owner_scope(
+    document_id, tenant_id, owner_id, invalid_field
+):
+    client = QdrantClient(":memory:")
+    store = QdrantVectorStore(client, "test_chunks", vector_size=2)
+
+    with pytest.raises(ValueError, match=invalid_field):
+        store.delete_by_document_id(
+            document_id,
+            tenant_id=tenant_id,
+            owner_id=owner_id,
+        )
+
     client.close()
 
 
