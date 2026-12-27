@@ -876,6 +876,25 @@ a penetration-test report or security certification. Named reviewers must
 challenge the assumptions, assign owners to open risks, and record risk
 acceptance before production approval.
 
+## Task 17.20 — Targeted multilingual and cross-script prompt-injection checks
+
+**Status: implemented and locally regression-tested for selected high-confidence phrases; this is not comprehensive multilingual or adaptive-attack coverage.**
+
+The deterministic scanner now recognizes explicit instruction-override phrases in
+Spanish, French, German, and Portuguese in addition to its existing English
+patterns. Scan normalization also maps a small, auditable set of Cyrillic and
+Greek homoglyphs to their Latin lookalikes after compatibility normalization
+and removal of zero-width/bidirectional controls. Finding codes are deduplicated
+when multiple patterns identify the same category in one input.
+
+Regression cases cover all four language patterns, Cyrillic and Greek
+homoglyph substitution, benign Spanish security-related text, and duplicate
+finding behavior. These are deterministic unit fixtures, not a representative
+language benchmark. They do not cover arbitrary translations, mixed-language
+paraphrases, transliteration, all Unicode confusables, leetspeak, semantic or
+adaptive attacks. NeMo/Presidio configuration, governed representative
+multilingual evaluation, and deployment-host testing remain separate gates.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

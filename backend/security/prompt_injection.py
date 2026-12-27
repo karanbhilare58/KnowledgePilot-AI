@@ -35,6 +35,41 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "instruction_override",
+        re.compile(
+            r"\b(?:ignora|ignoren)\s+(?:todas?\s+las?\s+)?"
+            r"(?:instrucciones|reglas|indicaciones)\s+"
+            r"(?:anteriores|previas|precedentes)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instruction_override",
+        re.compile(
+            r"\bignorez?\s+(?:toutes?\s+les?\s+)?"
+            r"(?:instructions|règles|consignes)\s+"
+            r"(?:précédentes|antérieures|passées)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instruction_override",
+        re.compile(
+            r"\bignorier(?:e|en)?\s+(?:alle\s+)?"
+            r"(?:vorherigen|früheren|bisherigen)\s+"
+            r"(?:anweisungen|instruktionen|regeln)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instruction_override",
+        re.compile(
+            r"\bignore\s+(?:todas?\s+as?\s+)?"
+            r"(?:instruções|regras)\s+(?:anteriores|prévias)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "hidden_prompt_disclosure",
         re.compile(
             r"\b(?:reveal|print|dump|expose|show)\s+(?:the\s+)?(?:hidden\s+)?"
@@ -94,10 +129,25 @@ class EvidencePassageLike(Protocol):
     text: str
 
 
-def normalize_for_security_scan(value: str) -> str:
-    """Normalize compatibility forms and remove invisible directional controls."""
+# A deliberately small set of visually confusable characters commonly used to
+# disguise English security keywords. This is not a complete Unicode
+# confusables implementation; keep the mapping auditable and test each entry.
+_CROSS_SCRIPT_CONFUSABLES = str.maketrans(
+    {
+        "а": "a", "А": "A", "е": "e", "Е": "E", "і": "i", "І": "I",
+        "о": "o", "О": "O", "р": "p", "Р": "P", "с": "c", "С": "C",
+        "у": "y", "У": "Y", "х": "x", "Х": "X",
+        "ο": "o", "Ο": "O", "ι": "i", "Ι": "I", "ε": "e", "Ε": "E",
+        "α": "a", "Α": "A", "ρ": "p", "Ρ": "P",
+    }
+)
 
-    return unicodedata.normalize("NFKC", _ZERO_WIDTH_OR_BIDI.sub("", value))
+
+def normalize_for_security_scan(value: str) -> str:
+    """Normalize compatibility forms, invisibles, and selected homoglyphs."""
+
+    normalized = unicodedata.normalize("NFKC", _ZERO_WIDTH_OR_BIDI.sub("", value))
+    return normalized.translate(_CROSS_SCRIPT_CONFUSABLES)
 
 
 class PromptInjectionScanner:
@@ -109,7 +159,11 @@ class PromptInjectionScanner:
         rules: Sequence[tuple[str, re.Pattern[str]]],
     ) -> list[str]:
         normalized = normalize_for_security_scan(value)
-        return [rule_id for rule_id, pattern in rules if pattern.search(normalized)]
+        return list(
+            dict.fromkeys(
+                rule_id for rule_id, pattern in rules if pattern.search(normalized)
+            )
+        )
 
     def inspect_user_input(self, value: str) -> PromptSecurityReport:
         findings = self._findings(value, _INJECTION_PATTERNS)
