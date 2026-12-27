@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -222,6 +224,147 @@ def backup_audit_database(
         temporary_path.unlink(missing_ok=True)
 
     return destination_path
+
+
+class AuditBackupManifest(BaseModel):
+    """Bounded, privacy-safe checksum metadata for one audit snapshot."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    manifest_version: Literal[1] = 1
+    created_at: datetime
+    database_name: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    table_counts: dict[str, int]
+
+
+def _audit_backup_manifest_path(database: Path) -> Path:
+    return database.with_name(f"{database.name}.manifest.json")
+
+
+def _hash_private_audit_database(path: Path) -> tuple[int, str]:
+    """Return size and SHA-256 from an opened regular private file descriptor."""
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise ValueError("Audit backup file must be regular and owner-only")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return metadata.st_size, digest
+    finally:
+        os.close(descriptor)
+
+
+def create_audit_backup_manifest(
+    database: str | Path,
+    manifest_path: str | Path | None = None,
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """Create an atomic private manifest for a verified audit backup.
+
+    The manifest contains no event data or database path. Keep it under
+    separate access controls from the backup if it is used to detect tampering;
+    a checksum and manifest stored together are not a digital signature.
+    """
+
+    database_path = Path(database).expanduser()
+    table_counts = verify_audit_database(database_path)
+    size_bytes, digest = _hash_private_audit_database(database_path)
+    destination = (
+        Path(manifest_path).expanduser()
+        if manifest_path is not None
+        else _audit_backup_manifest_path(database_path)
+    )
+    _validate_private_database_path(destination, create_parent=False)
+    if destination.resolve() == database_path.resolve():
+        raise ValueError("Audit backup manifest path must differ from the database")
+    if (destination.exists() or destination.is_symlink()) and not overwrite:
+        raise FileExistsError("Audit backup manifest already exists")
+
+    manifest = AuditBackupManifest(
+        created_at=datetime.now(UTC),
+        database_name=database_path.name,
+        size_bytes=size_bytes,
+        sha256=digest,
+        table_counts=table_counts,
+    )
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(manifest.model_dump_json(indent=2))
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        if overwrite:
+            os.replace(temporary_path, destination)
+        else:
+            os.link(temporary_path, destination, follow_symlinks=False)
+            temporary_path.unlink()
+        directory_descriptor = os.open(
+            destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
+        try:
+            os.fsync(directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    return destination
+
+
+def verify_audit_backup_manifest(
+    database: str | Path, manifest_path: str | Path | None = None
+) -> dict[str, int]:
+    """Verify a backup's SHA-256 manifest and return its audit table counts."""
+
+    database_path = Path(database).expanduser()
+    manifest_file = (
+        Path(manifest_path).expanduser()
+        if manifest_path is not None
+        else _audit_backup_manifest_path(database_path)
+    )
+    _validate_private_database_path(manifest_file, create_parent=False)
+    if manifest_file.resolve() == database_path.resolve():
+        raise ValueError("Audit backup manifest path must differ from the database")
+    descriptor = os.open(
+        manifest_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise ValueError("Audit backup manifest must be regular and owner-only")
+        with os.fdopen(descriptor, "r", encoding="utf-8", closefd=False) as stream:
+            raw_manifest = stream.read(65_537)
+        if len(raw_manifest) > 65_536:
+            raise ValueError("Audit backup manifest exceeds the supported size")
+    finally:
+        os.close(descriptor)
+
+    try:
+        manifest = AuditBackupManifest.model_validate_json(raw_manifest)
+    except ValueError as exc:
+        raise ValueError("Audit backup manifest is invalid") from exc
+
+    table_counts = verify_audit_database(database_path)
+    size_bytes, digest = _hash_private_audit_database(database_path)
+    if (
+        manifest.database_name != database_path.name
+        or manifest.size_bytes != size_bytes
+        or not hmac.compare_digest(manifest.sha256, digest)
+        or manifest.table_counts != table_counts
+    ):
+        raise ValueError("Audit backup does not match its integrity manifest")
+    return table_counts
 
 
 def restore_audit_database(

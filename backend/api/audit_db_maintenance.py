@@ -9,7 +9,9 @@ from pathlib import Path
 
 from backend.api.audit import (
     backup_audit_database,
+    create_audit_backup_manifest,
     restore_audit_database,
+    verify_audit_backup_manifest,
     verify_audit_database,
 )
 
@@ -37,12 +39,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = commands.add_parser("verify", help="check integrity and required schema")
     verify.add_argument("--database", required=True, type=Path)
+    verify.add_argument("--manifest", type=Path, help="also verify a backup checksum manifest")
+
+    manifest = commands.add_parser(
+        "manifest", help="create a SHA-256 manifest for a verified audit backup"
+    )
+    manifest.add_argument("--database", required=True, type=Path)
+    manifest.add_argument("--manifest", type=Path, help="manifest destination (default: DATABASE.manifest.json)")
+    manifest.add_argument("--replace", action="store_true", help="replace an existing manifest")
 
     restore = commands.add_parser(
         "restore", help="atomically restore a verified snapshot to an offline database path"
     )
     restore.add_argument("--backup", required=True, type=Path)
     restore.add_argument("--destination", required=True, type=Path)
+    restore.add_argument("--manifest", type=Path, help="verify the snapshot manifest before restoring")
     restore.add_argument(
         "--replace",
         action="store_true",
@@ -84,8 +95,22 @@ def main(argv: list[str] | None = None) -> int:
             _print_counts(verify_audit_database(destination))
             return 0
 
+        if args.command == "manifest":
+            manifest_path = create_audit_backup_manifest(
+                args.database, args.manifest, overwrite=args.replace
+            )
+            print(f"Audit backup manifest created: {manifest_path}")
+            return 0
+
         if args.command == "verify":
-            _print_counts(verify_audit_database(args.database))
+            counts = (
+                verify_audit_backup_manifest(args.database, args.manifest)
+                if args.manifest is not None
+                else verify_audit_database(args.database)
+            )
+            if args.manifest is not None:
+                print("Audit backup manifest integrity: OK")
+            _print_counts(counts)
             return 0
 
         if args.command == "restore":
@@ -95,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+            if args.manifest is not None:
+                verify_audit_backup_manifest(args.backup, args.manifest)
             destination = restore_audit_database(
                 args.backup, args.destination, overwrite=args.replace
             )

@@ -651,9 +651,9 @@ existing destination requires explicit `--replace`.
 The CLI also requires an explicit `--confirm-offline` acknowledgement:
 
 ```bash
-.venv/bin/python -m backend.api.audit_db_maintenance restore \\
-  --backup "$BACKUP_FILE" \\
-  --destination "$SOURCE_DB" \\
+.venv/bin/python -m backend.api.audit_db_maintenance restore \
+  --backup "$BACKUP_FILE" \
+  --destination "$SOURCE_DB" \
   --replace --confirm-offline
 ```
 
@@ -665,6 +665,40 @@ idempotency retention must cover the backup/restore replay window. Local tests
 cover confirmation, overwrite protection, source integrity, sidecar refusal,
 atomic replacement and private file/directory permissions; no deployment host
 or encrypted off-host backup service has been exercised.
+
+## Task 17.14 — Audit backup integrity manifest
+
+**Status: SHA-256 manifest creation and verification implemented and locally tested; independent manifest protection and signed provenance remain deployment responsibilities.**
+
+`create_audit_backup_manifest()` writes an atomic, mode-`0600` JSON manifest
+beside the backup by default or to an explicitly supplied private directory.
+It records a format version, creation timestamp, backup basename, byte size,
+SHA-256 digest and aggregate counts for the three required audit tables. It
+contains no event payloads, request IDs, tenant IDs, owner IDs or PII categories.
+The writer uses no-clobber installation unless `--replace` is explicitly passed.
+
+Create and verify a manifest:
+
+```bash
+.venv/bin/python -m backend.api.audit_db_maintenance manifest \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE"
+.venv/bin/python -m backend.api.audit_db_maintenance verify \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE"
+```
+
+A restore can verify the manifest before replacing its destination by passing
+`--manifest "$MANIFEST_FILE"` together with `--confirm-offline` and, for an
+existing destination, `--replace`. Verification checks the database integrity,
+manifest schema, filename, byte size, SHA-256 and table counts before restore.
+Tests confirm that database changes after manifest creation are detected and
+that a mismatched manifest prevents replacement of the existing destination.
+
+A plain SHA-256 manifest is not a digital signature. An attacker who can modify
+both the backup and its manifest can recompute the digest. Keep manifests in a
+separately controlled, preferably immutable/off-host location; use a KMS-backed
+signature or equivalent trusted attestation when cryptographic authenticity is
+required. No signing key, encrypted backup target or remote immutable store is
+configured by this project.
 
 ## Security evaluation and operational gates
 

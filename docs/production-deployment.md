@@ -203,14 +203,18 @@ exist unless `--replace` is deliberately supplied.
 ```bash
 umask 077
 BACKUP_ROOT=/mnt/encrypted-backups/knowledgepilot
-install -d -m 0700 "$BACKUP_ROOT"
+MANIFEST_ROOT=/mnt/restricted-audit-manifests/knowledgepilot
+install -d -m 0700 "$BACKUP_ROOT" "$MANIFEST_ROOT"
 BACKUP_FILE="$BACKUP_ROOT/audit-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+MANIFEST_FILE="$MANIFEST_ROOT/$(basename "$BACKUP_FILE").manifest.json"
 SOURCE_DB="${UPLOAD_AUDIT_DB_PATH:-data/audit/upload_audit.sqlite3}"
 
 .venv/bin/python -m backend.api.audit_db_maintenance backup \
   --source "$SOURCE_DB" --destination "$BACKUP_FILE"
+.venv/bin/python -m backend.api.audit_db_maintenance manifest \
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE"
 .venv/bin/python -m backend.api.audit_db_maintenance verify \
-  --database "$BACKUP_FILE"
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE"
 ```
 
 Run the command as an identity that can read the source database and write to
@@ -218,7 +222,11 @@ the encrypted backup mount. The output contains table row counts only; it does
 not print audit event contents. A successful verification establishes SQLite
 integrity and the presence of the three required tables/column sets. It does
 not prove that the backup was copied off-host, encrypted by the storage layer,
-or retained according to policy.
+or retained according to policy. The checksum manifest is not a digital
+signature: store it under separately controlled, preferably immutable/off-host
+access controls. If an attacker can modify both files, they can recompute the
+checksum; use a trusted signature or KMS-backed attestation when authenticity is
+required.
 
 For a restore drill or recovery, stop every API process using the database and
 confirm every outbox worker has exited before replacing the live file. Preserve
@@ -230,9 +238,10 @@ installs it. Existing destinations require `--replace`; the CLI also requires
 `--confirm-offline` as an explicit operator acknowledgement:
 
 ```bash
-.venv/bin/python -m backend.api.audit_db_maintenance restore \\
-  --backup "$BACKUP_FILE" \\
-  --destination "$SOURCE_DB" \\
+.venv/bin/python -m backend.api.audit_db_maintenance restore \
+  --backup "$BACKUP_FILE" \
+  --manifest "$MANIFEST_FILE" \
+  --destination "$SOURCE_DB" \
   --replace --confirm-offline
 ```
 

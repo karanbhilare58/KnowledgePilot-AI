@@ -10,7 +10,9 @@ from backend.api.audit import (
     PiiSecurityAuditEvent,
     SQLiteUploadAuditStore,
     backup_audit_database,
+    create_audit_backup_manifest,
     restore_audit_database,
+    verify_audit_backup_manifest,
 )
 from backend.api.audit_db_maintenance import main
 
@@ -135,6 +137,7 @@ def test_restore_cli_requires_offline_confirmation_and_explicit_replace(
     backup = tmp_path / "backups" / "snapshot.sqlite3"
     backup_audit_database(source_database, backup)
     source_store.close()
+    manifest = create_audit_backup_manifest(backup)
 
     destination = tmp_path / "destination" / "events.sqlite3"
     destination_store = SQLiteUploadAuditStore(destination)
@@ -142,7 +145,15 @@ def test_restore_cli_requires_offline_confirmation_and_explicit_replace(
     destination_store.append_pii_alert(old_event)
     destination_store.close()
 
-    common = ["restore", "--backup", str(backup), "--destination", str(destination)]
+    common = [
+        "restore",
+        "--backup",
+        str(backup),
+        "--manifest",
+        str(manifest),
+        "--destination",
+        str(destination),
+    ]
     assert main([*common, "--replace"]) == 2
     assert "--confirm-offline" in capsys.readouterr().err
 
@@ -205,4 +216,100 @@ def test_restore_rejects_invalid_backup_before_creating_destination(tmp_path):
         restore_audit_database(backup, destination)
 
     assert not destination.parent.exists()
-    assert not destination.exists()\n
+    assert not destination.exists()
+
+
+def test_manifest_cli_creates_private_checksum_and_verify_reports_table_counts(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(30))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+
+    manifest_path = tmp_path / "manifests" / f"{backup.name}.manifest.json"
+    manifest_path.parent.mkdir(mode=0o700)
+    manifest_args = ["manifest", "--database", str(backup), "--manifest", str(manifest_path)]
+    assert main(manifest_args) == 0
+    assert manifest_path.exists()
+    assert stat.S_IMODE(manifest_path.stat().st_mode) == 0o600
+    manifest_contents = manifest_path.read_text(encoding="utf-8")
+    assert "sha256" in manifest_contents
+    assert "size_bytes" in manifest_contents
+    assert "table_counts" in manifest_contents
+    assert "tenant_id" not in manifest_contents
+    assert "request_id" not in manifest_contents
+
+    assert main(manifest_args) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert main([*manifest_args, "--replace"]) == 0
+    capsys.readouterr()
+
+    assert main(["verify", "--database", str(backup), "--manifest", str(manifest_path)]) == 0
+    output = capsys.readouterr().out
+    assert "Audit backup manifest integrity: OK" in output
+    assert "pii_audit_outbox: 1" in output
+    assert verify_audit_backup_manifest(backup, manifest_path)["pii_audit_outbox"] == 1
+
+
+def test_manifest_detects_backup_mismatch_after_database_changes(tmp_path):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(31))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    manifest = create_audit_backup_manifest(backup)
+
+    changed_store = SQLiteUploadAuditStore(backup)
+    changed_store.append_pii_alert(_event(32))
+    changed_store.close()
+
+    with pytest.raises(ValueError, match="does not match its integrity manifest"):
+        verify_audit_backup_manifest(backup, manifest)
+
+
+def test_restore_with_manifest_rejects_mismatch_before_replacing_destination(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(40))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    manifest = create_audit_backup_manifest(backup)
+
+    changed_store = SQLiteUploadAuditStore(backup)
+    changed_store.append_pii_alert(_event(41))
+    changed_store.close()
+
+    destination = tmp_path / "destination" / "events.sqlite3"
+    destination_store = SQLiteUploadAuditStore(destination)
+    original_event = _event(42)
+    destination_store.append_pii_alert(original_event)
+    destination_store.close()
+
+    result = main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(manifest),
+            "--destination",
+            str(destination),
+            "--replace",
+            "--confirm-offline",
+        ]
+    )
+
+    assert result == 1
+    assert "does not match its integrity manifest" in capsys.readouterr().err
+    destination_store = SQLiteUploadAuditStore(destination)
+    assert destination_store._connection.execute(
+        "SELECT event_id FROM pii_audit_outbox"
+    ).fetchone() == (original_event.event_id,)
+    destination_store.close()
