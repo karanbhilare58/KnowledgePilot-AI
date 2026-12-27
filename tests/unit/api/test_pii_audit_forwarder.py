@@ -68,13 +68,92 @@ def test_append_pii_alert_atomically_writes_local_event_and_outbox(tmp_path):
     assert "matched_value" not in row[1]
     assert "source_text" not in row[1]
     assert "contact@example.com" not in row[1]
-    assert store.pii_audit_delivery_stats() == {
-        "total": 1,
-        "delivered": 0,
-        "dead_lettered": 0,
-        "pending": 1,
-        "leased": 0,
-    }
+    stats = store.pii_audit_delivery_stats()
+    assert stats["total"] == 1
+    assert stats["delivered"] == 0
+    assert stats["dead_lettered"] == 0
+    assert stats["pending"] == 1
+    assert stats["leased"] == 0
+    assert stats["oldest_pending_age_seconds"] >= 0
+    assert stats["oldest_dead_letter_age_seconds"] == 0
+    assert stats["seconds_since_last_successful_delivery"] is None
+    assert stats["retry_ready"] == 1
+    assert stats["expired_leases"] == 0
+    store.close()
+
+
+def test_delivery_stats_include_backlog_age_retry_readiness_and_dead_letters(
+    tmp_path,
+):
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    pending = make_event()
+    dead_lettered = make_event()
+    delivered = make_event()
+    store.append_pii_alert(pending)
+    store.append_pii_alert(dead_lettered)
+    store.append_pii_alert(delivered)
+
+    now = datetime.now(UTC)
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET occurred_at = ?, next_attempt_at = ? "
+        "WHERE event_id = ?",
+        (
+            (now - timedelta(hours=2)).isoformat(),
+            (now - timedelta(seconds=2)).isoformat(),
+            dead_lettered.event_id,
+        ),
+    )
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET occurred_at = ?, next_attempt_at = ?, "
+        "locked_until = ? WHERE event_id = ?",
+        (
+            (now - timedelta(hours=1)).isoformat(),
+            (now - timedelta(seconds=2)).isoformat(),
+            (now - timedelta(seconds=1)).isoformat(),
+            pending.event_id,
+        ),
+    )
+    claimed_dead = store.claim_pii_audit_batch(limit=1, lease_seconds=120)
+    dead_event = next(
+        item for item in claimed_dead if item.event_id == dead_lettered.event_id
+    )
+    store.mark_pii_audit_delivery_failed(
+        dead_event.event_id, error_type="RuntimeError", max_attempts=1
+    )
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET dead_lettered_at = ? WHERE event_id = ?",
+        ((now - timedelta(minutes=2)).isoformat(), dead_lettered.event_id),
+    )
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET next_attempt_at = ? WHERE event_id = ?",
+        ((now + timedelta(hours=1)).isoformat(), pending.event_id),
+    )
+
+    claimed_delivered = store.claim_pii_audit_batch(limit=1, lease_seconds=120)
+    delivered_event = next(
+        item for item in claimed_delivered if item.event_id == delivered.event_id
+    )
+    store.mark_pii_audit_delivered(delivered_event.event_id)
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET delivered_at = ? WHERE event_id = ?",
+        ((now - timedelta(seconds=90)).isoformat(), delivered.event_id),
+    )
+    store._connection.execute(
+        "UPDATE pii_audit_outbox SET next_attempt_at = ? WHERE event_id = ?",
+        ((now - timedelta(seconds=2)).isoformat(), pending.event_id),
+    )
+
+    stats = store.pii_audit_delivery_stats()
+
+    assert stats["total"] == 3
+    assert stats["pending"] == 1
+    assert stats["delivered"] == 1
+    assert stats["dead_lettered"] == 1
+    assert stats["oldest_pending_age_seconds"] >= 3_590
+    assert stats["oldest_dead_letter_age_seconds"] >= 110
+    assert stats["seconds_since_last_successful_delivery"] >= 80
+    assert stats["retry_ready"] == 1
+    assert stats["expired_leases"] == 1
     store.close()
 
 

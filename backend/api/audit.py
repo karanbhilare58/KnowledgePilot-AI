@@ -7,6 +7,8 @@ import os
 import re
 import sqlite3
 import stat
+import tempfile
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -79,6 +81,147 @@ class UploadAuditStore(Protocol):
 
     def append_pii_alert(self, event: PiiSecurityAuditEvent) -> None:
         """Persist PII alert metadata or raise when persistence fails."""
+
+
+def _validate_private_database_path(path: Path, *, create_parent: bool) -> None:
+    """Require a regular 0600 database inside an owner-only directory."""
+
+    if create_parent:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.parent.is_symlink() or not path.parent.is_dir():
+        raise ValueError("Audit database directory must be a real directory")
+    if stat.S_IMODE(path.parent.stat().st_mode) & 0o077:
+        raise ValueError("Audit database directory must not grant group or other access")
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Audit database path must be a regular file")
+    if stat.S_IMODE(metadata.st_mode) & 0o077:
+        raise ValueError("Audit database file must not grant group or other access")
+
+
+def verify_audit_database(path: str | Path) -> dict[str, int]:
+    """Verify a private audit DB and return table counts without reading event data."""
+
+    database = Path(path).expanduser()
+    _validate_private_database_path(database, create_parent=False)
+    if not database.is_file():
+        raise ValueError("Audit database does not exist")
+
+    required_columns = {
+        "upload_audit_events": {
+            "sequence", "event_id", "occurred_at", "event_type", "request_id",
+            "tenant_id", "owner_id", "file_type", "http_status", "document_id",
+            "chunk_count",
+        },
+        "pii_security_audit_events": {
+            "sequence", "event_id", "occurred_at", "request_id", "tenant_id",
+            "owner_id", "surface", "resource_type", "resource_id", "alert_count",
+            "entity_count", "entity_types_json",
+        },
+        "pii_audit_outbox": {
+            "event_id", "occurred_at", "payload_json", "attempts",
+            "next_attempt_at", "locked_until", "delivered_at", "dead_lettered_at",
+            "last_error_type",
+        },
+    }
+    uri = f"{database.resolve().as_uri()}?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as connection:
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()
+            if integrity != ("ok",):
+                raise ValueError("Audit database integrity check failed")
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            counts: dict[str, int] = {}
+            for table, expected_columns in required_columns.items():
+                if table not in tables:
+                    raise ValueError(f"Audit database is missing required table: {table}")
+                actual_columns = {
+                    row[1] for row in connection.execute(f"PRAGMA table_info({table})")
+                }
+                if not expected_columns.issubset(actual_columns):
+                    raise ValueError(f"Audit database schema is incomplete: {table}")
+                counts[table] = int(
+                    connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                )
+            return counts
+    except sqlite3.DatabaseError as exc:
+        raise ValueError("Audit database is unreadable or failed integrity verification") from exc
+
+
+def backup_audit_database(
+    source: str | Path, destination: str | Path, *, overwrite: bool = False
+) -> Path:
+    """Create a consistent, atomic SQLite backup with restrictive permissions.
+
+    The SQLite backup API is used instead of copying the live database file.
+    The destination is written to a private temporary file and atomically
+    installed only after SQLite integrity and schema checks pass.
+    """
+
+    source_path = Path(source).expanduser()
+    destination_path = Path(destination).expanduser()
+    _validate_private_database_path(source_path, create_parent=False)
+    if not source_path.is_file():
+        raise ValueError("Source audit database does not exist")
+    _validate_private_database_path(destination_path, create_parent=True)
+    if source_path.resolve() == destination_path.resolve():
+        raise ValueError("Audit database backup destination must differ from source")
+    destination_exists = destination_path.exists() or destination_path.is_symlink()
+    if destination_exists and not overwrite:
+        raise FileExistsError(
+            "Audit database backup destination already exists; use --replace to replace it"
+        )
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination_path.name}.", suffix=".tmp", dir=destination_path.parent
+    )
+    os.close(descriptor)
+    temporary_path = Path(temporary_name)
+    source_uri = f"{source_path.resolve().as_uri()}?mode=ro"
+    try:
+        with (
+            closing(sqlite3.connect(source_uri, uri=True, timeout=5)) as source_connection,
+            closing(sqlite3.connect(temporary_path, timeout=5)) as backup_connection,
+        ):
+            source_connection.backup(backup_connection, pages=128, sleep=0.05)
+            integrity = backup_connection.execute("PRAGMA integrity_check").fetchone()
+            if integrity != ("ok",):
+                raise RuntimeError("SQLite backup failed its integrity check")
+        os.chmod(temporary_path, 0o600)
+        verify_audit_database(temporary_path)
+        file_descriptor = os.open(
+            temporary_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        )
+        try:
+            os.fsync(file_descriptor)
+        finally:
+            os.close(file_descriptor)
+        if overwrite:
+            os.replace(temporary_path, destination_path)
+        else:
+            # A hard link provides atomic no-clobber installation. Two backup
+            # jobs racing for the same name cannot silently replace one another.
+            os.link(temporary_path, destination_path, follow_symlinks=False)
+            temporary_path.unlink()
+        directory_descriptor = os.open(
+            destination_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
+        try:
+            os.fsync(directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    return destination_path
 
 
 class SQLiteUploadAuditStore:
@@ -397,9 +540,11 @@ class SQLiteUploadAuditStore:
             )
             return False
 
-    def pii_audit_delivery_stats(self) -> dict[str, int]:
-        """Return aggregate delivery counts without disclosing event metadata."""
+    def pii_audit_delivery_stats(self) -> dict[str, int | None]:
+        """Return aggregate delivery metrics without exposing event-level data."""
 
+        now = datetime.now(UTC)
+        now_text = now.isoformat(timespec="microseconds")
         with self._lock:
             if self._closed:
                 raise RuntimeError("Audit store is closed")
@@ -409,15 +554,48 @@ class SQLiteUploadAuditStore:
                     COUNT(*) AS total,
                     SUM(CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END),
                     SUM(CASE WHEN dead_lettered_at IS NOT NULL THEN 1 ELSE 0 END),
-                    SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN delivered_at IS NULL
+                              AND dead_lettered_at IS NULL THEN 1 ELSE 0 END),
                     SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL
-                              AND locked_until > ? THEN 1 ELSE 0 END)
+                              AND locked_until > ? THEN 1 ELSE 0 END),
+                    MIN(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL
+                             THEN occurred_at END),
+                    MIN(dead_lettered_at),
+                    MAX(delivered_at),
+                    SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL
+                              AND next_attempt_at <= ?
+                              AND (locked_until IS NULL OR locked_until <= ?)
+                             THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN delivered_at IS NULL AND dead_lettered_at IS NULL
+                              AND locked_until IS NOT NULL AND locked_until <= ?
+                             THEN 1 ELSE 0 END)
                 FROM pii_audit_outbox
                 """,
-                (datetime.now(UTC).isoformat(timespec="microseconds"),),
+                (now_text, now_text, now_text, now_text),
             ).fetchone()
-            keys = ("total", "delivered", "dead_lettered", "pending", "leased")
-            return {key: int(value or 0) for key, value in zip(keys, row, strict=True)}
+
+        def age_seconds(timestamp: str | None) -> int:
+            if timestamp is None:
+                return 0
+            occurred_at = datetime.fromisoformat(timestamp)
+            if occurred_at.tzinfo is None:
+                occurred_at = occurred_at.replace(tzinfo=UTC)
+            return max(0, int((now - occurred_at.astimezone(UTC)).total_seconds()))
+
+        return {
+            "total": int(row[0] or 0),
+            "delivered": int(row[1] or 0),
+            "dead_lettered": int(row[2] or 0),
+            "pending": int(row[3] or 0),
+            "leased": int(row[4] or 0),
+            "oldest_pending_age_seconds": age_seconds(row[5]),
+            "oldest_dead_letter_age_seconds": age_seconds(row[6]),
+            "seconds_since_last_successful_delivery": (
+                age_seconds(row[7]) if row[7] is not None else None
+            ),
+            "retry_ready": int(row[8] or 0),
+            "expired_leases": int(row[9] or 0),
+        }
 
     def append_pii_alert(self, event: PiiSecurityAuditEvent) -> None:
         """Commit only categorized PII alert metadata, never source content."""

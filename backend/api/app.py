@@ -12,7 +12,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -219,6 +219,24 @@ class ConversationTurnResponse(BaseModel):
     idempotency_replayed: bool = False
 
 
+class PiiAuditDeliveryStatus(BaseModel):
+    """Aggregate outbox state for explicitly authorized security operators."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    forwarding_configured: bool
+    total: int = Field(ge=0)
+    delivered: int = Field(ge=0)
+    dead_lettered: int = Field(ge=0)
+    pending: int = Field(ge=0)
+    leased: int = Field(ge=0)
+    oldest_pending_age_seconds: int = Field(ge=0)
+    oldest_dead_letter_age_seconds: int = Field(ge=0)
+    seconds_since_last_successful_delivery: int | None = Field(default=None, ge=0)
+    retry_ready: int = Field(ge=0)
+    expired_leases: int = Field(ge=0)
+
+
 def _sse_event(event: str, payload: dict[str, object]) -> str:
     """Serialize one server-sent event with compact JSON data."""
 
@@ -410,6 +428,7 @@ def create_app(
     api_rate_limit: int = 300,
     api_rate_window_seconds: int = 60,
     upload_audit_store: UploadAuditStore | None = None,
+    pii_audit_forwarding_enabled: bool = False,
 ) -> FastAPI:
     """Create a secured API; no default/anonymous authenticator is provided."""
 
@@ -479,6 +498,7 @@ def create_app(
     app.state.answer_service = answer_service
     app.state.document_ingestion_service = document_ingestion_service
     app.state.upload_audit_store = upload_audit_store
+    app.state.pii_audit_forwarding_enabled = pii_audit_forwarding_enabled
     upload_limiter = _SlidingWindowRateLimiter(
         upload_rate_limit, upload_rate_window_seconds
     )
@@ -548,6 +568,122 @@ def create_app(
     @app.get("/health", tags=["health"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get(
+        "/v1/admin/security-audit/delivery",
+        response_model=PiiAuditDeliveryStatus,
+        tags=["security-audit"],
+        summary="Read aggregate PII audit delivery counters",
+    )
+    def pii_audit_delivery_status(
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+    ) -> PiiAuditDeliveryStatus:
+        """Expose aggregate delivery health only to security-audit operators."""
+
+        if "security:audit:read" not in principal.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permission to read security audit status",
+            )
+        audit_store = app.state.upload_audit_store
+        stats_reader = getattr(audit_store, "pii_audit_delivery_stats", None)
+        if not callable(stats_reader):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="PII audit delivery status is unavailable",
+            )
+        try:
+            stats = stats_reader()
+            return PiiAuditDeliveryStatus(
+                forwarding_configured=app.state.pii_audit_forwarding_enabled,
+                **stats,
+            )
+        except Exception as exc:
+            logger.exception(
+                "pii_audit_delivery_status_read_failed",
+                extra={"operator_subject": principal.subject},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="PII audit delivery status is unavailable",
+            ) from exc
+
+    @app.get(
+        "/metrics/security-audit",
+        response_class=PlainTextResponse,
+        tags=["security-audit"],
+        summary="Scrape aggregate PII audit delivery metrics",
+    )
+    def pii_audit_delivery_metrics(
+        principal: AuthenticatedPrincipal = Depends(get_principal),  # noqa: B008
+    ) -> PlainTextResponse:
+        """Expose low-cardinality Prometheus metrics to audit operators."""
+
+        snapshot = pii_audit_delivery_status(principal)
+        samples = [
+            (
+                "knowledgepilot_pii_audit_forwarding_configured",
+                int(snapshot.forwarding_configured),
+            ),
+            ("knowledgepilot_pii_audit_outbox_rows", snapshot.total),
+            (
+                'knowledgepilot_pii_audit_outbox_events{state="delivered"}',
+                snapshot.delivered,
+            ),
+            (
+                'knowledgepilot_pii_audit_outbox_events{state="dead_lettered"}',
+                snapshot.dead_lettered,
+            ),
+            (
+                'knowledgepilot_pii_audit_outbox_events{state="pending"}',
+                snapshot.pending,
+            ),
+            (
+                'knowledgepilot_pii_audit_outbox_events{state="leased"}',
+                snapshot.leased,
+            ),
+            ("knowledgepilot_pii_audit_retry_ready_events", snapshot.retry_ready),
+            ("knowledgepilot_pii_audit_expired_leases", snapshot.expired_leases),
+            (
+                "knowledgepilot_pii_audit_oldest_pending_age_seconds",
+                snapshot.oldest_pending_age_seconds,
+            ),
+            (
+                "knowledgepilot_pii_audit_oldest_dead_letter_age_seconds",
+                snapshot.oldest_dead_letter_age_seconds,
+            ),
+            (
+                "knowledgepilot_pii_audit_seconds_since_last_successful_delivery",
+                (
+                    snapshot.seconds_since_last_successful_delivery
+                    if snapshot.seconds_since_last_successful_delivery is not None
+                    else -1
+                ),
+            ),
+        ]
+        lines = [
+            "# HELP knowledgepilot_pii_audit_forwarding_configured Whether a SIEM endpoint is configured (1) or not (0).",
+            "# TYPE knowledgepilot_pii_audit_forwarding_configured gauge",
+            "# HELP knowledgepilot_pii_audit_outbox_rows Total rows retained in the PII audit outbox.",
+            "# TYPE knowledgepilot_pii_audit_outbox_rows gauge",
+            "# HELP knowledgepilot_pii_audit_outbox_events Events in each PII audit outbox state.",
+            "# TYPE knowledgepilot_pii_audit_outbox_events gauge",
+            "# HELP knowledgepilot_pii_audit_retry_ready_events Pending events currently eligible for another delivery attempt.",
+            "# TYPE knowledgepilot_pii_audit_retry_ready_events gauge",
+            "# HELP knowledgepilot_pii_audit_expired_leases Pending events whose lease has expired.",
+            "# TYPE knowledgepilot_pii_audit_expired_leases gauge",
+            "# HELP knowledgepilot_pii_audit_oldest_pending_age_seconds Age of the oldest pending event; zero when none exist.",
+            "# TYPE knowledgepilot_pii_audit_oldest_pending_age_seconds gauge",
+            "# HELP knowledgepilot_pii_audit_oldest_dead_letter_age_seconds Age of the oldest dead-letter event; zero when none exist.",
+            "# TYPE knowledgepilot_pii_audit_oldest_dead_letter_age_seconds gauge",
+            "# HELP knowledgepilot_pii_audit_seconds_since_last_successful_delivery Seconds since last 2xx acknowledgement; -1 means none recorded.",
+            "# TYPE knowledgepilot_pii_audit_seconds_since_last_successful_delivery gauge",
+        ]
+        lines.extend(f"{name} {value}" for name, value in samples)
+        return PlainTextResponse(
+            content="\n".join(lines) + "\n",
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     @app.post(
         "/v1/search",

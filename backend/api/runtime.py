@@ -141,13 +141,9 @@ def _build_pii_audit_forwarder(
     max_attempts = int(os.getenv("PII_AUDIT_FORWARD_MAX_ATTEMPTS", "8"))
 
     if not 0.1 <= timeout_seconds <= 60:
-        raise ValueError(
-            "PII_AUDIT_FORWARD_TIMEOUT_SECONDS must be between 0.1 and 60"
-        )
+        raise ValueError("PII_AUDIT_FORWARD_TIMEOUT_SECONDS must be between 0.1 and 60")
     if not 0.1 <= poll_interval_seconds <= 300:
-        raise ValueError(
-            "PII_AUDIT_FORWARD_POLL_SECONDS must be between 0.1 and 300"
-        )
+        raise ValueError("PII_AUDIT_FORWARD_POLL_SECONDS must be between 0.1 and 300")
     if not 1 <= batch_size <= 500:
         raise ValueError("PII_AUDIT_FORWARD_BATCH_SIZE must be between 1 and 500")
     if not 1 <= max_attempts <= 100:
@@ -323,6 +319,7 @@ def create_app_from_environment() -> FastAPI:
             upload_rate_limit=int(os.getenv("DOCUMENT_UPLOADS_PER_HOUR", "10")),
             api_rate_limit=int(os.getenv("API_REQUESTS_PER_MINUTE", "300")),
             upload_audit_store=upload_audit_store,
+            pii_audit_forwarding_enabled=pii_audit_forwarder is not None,
         )
         app.add_event_handler("shutdown", qdrant_client.close)
         app.add_event_handler("shutdown", conversation_store.close)

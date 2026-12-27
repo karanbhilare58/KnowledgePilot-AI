@@ -123,10 +123,18 @@ sent.
   deduplicate that key: delivery is **at least once**, not exactly once. Only a
   successful 2xx response marks an event delivered. Network/HTTP failures are
   retried with bounded exponential backoff and eventually dead-lettered after
-  `PII_AUDIT_FORWARD_MAX_ATTEMPTS`. The store exposes aggregate counters via
-  `pii_audit_delivery_stats()`, but this implementation does not add an admin
-  HTTP metrics endpoint; connect that method and dead-letter rows to an operator
-  monitor. The local event remains authoritative
+  `PII_AUDIT_FORWARD_MAX_ATTEMPTS`. Operators can read aggregate delivery
+  counters from `GET /v1/admin/security-audit/delivery`; the caller must have the
+  dedicated `security:audit:read` JWT scope. The response contains counts,
+  oldest pending/dead-letter ages, retry-ready count, expired leases, time since
+  last successful delivery, and a `forwarding_configured` flag only—not event IDs,
+  tenant/owner identifiers or PII metadata. `/metrics/security-audit` exposes the
+  same low-cardinality signals in Prometheus text exposition format and uses the
+  same bearer scope. Configure the scraper with a dedicated short-lived bearer
+  credential whose JWT carries `security:audit:read`; do not embed secrets in
+  scrape URLs or commit them to the repository. Alert on any dead-letter event,
+  expired lease, sustained pending-age growth, or unexpected absence of successful
+  delivery. The local event remains authoritative
   even while the remote endpoint is unavailable. Do not put matched PII, source
   text, redacted text, or credentials in the receiver payload. The payload
   contains request/tenant/owner/resource identifiers, processing surface,
@@ -157,6 +165,139 @@ sent.
 - Keep the evidence gate uncalibrated and fail-closed until representative,
   untouched answerable/unanswerable holdouts justify false-acceptance and
   false-abstention trade-offs.
+
+## Audit database backup and restore
+
+The audit database contains request, tenant, owner and resource identifiers as
+well as PII alert categories. Treat the database and every backup as
+confidential security data. Store backups on an encrypted, access-controlled
+volume or backup service; retain an independent off-host copy. The application
+database directory and database file must remain owner-only (`0700` and
+`0600`). The maintenance command enforces these modes and rejects symlinks,
+non-regular files, malformed databases and incomplete audit schemas.
+
+Create backups through SQLite's online backup API. Do not use `cp` against a
+live SQLite database: the backup API produces a consistent snapshot and the
+command writes a private temporary file, checks `PRAGMA integrity_check`, then
+atomically installs the finished backup. The destination must not already
+exist unless `--replace` is deliberately supplied.
+
+```bash
+umask 077
+BACKUP_ROOT=/mnt/encrypted-backups/knowledgepilot
+install -d -m 0700 "$BACKUP_ROOT"
+BACKUP_FILE="$BACKUP_ROOT/audit-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+SOURCE_DB="${UPLOAD_AUDIT_DB_PATH:-data/audit/upload_audit.sqlite3}"
+
+.venv/bin/python -m backend.api.audit_db_maintenance backup \
+  --source "$SOURCE_DB" --destination "$BACKUP_FILE"
+.venv/bin/python -m backend.api.audit_db_maintenance verify \
+  --database "$BACKUP_FILE"
+```
+
+Run the command as an identity that can read the source database and write to
+the encrypted backup mount. The output contains table row counts only; it does
+not print audit event contents. A successful verification establishes SQLite
+integrity and the presence of the three required tables/column sets. It does
+not prove that the backup was copied off-host, encrypted by the storage layer,
+or retained according to policy.
+
+For a restore drill or recovery, stop every API process using the database and
+confirm the outbox worker has stopped before replacing the live file. First
+verify the selected backup with the command above. Preserve the current file,
+install the verified backup as a new `0600` file in the configured database's
+`0700` directory, set ownership to the API service account, and atomically
+rename it into place. Verify the restored file again before restarting the API.
+Then check the aggregate audit delivery endpoint, confirm pending/dead-letter
+counts, and verify that the receiver is accepting events. Never restore over an
+active SQLite database or copy only one of its internal tables.
+
+A restore rolls the local ledger and outbox back to the backup point. Events
+successfully delivered after that point may be sent again after recovery;
+receiver-side `Idempotency-Key` retention must therefore outlive the maximum
+backup/restore replay window. A valid SQLite backup is not proof of SIEM
+completeness. Perform periodic restore drills against an isolated target and
+record measured recovery-point and recovery-time objectives. Do not claim
+backup coverage or restore readiness until an actual off-host restore has
+been exercised.
+
+### Prometheus scrape and alert rules
+
+The API's Prometheus endpoint is protected by the same bearer JWT as the JSON
+status endpoint. Provision a dedicated token whose verified claims include
+`security:audit:read`; store the complete token in a file readable only by the
+Prometheus service account. Do not place it in a URL, a world-readable config,
+or source control.
+
+Example scrape job (replace the host and credential path):
+
+```yaml
+scrape_configs:
+  - job_name: knowledgepilot-security-audit
+    scheme: https
+    metrics_path: /metrics/security-audit
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["api.example.com"]
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/knowledgepilot-audit.jwt
+```
+
+Prometheus supports bearer credentials loaded from a protected credentials file:
+[Prometheus HTTP configuration reference](https://prometheus.io/docs/prometheus/latest/configuration/configuration/).
+Validate the final configuration with `promtool check config` on the monitoring
+host. The application emits `-1` for
+`knowledgepilot_pii_audit_seconds_since_last_successful_delivery` when no
+successful delivery has ever been recorded.
+
+Example alert rules:
+
+```yaml
+groups:
+  - name: knowledgepilot-pii-audit
+    rules:
+      - alert: KnowledgePilotPiiAuditDeadLetter
+        expr: knowledgepilot_pii_audit_outbox_events{state="dead_lettered"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PII audit events are dead-lettered
+          description: Inspect the audit outbox and receiver availability.
+
+      - alert: KnowledgePilotPiiAuditExpiredLease
+        expr: knowledgepilot_pii_audit_expired_leases > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: PII audit delivery leases have expired
+          description: Check dispatcher health and receiver latency.
+
+      - alert: KnowledgePilotPiiAuditBacklogAge
+        expr: knowledgepilot_pii_audit_forwarding_configured == 1 and knowledgepilot_pii_audit_oldest_pending_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PII audit backlog is aging
+          description: Pending audit events are older than the example five-minute threshold.
+
+      - alert: KnowledgePilotPiiAuditDeliveryStalled
+        expr: knowledgepilot_pii_audit_forwarding_configured == 1 and knowledgepilot_pii_audit_outbox_events{state="pending"} > 0 and (knowledgepilot_pii_audit_seconds_since_last_successful_delivery == -1 or knowledgepilot_pii_audit_seconds_since_last_successful_delivery > 600)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: PII audit forwarding has no recent successful delivery
+          description: Pending events exist without a recent 2xx receiver acknowledgement.
+```
+
+These thresholds are operational starting points, not service-level objectives.
+Tune them to the receiver's availability, expected event volume and required
+audit-delivery latency. Route critical alerts to an owned on-call destination;
+a Prometheus rule without Alertmanager routing does not notify an operator.
 
 ## Live Qdrant integration check
 

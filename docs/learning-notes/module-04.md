@@ -427,8 +427,15 @@ seconds (the default configuration uses 180 seconds). HTTP timeouts apply to
 network phases, not a strict overall wall-clock limit, so duplicate sends remain
 possible and receiver idempotency is required. On shutdown, the audit database is
 kept open if the worker outlives its bounded join. The forwarder is not started
-when no endpoint is configured. `pii_audit_delivery_stats()` exposes local
-aggregate counters; no admin HTTP metrics endpoint is included.
+when no endpoint is configured. The protected
+`GET /v1/admin/security-audit/delivery` endpoint exposes aggregate delivery
+counters, oldest pending/dead-letter ages, retry readiness, expired leases and
+last-success age to principals with the dedicated `security:audit:read` scope.
+`GET /metrics/security-audit` exposes those same low-cardinality gauges using
+Prometheus text exposition format and the same JWT scope. Neither endpoint
+exposes event IDs, tenant/owner identifiers or PII metadata. Configure a scraper
+with a dedicated short-lived bearer credential; alert on any dead letter or
+expired lease, sustained pending-age growth, and unexpected delivery inactivity.
 
 This implementation targets one host with a local SQLite ledger. Do not share
 that database file between production hosts; a multi-replica deployment needs a
@@ -438,8 +445,9 @@ This is a restrictive-permission, single-host SQLite ledger, not a tamper-proof
 or multi-replica audit service. The HTTP delivery mechanism is implemented but
 is not considered operationally complete until a real SIEM endpoint is
 configured and verified, dead-letter monitoring is assigned, immutable remote
-retention is reviewed, and backup/restore is tested. Do not treat a local
-SQLite write or a successful mock-sink test as completion of those gates.
+retention is reviewed, and the local backup/restore tooling is exercised against
+the deployment's encrypted off-host backup target. Do not treat a local SQLite
+write or a successful mock-sink test as completion of those gates.
 
 Configure the feature explicitly in the runtime environment:
 
@@ -532,6 +540,36 @@ failure when a feature is enabled prevents the API from starting; request-time
 policy/worker failures deny the affected operation. The optional sidecars are
 local workers in this implementation; multi-replica deployments must provision
 and health-check each replica's isolated environment.
+
+## Task 17.10 — Audit database backup and restore tooling
+
+**Status: online backup and integrity-verification utility implemented and locally tested; deployment recovery remains unverified.**
+
+`backend.api.audit` provides `backup_audit_database()` and
+`verify_audit_database()`. The backup function uses SQLite's online backup API
+to capture a consistent snapshot instead of copying the live database file. It
+writes a mode-`0600` temporary file in a mode-`0700` destination directory,
+checks SQLite integrity and the required audit schema, then installs the result
+atomically. By default it refuses to overwrite an existing backup; replacement
+requires an explicit opt-in. The verifier opens the database read-only and
+reports only table row counts, never event content.
+
+Run the operator commands from the repository root:
+
+```bash
+.venv/bin/python -m backend.api.audit_db_maintenance backup --source data/audit/upload_audit.sqlite3 --destination /protected/encrypted-backups/knowledgepilot/audit-snapshot.sqlite3
+.venv/bin/python -m backend.api.audit_db_maintenance verify --database /protected/encrypted-backups/knowledgepilot/audit-snapshot.sqlite3
+```
+
+The utility does not encrypt the backup itself. Use an encrypted destination
+volume or backup service with restrictive access and an independent off-host
+copy. A restore must stop all API processes and outbox workers before replacing
+the live file. Restoring an older snapshot can replay events already delivered
+after that snapshot; receiver idempotency retention must cover the restore
+window. Unit tests validate snapshot consistency, permissions, no-clobber
+behavior, integrity/schema checks and the CLI path. They do not validate the
+deployment backup service, encryption, off-host retention, recovery objectives
+or a target-host restore drill.
 
 ## Security evaluation and operational gates
 

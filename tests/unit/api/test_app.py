@@ -14,7 +14,7 @@ from backend.api import (
     create_app,
 )
 from backend.api.app import _conversation_turn_request_hash
-from backend.api.audit import SQLiteUploadAuditStore
+from backend.api.audit import PiiSecurityAuditEvent, SQLiteUploadAuditStore
 from backend.conversations import SQLiteConversationStore
 from backend.generation.schema import (
     AnswerClaim,
@@ -99,6 +99,12 @@ class StaticTokenVerifier:
                 subject="reader-2",
                 tenant_id="tenant-a",
                 scopes=frozenset({"conversations:read", "conversations:write"}),
+            )
+        if token == "security-audit-token":
+            return AuthenticatedPrincipal(
+                subject="security-operator-1",
+                tenant_id="tenant-a",
+                scopes=frozenset({"security:audit:read"}),
             )
         raise AuthenticationError("invalid token")
 
@@ -253,6 +259,161 @@ def test_health_route_is_public_and_contains_no_identity_data(api_setup):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_pii_audit_delivery_status_requires_dedicated_scope(tmp_path):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit.sqlite3")
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        upload_audit_store=audit_store,
+    )
+
+    with TestClient(app) as client:
+        anonymous = client.get("/v1/admin/security-audit/delivery")
+        regular_user = client.get(
+            "/v1/admin/security-audit/delivery",
+            headers={"Authorization": "Bearer owner-token"},
+        )
+        operator = client.get(
+            "/v1/admin/security-audit/delivery",
+            headers={"Authorization": "Bearer security-audit-token"},
+        )
+
+    assert anonymous.status_code == 401
+    assert regular_user.status_code == 403
+    assert operator.status_code == 200
+    assert operator.json() == {
+        "forwarding_configured": False,
+        "total": 0,
+        "delivered": 0,
+        "dead_lettered": 0,
+        "pending": 0,
+        "leased": 0,
+        "oldest_pending_age_seconds": 0,
+        "oldest_dead_letter_age_seconds": 0,
+        "seconds_since_last_successful_delivery": None,
+        "retry_ready": 0,
+        "expired_leases": 0,
+    }
+    audit_store.close()
+
+
+def test_pii_audit_delivery_status_returns_aggregate_counts_only(tmp_path):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit.sqlite3")
+    audit_store.append_pii_alert(
+        PiiSecurityAuditEvent(
+            request_id="request-1",
+            tenant_id="tenant-private",
+            owner_id="owner-private",
+            surface="user_input",
+            resource_type="conversation_turn",
+            resource_id="conversation-1",
+            alert_count=1,
+            entity_count=1,
+            entity_types=["EMAIL_ADDRESS"],
+        )
+    )
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        upload_audit_store=audit_store,
+        pii_audit_forwarding_enabled=True,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/v1/admin/security-audit/delivery",
+            headers={"Authorization": "Bearer security-audit-token"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["forwarding_configured"] is True
+    assert payload["total"] == 1
+    assert payload["delivered"] == 0
+    assert payload["dead_lettered"] == 0
+    assert payload["pending"] == 1
+    assert payload["leased"] == 0
+    assert payload["oldest_pending_age_seconds"] >= 0
+    assert payload["oldest_dead_letter_age_seconds"] == 0
+    assert payload["seconds_since_last_successful_delivery"] is None
+    assert payload["retry_ready"] == 1
+    assert payload["expired_leases"] == 0
+    assert "tenant-private" not in response.text
+    assert "owner-private" not in response.text
+    audit_store.close()
+
+
+def test_pii_audit_delivery_status_returns_503_without_audit_store():
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/v1/admin/security-audit/delivery",
+            headers={"Authorization": "Bearer security-audit-token"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "PII audit delivery status is unavailable"
+
+
+def test_prometheus_security_audit_metrics_require_scope_and_hide_event_details(
+    tmp_path,
+):
+    audit_store = SQLiteUploadAuditStore(tmp_path / "audit.sqlite3")
+    audit_store.append_pii_alert(
+        PiiSecurityAuditEvent(
+            request_id="private-request",
+            tenant_id="private-tenant",
+            owner_id="private-owner",
+            surface="user_input",
+            resource_type="conversation_turn",
+            resource_id="private-conversation",
+            alert_count=1,
+            entity_count=1,
+            entity_types=["EMAIL_ADDRESS"],
+        )
+    )
+    app = create_app(
+        RecordingRetriever(),
+        StaticTokenVerifier(),
+        TenantOwnerDocumentPolicy(),
+        upload_audit_store=audit_store,
+        pii_audit_forwarding_enabled=True,
+    )
+
+    with TestClient(app) as client:
+        forbidden = client.get(
+            "/metrics/security-audit",
+            headers={"Authorization": "Bearer owner-token"},
+        )
+        response = client.get(
+            "/metrics/security-audit",
+            headers={"Authorization": "Bearer security-audit-token"},
+        )
+
+    assert forbidden.status_code == 403
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain; version=0.0.4")
+    assert "knowledgepilot_pii_audit_forwarding_configured 1" in response.text
+    assert 'knowledgepilot_pii_audit_outbox_events{state="pending"} 1' in response.text
+    assert "knowledgepilot_pii_audit_retry_ready_events 1" in response.text
+    assert (
+        "knowledgepilot_pii_audit_seconds_since_last_successful_delivery -1"
+        in response.text
+    )
+    assert "private-request" not in response.text
+    assert "private-tenant" not in response.text
+    assert "private-owner" not in response.text
+    assert "private-conversation" not in response.text
+    audit_store.close()
 
 
 def test_api_responses_include_security_and_no_store_headers(api_setup):
