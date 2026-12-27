@@ -540,6 +540,43 @@ class SQLiteUploadAuditStore:
             )
             return False
 
+    def redrive_dead_lettered_pii_audit(
+        self, *, event_id: str | None = None
+    ) -> int:
+        """Requeue dead-lettered events after an operator resolves the cause.
+
+        The immutable event ID and payload are retained so the receiver's
+        idempotency contract still protects events it may have accepted before
+        the original acknowledgement was lost.
+        """
+
+        now_text = datetime.now(UTC).isoformat(timespec="microseconds")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Audit store is closed")
+            if event_id is None:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE pii_audit_outbox
+                    SET attempts = 0, next_attempt_at = ?, locked_until = NULL,
+                        dead_lettered_at = NULL, last_error_type = NULL
+                    WHERE dead_lettered_at IS NOT NULL AND delivered_at IS NULL
+                    """,
+                    (now_text,),
+                )
+            else:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE pii_audit_outbox
+                    SET attempts = 0, next_attempt_at = ?, locked_until = NULL,
+                        dead_lettered_at = NULL, last_error_type = NULL
+                    WHERE event_id = ? AND dead_lettered_at IS NOT NULL
+                      AND delivered_at IS NULL
+                    """,
+                    (now_text, event_id),
+                )
+            return int(cursor.rowcount)
+
     def pii_audit_delivery_stats(self) -> dict[str, int | None]:
         """Return aggregate delivery metrics without exposing event-level data."""
 

@@ -14,6 +14,7 @@ from backend.api.audit import PiiSecurityAuditEvent, SQLiteUploadAuditStore
 from backend.api.pii_audit_forwarder import (
     HttpPiiAuditSink,
     PiiAuditOutboxForwarder,
+    PiiAuditPermanentDeliveryError,
     validate_pii_audit_sink_url,
 )
 
@@ -359,6 +360,133 @@ def test_http_sink_sends_bearer_token_and_idempotency_key_without_source_content
     assert "source_text" not in payload
     assert "matched_value" not in payload
     sink.close()
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403, 409, 422])
+def test_permanent_receiver_rejection_dead_letters_without_retry(
+    tmp_path, status_code
+):
+    request_count = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        return httpx.Response(status_code, text="do not persist this receiver body")
+
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    event = make_event()
+    store.append_pii_alert(event)
+    sink = HttpPiiAuditSink(
+        "https://audit.example.com/v1/events",
+        "test-bearer-token",
+        transport=httpx.MockTransport(handler),
+    )
+    dispatcher = PiiAuditOutboxForwarder(store, sink, max_attempts=8)
+
+    result = dispatcher.dispatch_once()
+
+    assert result == {"claimed": 1, "delivered": 0, "retried": 0, "dead_lettered": 1}
+    assert request_count == 1
+    row = store._connection.execute(
+        "SELECT attempts, last_error_type, dead_lettered_at "
+        "FROM pii_audit_outbox WHERE event_id = ?",
+        (event.event_id,),
+    ).fetchone()
+    assert row[0] == 1
+    assert row[1] == PiiAuditPermanentDeliveryError.__name__
+    assert row[2] is not None
+    assert "do not persist this receiver body" not in str(row)
+    dispatcher.stop()
+    store.close()
+
+
+@pytest.mark.parametrize("status_code", [408, 425, 429, 500, 502, 503])
+def test_transient_receiver_status_uses_bounded_retry_policy(tmp_path, status_code):
+    request_count = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        return httpx.Response(status_code)
+
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    event = make_event()
+    store.append_pii_alert(event)
+    sink = HttpPiiAuditSink(
+        "https://audit.example.com/v1/events",
+        "test-bearer-token",
+        transport=httpx.MockTransport(handler),
+    )
+    dispatcher = PiiAuditOutboxForwarder(store, sink, max_attempts=8)
+
+    result = dispatcher.dispatch_once()
+
+    assert result == {"claimed": 1, "delivered": 0, "retried": 1, "dead_lettered": 0}
+    assert request_count == 1
+    row = store._connection.execute(
+        "SELECT attempts, last_error_type, dead_lettered_at, next_attempt_at "
+        "FROM pii_audit_outbox WHERE event_id = ?",
+        (event.event_id,),
+    ).fetchone()
+    assert row[0] == 1
+    assert row[1] == "HTTPStatusError"
+    assert row[2] is None
+    assert row[3] > datetime.now(UTC).isoformat()
+    dispatcher.stop()
+    store.close()
+
+
+def test_dead_letter_redrive_preserves_event_identity_and_supports_single_or_all(
+    tmp_path,
+):
+    store = SQLiteUploadAuditStore(tmp_path / "audit" / "events.sqlite3")
+    events = [make_event() for _ in range(3)]
+    for event in events:
+        store.append_pii_alert(event)
+        claimed = store.claim_pii_audit_batch(limit=1, lease_seconds=60)
+        assert [item.event_id for item in claimed] == [event.event_id]
+        assert store.mark_pii_audit_delivery_failed(
+            event.event_id,
+            error_type=PiiAuditPermanentDeliveryError.__name__,
+            max_attempts=1,
+        )
+
+    original_payloads = {
+        row[0]: row[1]
+        for row in store._connection.execute(
+            "SELECT event_id, payload_json FROM pii_audit_outbox"
+        ).fetchall()
+    }
+
+    assert store.redrive_dead_lettered_pii_audit(event_id=events[0].event_id) == 1
+    first_row = store._connection.execute(
+        "SELECT event_id, payload_json, attempts, next_attempt_at, locked_until, "
+        "dead_lettered_at, last_error_type FROM pii_audit_outbox WHERE event_id = ?",
+        (events[0].event_id,),
+    ).fetchone()
+    assert first_row[0] == events[0].event_id
+    assert first_row[1] == original_payloads[events[0].event_id]
+    assert first_row[2] == 0
+    assert first_row[3] <= datetime.now(UTC).isoformat()
+    assert first_row[4:] == (None, None, None)
+    assert store.pii_audit_delivery_stats()["pending"] == 1
+    assert store.pii_audit_delivery_stats()["dead_lettered"] == 2
+
+    assert store.redrive_dead_lettered_pii_audit() == 2
+    assert store.redrive_dead_lettered_pii_audit() == 0
+    rows = store._connection.execute(
+        "SELECT event_id, payload_json, attempts, dead_lettered_at, last_error_type "
+        "FROM pii_audit_outbox ORDER BY event_id"
+    ).fetchall()
+    assert len(rows) == 3
+    for event_id, payload_json, attempts, dead_lettered_at, last_error_type in rows:
+        assert payload_json == original_payloads[event_id]
+        assert attempts == 0
+        assert dead_lettered_at is None
+        assert last_error_type is None
+    assert store.pii_audit_delivery_stats()["pending"] == 3
+    assert store.pii_audit_delivery_stats()["dead_lettered"] == 0
+    store.close()
 
 
 @pytest.mark.parametrize(

@@ -33,6 +33,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = commands.add_parser("verify", help="check integrity and required schema")
     verify.add_argument("--database", required=True, type=Path)
+
+    redrive = commands.add_parser(
+        "redrive", help="requeue dead-lettered PII audit events after fixing the receiver"
+    )
+    redrive.add_argument("--database", required=True, type=Path)
+    target = redrive.add_mutually_exclusive_group(required=True)
+    target.add_argument("--event-id", help="redrive exactly one dead-lettered event")
+    target.add_argument(
+        "--all-dead-lettered",
+        action="store_true",
+        help="redrive every dead-lettered event in this database",
+    )
+    redrive.add_argument(
+        "--confirm",
+        action="store_true",
+        help="confirm this operation changes pending delivery state",
+    )
     return parser
 
 
@@ -47,7 +64,28 @@ def main(argv: list[str] | None = None) -> int:
             _print_counts(verify_audit_database(destination))
             return 0
 
-        _print_counts(verify_audit_database(args.database))
+        if args.command == "verify":
+            _print_counts(verify_audit_database(args.database))
+            return 0
+
+        if not args.confirm:
+            print("Redrive refused: pass --confirm after resolving the receiver issue.", file=sys.stderr)
+            return 2
+
+        # Verify first: opening a misspelled SQLite path would otherwise create
+        # a new empty database and make a successful no-op look like recovery.
+        verify_audit_database(args.database)
+
+        from backend.api.audit import SQLiteUploadAuditStore
+
+        store = SQLiteUploadAuditStore(args.database)
+        try:
+            count = store.redrive_dead_lettered_pii_audit(
+                event_id=args.event_id
+            )
+        finally:
+            store.close()
+        print(f"Re-queued {count} dead-lettered PII audit event(s).")
         return 0
     except (FileExistsError, OSError, sqlite3.Error, ValueError) as exc:
         print(f"Audit database operation failed: {exc}", file=sys.stderr)

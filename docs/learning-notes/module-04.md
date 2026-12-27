@@ -571,6 +571,72 @@ behavior, integrity/schema checks and the CLI path. They do not validate the
 deployment backup service, encryption, off-host retention, recovery objectives
 or a target-host restore drill.
 
+## Task 17.11 — End-to-end audit receiver contract
+
+**Status: real HTTP transport and lost-acknowledgement replay tested against a local receiver fixture; real SIEM contract remains unverified.**
+
+`tests/integration/test_pii_audit_forwarder_receiver.py` runs the production
+`HttpPiiAuditSink` and `PiiAuditOutboxForwarder` against a real loopback HTTP
+listener. The receiver fixture checks bearer authentication, JSON content type,
+event schema and the `Idempotency-Key`. It records the first event, deliberately
+drops the first acknowledgement, and then simulates sender-process termination
+while the outbox lease remains active. The test backdates the stored lease
+expiry so a newly opened SQLite store can reclaim the event without sleeping.
+The receiver identifies the
+identical event as a duplicate and acknowledges it. The test confirms two HTTP
+attempts produce one accepted event and the local outbox is marked delivered
+only after the restarted sender receives the retry acknowledgement.
+
+Run it with:
+
+```bash
+.venv/bin/python -m pytest -q tests/integration/test_pii_audit_forwarder_receiver.py
+```
+
+This validates the sender's real local HTTP path and the receiver-side
+idempotency contract under a lost acknowledgement. The fixture is not a
+production SIEM: it does not prove durable receiver storage, TLS termination,
+real credentials, SIEM schema acceptance, immutable retention, access control
+or operational alerting. Complete those checks against the selected receiver
+before production sign-off.
+
+## Task 17.12 — Receiver failure classification and dead-letter recovery
+
+**Status: permanent HTTP rejection handling, bounded transient retries, and operator redrive implemented and locally tested; production receiver behavior remains unverified.**
+
+The HTTP sink classifies authentication, authorization, schema/contract
+rejections and redirects as permanent failures. These events are moved directly
+to the dead-letter state instead of repeatedly retrying an invalid request.
+HTTP 408, 425 and 429 responses, 5xx responses, and transport errors remain
+retryable under the configured bounded exponential-backoff policy. Receiver
+response bodies are never persisted or logged because they may echo submitted
+metadata or include sensitive diagnostics; only a sanitized exception type is
+stored in the outbox.
+
+After an operator has corrected the receiver configuration or contract issue,
+dead-lettered events can be requeued without changing their event IDs or payloads.
+This preserves the receiver's idempotency key even when the first attempt may
+have been accepted before an acknowledgement was lost. The command verifies
+the existing private database and schema before opening it for modification,
+and requires an explicit `--confirm` flag:
+
+```bash
+# Requeue exactly one event after inspecting and resolving the cause.
+.venv/bin/python -m backend.api.audit_db_maintenance redrive \
+  --database "$SOURCE_DB" --event-id "$EVENT_ID" --confirm
+
+# Requeue all dead-lettered events only after the receiver is healthy.
+.venv/bin/python -m backend.api.audit_db_maintenance redrive \
+  --database "$SOURCE_DB" --all-dead-lettered --confirm
+```
+
+Prefer the single-event form for controlled recovery. Redrive does not send an
+event itself; it resets the selected outbox state so the normal forwarder can
+retry it. Never redrive while authentication, receiver schema, or availability
+problems remain unresolved. Unit and loopback integration tests cover permanent
+401/409 rejection, transient status retry, explicit confirmation, preserving
+payload identity, and refusal to create a database at a misspelled path.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

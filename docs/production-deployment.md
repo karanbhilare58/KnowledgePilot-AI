@@ -121,9 +121,12 @@ sent.
   background dispatcher sends bounded JSON batches with bearer authentication
   and an `Idempotency-Key` equal to the immutable event ID. The receiver must
   deduplicate that key: delivery is **at least once**, not exactly once. Only a
-  successful 2xx response marks an event delivered. Network/HTTP failures are
-  retried with bounded exponential backoff and eventually dead-lettered after
-  `PII_AUDIT_FORWARD_MAX_ATTEMPTS`. Operators can read aggregate delivery
+  successful 2xx response marks an event delivered. Transport failures, HTTP
+  408/425/429 and 5xx responses use bounded exponential backoff; other non-2xx
+  responses (including authentication/authorization/contract rejections and
+  redirects) are dead-lettered immediately. The outbox retains only a sanitized
+  error type, never the receiver response body. Retryable failures are
+  eventually dead-lettered after `PII_AUDIT_FORWARD_MAX_ATTEMPTS`. Operators can read aggregate delivery
   counters from `GET /v1/admin/security-audit/delivery`; the caller must have the
   dedicated `security:audit:read` JWT scope. The response contains counts,
   oldest pending/dead-letter ages, retry-ready count, expired leases, time since
@@ -143,6 +146,21 @@ sent.
   pending rows are preserved so cleanup cannot silently discard an alert that
   has not reached the receiver. Pending rows can therefore outlive the nominal
   retention period while the receiver is unavailable.
+- After resolving a permanent receiver rejection, an operator can redrive one
+  event or all dead-lettered events using the maintenance CLI. The command first
+  verifies that the existing database is private, readable, integral and has
+  the required schema; it refuses a missing or mistyped database path and
+  requires `--confirm`. Prefer a single-event redrive after checking the cause:
+
+  ```bash
+  .venv/bin/python -m backend.api.audit_db_maintenance redrive \
+    --database "$SOURCE_DB" --event-id "$EVENT_ID" --confirm
+  ```
+
+  Use `--all-dead-lettered --confirm` only after confirming the receiver is
+  healthy and the rejection cause is resolved. Redrive preserves event IDs and
+  payloads, so receiver-side idempotency remains mandatory. It only requeues
+  events; the background dispatcher performs the delivery.
 - The dispatcher runs inside each API process and leases outbox rows to avoid
   concurrent workers sending the same item under normal operation. Lease expiry
   and process crashes can still cause duplicate delivery, so receiver-side

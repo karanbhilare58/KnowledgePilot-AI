@@ -20,6 +20,10 @@ from backend.api.audit import PiiSecurityAuditEvent, SQLiteUploadAuditStore
 logger = logging.getLogger(__name__)
 
 
+class PiiAuditPermanentDeliveryError(RuntimeError):
+    """Raised when the receiver rejects an event with a non-retryable status."""
+
+
 class PiiAuditSink(Protocol):
     """Transport contract for a centralized append-only audit endpoint."""
 
@@ -106,6 +110,16 @@ class HttpPiiAuditSink:
                 "Idempotency-Key": event.event_id,
             },
         )
+        if not response.is_success and response.status_code not in {
+            408,
+            425,
+            429,
+        } and response.status_code < 500:
+            # Do not include the response body: receivers may echo submitted
+            # metadata or internal diagnostics in an error response.
+            raise PiiAuditPermanentDeliveryError(
+                f"Audit receiver rejected the event with HTTP {response.status_code}"
+            )
         response.raise_for_status()
 
     def close(self) -> None:
@@ -168,6 +182,22 @@ class PiiAuditOutboxForwarder:
                 break
             try:
                 self.sink.send(event)
+            except PiiAuditPermanentDeliveryError as exc:
+                is_dead_lettered = self.store.mark_pii_audit_delivery_failed(
+                    event.event_id,
+                    error_type=type(exc).__name__,
+                    max_attempts=1,
+                )
+                dead_lettered += int(is_dead_lettered)
+                retried += int(not is_dead_lettered)
+                logger.error(
+                    "pii_audit_forward_permanent_rejection",
+                    extra={
+                        "event_id": event.event_id,
+                        "error_type": type(exc).__name__,
+                        "dead_lettered": is_dead_lettered,
+                    },
+                )
             except Exception as exc:  # noqa: BLE001 - persist type only, never exception text
                 is_dead_lettered = self.store.mark_pii_audit_delivery_failed(
                     event.event_id,
