@@ -925,6 +925,46 @@ This protects the text emitted by this renderer; clients must still use a
 maintained Markdown renderer with raw HTML disabled and must not decode escaped
 entities before rendering.
 
+## Task 17.23 — Deployment identity and Qdrant security test harness
+
+**Status: opt-in deployment test harness implemented; no live deployment result is claimed.**
+
+Added two deployment-only integration suites. The OIDC suite uses the configured
+real JWKS endpoint to verify a short-lived token for the configured issuer and
+audience, confirms `documents:read` produces a tenant/owner scope, confirms a
+valid token without that scope is denied, and rejects a token signed by the same
+issuer but minted for a different audience. Supply these environment variables
+through the deployment's protected secret/configuration mechanism:
+
+- `AUTH_JWKS_URL`, `AUTH_ISSUER`, and `AUTH_AUDIENCE`.
+- `AUTH_TEST_ACCEPTED_TOKEN`: short-lived token with `documents:read`.
+- `AUTH_TEST_NO_READ_SCOPE_TOKEN`: valid token for the same issuer/audience
+  without `documents:read`.
+- `AUTH_TEST_WRONG_AUDIENCE_TOKEN`: token signed by the configured issuer and
+  discoverable through the configured JWKS, but with a different audience.
+
+The Qdrant suite now requires `QDRANT_TEST_API_KEY`, verifies that both an
+anonymous client and a client with a deliberately invalid key receive HTTP 401
+or 403, then connects with the configured key. It creates a uniquely named
+temporary collection and checks a two-tenant/two-owner fixture, including owner
+isolation, tenant-wide reads, cross-tenant isolation, and exclusion of legacy
+unscoped points. The test deletes only its own temporary collection.
+
+Run both suites from the repository root after injecting real deployment values:
+
+```bash
+.venv/bin/python -m pytest -q -rs \
+  tests/integration/test_live_oidc_authorization.py \
+  tests/integration/test_live_qdrant_tenant_scope.py
+```
+
+Tokens and API keys are secrets: inject short-lived test credentials from a
+secret manager or protected CI environment; do not paste them into source,
+commit them, or include them in logs. The current workspace has no configured
+OIDC test tokens or Qdrant test endpoint/key, so these live suites remain
+skipped locally. This task adds reproducible verification but does not establish
+that any production identity provider or Qdrant server is correctly configured.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

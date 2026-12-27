@@ -1,7 +1,8 @@
 """Opt-in tenant-scope test against a real Qdrant HTTP endpoint.
 
-Set QDRANT_TEST_URL to run. The test creates and deletes its own temporary
-collection; it never reads or modifies the application collection.
+Set QDRANT_TEST_URL and QDRANT_TEST_API_KEY to run. The test proves server-side
+API-key enforcement and creates/deletes only its own temporary collection; it
+never reads or modifies the application collection.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 from qdrant_client import QdrantClient
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from backend.api.runtime import validate_qdrant_url
 from backend.api.scope import TenantOwnerDocumentPolicy
@@ -58,12 +60,39 @@ def make_chunk(
     )
 
 
+def assert_qdrant_rejects_credentials(url: str) -> None:
+    """Require the server to reject both anonymous and incorrect API keys."""
+
+    invalid_key = f"invalid-{uuid4().hex}"
+    for candidate_key in (None, invalid_key):
+        client = QdrantClient(
+            url=url,
+            api_key=candidate_key,
+            prefer_grpc=False,
+            timeout=15,
+        )
+        try:
+            with pytest.raises(UnexpectedResponse) as response:
+                client.get_collections()
+            assert response.value.status_code in {401, 403}, (
+                "Qdrant must reject anonymous and incorrect API-key requests "
+                "with HTTP 401 or 403"
+            )
+        finally:
+            client.close()
+
+
 def test_live_qdrant_applies_tenant_and_owner_scope_filters():
-    qdrant_test_api_key = os.getenv("QDRANT_TEST_API_KEY", "").strip() or None
+    qdrant_test_api_key = os.getenv("QDRANT_TEST_API_KEY", "").strip()
+    if not qdrant_test_api_key:
+        pytest.fail(
+            "Set QDRANT_TEST_API_KEY; this live security test requires server-side authentication"
+        )
     qdrant_test_url = validate_qdrant_url(
         QDRANT_TEST_URL,
         api_key=qdrant_test_api_key,
     )
+    assert_qdrant_rejects_credentials(qdrant_test_url)
     client = QdrantClient(
         url=qdrant_test_url,
         api_key=qdrant_test_api_key,
@@ -85,9 +114,11 @@ def test_live_qdrant_applies_tenant_and_owner_scope_filters():
                 make_chunk("a", "tenant-a-owner-1", "tenant-a", "owner-1"),
                 make_chunk("b", "tenant-a-owner-2", "tenant-a", "owner-2"),
                 make_chunk("c", "tenant-b-owner-1", "tenant-b", "owner-1"),
-                make_chunk("d", "legacy-unscoped", None, None),
+                make_chunk("d", "tenant-b-owner-2", "tenant-b", "owner-2"),
+                make_chunk("e", "legacy-unscoped", None, None),
             ],
             [
+                [1.0, 0.0, 0.0],
                 [1.0, 0.0, 0.0],
                 [1.0, 0.0, 0.0],
                 [1.0, 0.0, 0.0],
@@ -103,6 +134,22 @@ def test_live_qdrant_applies_tenant_and_owner_scope_filters():
                 subject="owner-1",
                 tenant_id="tenant-a",
                 scopes=frozenset({"documents:read"}),
+            )
+        )
+
+        other_owner_scope = policy.authorize(
+            AuthenticatedPrincipal(
+                subject="owner-2",
+                tenant_id="tenant-a",
+                scopes=frozenset({"documents:read"}),
+            )
+        )
+        other_owner_results = retriever.retrieve(
+            RetrievalRequest(
+                query="find the live fixture",
+                tenant_id=other_owner_scope.tenant_id,
+                owner_id=other_owner_scope.owner_id,
+                top_k=10,
             )
         )
         owner_results = retriever.retrieve(
@@ -130,15 +177,39 @@ def test_live_qdrant_applies_tenant_and_owner_scope_filters():
             )
         )
 
+        other_tenant_scope = policy.authorize(
+            AuthenticatedPrincipal(
+                subject="owner-1",
+                tenant_id="tenant-b",
+                scopes=frozenset({"documents:read"}),
+            )
+        )
+        other_tenant_results = retriever.retrieve(
+            RetrievalRequest(
+                query="find the live fixture",
+                tenant_id=other_tenant_scope.tenant_id,
+                owner_id=other_tenant_scope.owner_id,
+                top_k=10,
+            )
+        )
+
         assert {hit.document_id for hit in owner_results.results} == {
             "tenant-a-owner-1"
+        }
+        assert {hit.document_id for hit in other_owner_results.results} == {
+            "tenant-a-owner-2"
         }
         assert {hit.document_id for hit in tenant_results.results} == {
             "tenant-a-owner-1",
             "tenant-a-owner-2",
         }
+        assert {hit.document_id for hit in other_tenant_results.results} == {
+            "tenant-b-owner-1"
+        }
         assert all(hit.metadata == {} for hit in owner_results.results)
+        assert all(hit.metadata == {} for hit in other_owner_results.results)
         assert all(hit.metadata == {} for hit in tenant_results.results)
+        assert all(hit.metadata == {} for hit in other_tenant_results.results)
     finally:
         if collection_created:
             client.delete_collection(collection_name)
