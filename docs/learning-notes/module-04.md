@@ -907,6 +907,24 @@ user-input fixtures, these tests verify the shared deterministic patterns are
 active across the three untrusted-input surfaces. They remain unit-level
 coverage and do not measure production attack-detection effectiveness.
 
+## Task 17.22 — Escape untrusted model text in Markdown answer rendering
+
+**Status: implemented and locally regression-tested.**
+
+`render_markdown_answer()` now treats generated claim text and abstention
+reasons as untrusted text. It collapses whitespace to prevent injected block
+structure, escapes Markdown inline metacharacters that could create links,
+images, emphasis or code spans, and HTML-escapes angle brackets and ampersands.
+The renderer's own bullets, headings, numbered citation markers and source code
+spans remain application-controlled. Source labels continue to use the existing
+backtick-safe inline-code renderer.
+
+Regression tests cover raw HTML/script-like text, a `javascript:` Markdown
+link, emphasis injection, newline-to-heading injection, and abstention reasons.
+This protects the text emitted by this renderer; clients must still use a
+maintained Markdown renderer with raw HTML disabled and must not decode escaped
+entities before rendering.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

@@ -177,3 +177,53 @@ def test_source_with_backticks_uses_a_safe_longer_code_span_delimiter():
     rendered = render_markdown_answer(answer, context)
 
     assert "1. `` `special` source.pdf ``" in rendered
+
+
+def test_model_claim_cannot_inject_html_or_active_markdown_links():
+    context = make_context(make_passage("chunk-1"))
+    answer = make_answer(
+        AnswerClaim(
+            text=(
+                "Click [here](javascript:alert(1)) "
+                "<img src=x onerror=alert(1)> **important** and `code`"
+            ),
+            evidence_ids=["chunk-1"],
+        )
+    )
+
+    rendered = render_markdown_answer(answer, context)
+
+    assert r"\[here\]\(javascript\:alert\(1\)\)" in rendered
+    assert r"&lt;img src=x onerror=alert\(1\)&gt;" in rendered
+    assert r"\*\*important\*\*" in rendered
+    assert r"\`code\`" in rendered
+    assert "<img" not in rendered
+
+
+def test_model_claim_newlines_cannot_create_additional_markdown_blocks():
+    context = make_context(make_passage("chunk-1"))
+    answer = make_answer(
+        AnswerClaim(
+            text="Safe statement.\n\n# Injected heading",
+            evidence_ids=["chunk-1"],
+        )
+    )
+
+    rendered = render_markdown_answer(answer, context)
+
+    assert r"- Safe statement. \# Injected heading [1]" in rendered
+    assert "Injected heading\n" not in rendered
+
+
+def test_abstention_reason_is_escaped_as_untrusted_text():
+    answer = GeneratedAnswer(
+        status="abstained",
+        abstention_reason="<script>alert(1)</script> [open](javascript:alert(1))",
+    )
+
+    rendered = render_markdown_answer(answer)
+
+    assert "&lt;script&gt;" in rendered
+    assert "&lt;/script&gt;" in rendered
+    assert r"\[open\]\(javascript\:alert\(1\)\)" in rendered
+    assert "<script>" not in rendered

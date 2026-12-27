@@ -1,5 +1,8 @@
 """Citation integrity validation and Markdown rendering."""
 
+import html
+import re
+
 from backend.generation.schema import (
     CitationValidationReport,
     EvidenceContext,
@@ -9,6 +12,25 @@ from backend.generation.schema import (
 
 class CitationRenderingError(ValueError):
     """Raised when an answer cannot be rendered with resolvable sources."""
+
+
+_MARKDOWN_INLINE_SPECIAL = re.compile(r"([\\\x60*_{}\[\]()!#|~:])")
+
+
+def _escape_untrusted_markdown_text(value: str) -> str:
+    """Render model text as inert single-line Markdown text.
+
+    The renderer owns the surrounding bullets and citation markers. Model
+    content must not create raw HTML, Markdown links/images, emphasis, code
+    spans, headings, or additional block structure in downstream renderers.
+    """
+
+    flattened = " ".join(value.split())
+    escaped_markdown = _MARKDOWN_INLINE_SPECIAL.sub(
+        lambda match: chr(92) + match.group(1),
+        flattened,
+    )
+    return html.escape(escaped_markdown, quote=False)
 
 
 def validate_answer_citations(
@@ -70,14 +92,16 @@ def render_markdown_answer(
     rejected rather than rendered with a missing or misleading reference.
 
     Rendering is presentation only: a resolvable citation does not establish
-    that its passage entails the associated claim. Callers should render the
-    answer returned by ``AnswerGenerationService`` after semantic verification.
+    that its passage entails the associated claim. Model-generated claim and
+    abstention text is escaped as inert single-line Markdown text. Callers should
+    render the answer returned by ``AnswerGenerationService`` after semantic
+    verification and use a renderer with raw HTML disabled.
     """
 
     if answer.status == "abstained":
         return (
             "**Unable to answer from the available evidence.**\n\n"
-            f"{answer.abstention_reason}"
+            f"{_escape_untrusted_markdown_text(answer.abstention_reason or '')}"
         )
 
     if context is None:
@@ -122,7 +146,8 @@ def render_markdown_answer(
             if marker not in markers:
                 markers.append(marker)
 
-        rendered_claims.append(f"- {claim.text} {' '.join(markers)}")
+        safe_claim = _escape_untrusted_markdown_text(claim.text)
+        rendered_claims.append(f"- {safe_claim} {' '.join(markers)}")
 
     rendered = "\n".join(rendered_claims)
     if source_labels:
