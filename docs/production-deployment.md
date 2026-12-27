@@ -252,14 +252,24 @@ KEY_ID=audit-prod-2026
   --public-key "$KEY_ROOT/audit-manifest-public.pem" --key-id "$KEY_ID"
 ```
 
-A signed manifest is rejected unless verification is given both the trusted
-public-key file and the expected key ID. The key ID is included in the signature;
-trust the public key out-of-band and retain old public keys for the maximum
-backup recovery window when rotating keys. Restore accepts the same
-`--public-key` and `--key-id` options alongside `--manifest`, and verifies the
-signature before replacing the destination. This local PEM workflow does not
-provide KMS/HSM integration, key revocation, key-rotation automation, encrypted
-backup storage, off-host replication or immutable retention.
+A signed manifest is rejected unless verification is given a trusted public
+key and the expected key ID. The key ID is included in the signature. Verification
+accepts either the direct `--public-key` file or an owner-only keyring directory
+through `--trusted-key-dir`. The keyring contains one regular, non-symlink file
+per key, named `<key-id>.pub.pem`; the directory must be mode `0700` and each key
+file mode `0600`. The expected `--key-id` is still supplied by the operator, so
+the manifest cannot select its own trust anchor. Restore accepts the same key
+options alongside `--manifest` and verifies the signature before replacing the
+destination.
+
+For rotation, add a new public key to the keyring before signing new manifests,
+keep prior public keys for the maximum backup recovery window, and choose the
+matching expected key ID when verifying an older backup. Removing a public key
+file revokes it for subsequent verification; a missing key fails closed without
+trying another key. This file-based allowlist does not provide KMS/HSM integration,
+rotation automation, encrypted backup storage, off-host replication or immutable
+retention. Use a managed key service and a separately tested key-revocation
+procedure where those controls are required.
 
 For a restore drill or recovery, stop every API process using the database and
 confirm every outbox worker has exited before replacing the live file. Preserve

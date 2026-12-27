@@ -539,3 +539,132 @@ def test_signed_manifest_cli_can_verify_and_restore_with_trusted_key(tmp_path, c
         ]
     ) == 0
     assert "Audit database restored and verified" in capsys.readouterr().out
+
+
+def test_trusted_keyring_verifies_rotated_keys_and_restores_older_manifests(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    source_store.append_pii_alert(_event(60))
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+
+    previous_private, previous_public = _write_ed25519_key_pair(tmp_path / "previous")
+    current_private, current_public = _write_ed25519_key_pair(tmp_path / "current")
+    previous_manifest = tmp_path / "manifests" / "previous.json"
+    current_manifest = tmp_path / "manifests" / "current.json"
+    previous_manifest.parent.mkdir(mode=0o700)
+    create_audit_backup_manifest(
+        backup,
+        previous_manifest,
+        signing_key_path=previous_private,
+        key_id="audit-prod-2025",
+    )
+    create_audit_backup_manifest(
+        backup,
+        current_manifest,
+        signing_key_path=current_private,
+        key_id="audit-prod-2026",
+    )
+
+    trusted_directory = tmp_path / "trusted-keys"
+    trusted_directory.mkdir(mode=0o700)
+    for key_id, public_key in (
+        ("audit-prod-2025", previous_public),
+        ("audit-prod-2026", current_public),
+    ):
+        trusted_file = trusted_directory / f"{key_id}.pub.pem"
+        trusted_file.write_bytes(public_key.read_bytes())
+        trusted_file.chmod(0o600)
+
+    for manifest, key_id in (
+        (previous_manifest, "audit-prod-2025"),
+        (current_manifest, "audit-prod-2026"),
+    ):
+        assert main(
+            [
+                "verify",
+                "--database",
+                str(backup),
+                "--manifest",
+                str(manifest),
+                "--trusted-key-dir",
+                str(trusted_directory),
+                "--key-id",
+                key_id,
+            ]
+        ) == 0
+        assert "signature: OK" in capsys.readouterr().out
+
+    restored = tmp_path / "restored" / "events.sqlite3"
+    assert main(
+        [
+            "restore",
+            "--backup",
+            str(backup),
+            "--manifest",
+            str(previous_manifest),
+            "--destination",
+            str(restored),
+            "--trusted-key-dir",
+            str(trusted_directory),
+            "--key-id",
+            "audit-prod-2025",
+            "--confirm-offline",
+        ]
+    ) == 0
+    assert "restored and verified" in capsys.readouterr().out
+
+
+def test_trusted_keyring_rejects_revoked_keys_invalid_ids_and_unsafe_directory(
+    tmp_path, capsys
+):
+    source_database = tmp_path / "source" / "events.sqlite3"
+    source_store = SQLiteUploadAuditStore(source_database)
+    backup = tmp_path / "backups" / "snapshot.sqlite3"
+    backup_audit_database(source_database, backup)
+    source_store.close()
+    private_key, public_key = _write_ed25519_key_pair(tmp_path)
+    manifest = create_audit_backup_manifest(
+        backup,
+        signing_key_path=private_key,
+        key_id="audit-prod-2026",
+    )
+
+    trusted_directory = tmp_path / "trusted-keys"
+    trusted_directory.mkdir(mode=0o700)
+    trusted_file = trusted_directory / "audit-prod-2026.pub.pem"
+    trusted_file.write_bytes(public_key.read_bytes())
+    trusted_file.chmod(0o600)
+
+    arguments = [
+        "verify",
+        "--database",
+        str(backup),
+        "--manifest",
+        str(manifest),
+        "--trusted-key-dir",
+        str(trusted_directory),
+        "--key-id",
+        "audit-prod-2026",
+    ]
+
+    trusted_directory.chmod(0o755)
+    assert main(arguments) == 1
+    assert "must not grant group or other access" in capsys.readouterr().err
+    trusted_directory.chmod(0o700)
+
+    trusted_file.unlink()
+    assert main(arguments) == 1
+    assert "No such file or directory" in capsys.readouterr().err
+
+    traversal_arguments = arguments.copy()
+    traversal_arguments[-1] = "../audit-prod-2026"
+    assert main(traversal_arguments) == 1
+    assert "valid --key-id" in capsys.readouterr().err
+
+    trusted_file.symlink_to(public_key)
+    assert main(arguments) == 1
+    assert "must not be a symlink" in capsys.readouterr().err

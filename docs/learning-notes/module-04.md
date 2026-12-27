@@ -757,6 +757,52 @@ manifest retention. Use a KMS/HSM-backed signing service where those controls
 are required. Local tests cover valid signatures, altered metadata, wrong keys,
 key-ID mismatch, unsafe key-file permissions and signed CLI restore.
 
+## Task 17.16 — Trusted audit-manifest keyring and rotation
+
+**Status: explicit trusted-key directory resolution and key revocation by allowlist removal implemented and locally tested.**
+
+The verification and restore commands can now use either one explicit
+`--public-key` file or an owner-only `--trusted-key-dir`. A keyring directory
+contains one public PEM file per stable key ID, named
+`<key-id>.pub.pem`. The directory must be a real, non-symlink directory with
+mode `0700`; each public key file must be a regular, non-symlink file with mode
+`0600`. Key IDs are validated before they are used as filenames. The two key
+selection modes are mutually exclusive, and the operator must still supply the
+expected `--key-id`; the manifest cannot choose its own trust anchor.
+
+For rotation, add the new public key while retaining the prior public key for
+all backups that may still need restoration. Sign new manifests with the new
+private key and key ID. Verify or restore an older backup by selecting its
+original key ID. To revoke a key for future verification, remove its public key
+file from the trusted directory. A missing or revoked key fails closed; the
+implementation never falls back to another key in the directory.
+
+```bash
+umask 077
+TRUSTED_KEY_DIR=/mnt/restricted-audit-keys/knowledgepilot/trusted
+install -d -m 0700 "$TRUSTED_KEY_DIR"
+install -m 0600 "$KEY_ROOT/audit-manifest-public.pem" \\
+  "$TRUSTED_KEY_DIR/audit-prod-2026.pub.pem"
+
+.venv/bin/python -m backend.api.audit_db_maintenance verify \\
+  --database "$BACKUP_FILE" --manifest "$MANIFEST_FILE" \\
+  --trusted-key-dir "$TRUSTED_KEY_DIR" --key-id audit-prod-2026
+
+# For a planned rotation, add the new public key before signing new backups.
+install -m 0600 "$KEY_ROOT/audit-manifest-2027-public.pem" \\
+  "$TRUSTED_KEY_DIR/audit-prod-2027.pub.pem"
+```
+
+Removing a key from this directory affects subsequent CLI invocations only. It
+does not revoke signatures already accepted by a separate process, alter stored
+manifests, or replace the need for a deployment incident/revocation procedure.
+Keep trusted keys and the directory protected from the same administrative
+boundary as the backup operator. Local tests exercise verification with old and
+current keys, signed restore with the old key, directory-permission rejection,
+key-ID traversal rejection, symlink rejection and missing-key fail-closed
+behavior. This is a file-based allowlist, not an automated key-management
+service or KMS/HSM integration.
+
 ## Security evaluation and operational gates
 
 The 12-case Security Golden suite is AI-reviewed and can be used as a small

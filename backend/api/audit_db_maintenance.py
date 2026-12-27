@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sqlite3
+import stat
 import sys
 from pathlib import Path
 
@@ -14,6 +16,43 @@ from backend.api.audit import (
     verify_audit_backup_manifest,
     verify_audit_database,
 )
+
+_AUDIT_KEY_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+
+def _resolve_verification_key(
+    *,
+    public_key: Path | None,
+    trusted_key_dir: Path | None,
+    key_id: str | None,
+) -> tuple[Path | None, str | None]:
+    """Resolve an explicitly trusted public key, optionally from a keyring.
+
+    A keyring is an owner-only directory containing ``<key-id>.pub.pem`` files.
+    Removing a file revokes that key for subsequent verification; archived keys
+    can remain available during the configured backup-retention window.
+    """
+
+    if public_key is not None and trusted_key_dir is not None:
+        raise ValueError("Choose either --public-key or --trusted-key-dir, not both")
+    if public_key is None and trusted_key_dir is None:
+        if key_id is not None:
+            raise ValueError("--key-id requires --public-key or --trusted-key-dir")
+        return None, None
+    if key_id is None or not _AUDIT_KEY_ID_PATTERN.fullmatch(key_id):
+        raise ValueError("A valid --key-id is required with the trusted verification key")
+
+    if trusted_key_dir is not None:
+        key_directory = trusted_key_dir.expanduser()
+        if key_directory.is_symlink() or not key_directory.is_dir():
+            raise ValueError("Trusted audit key directory must be a real directory")
+        if stat.S_IMODE(key_directory.stat().st_mode) & 0o077:
+            raise ValueError("Trusted audit key directory must not grant group or other access")
+        public_key = key_directory / f"{key_id}.pub.pem"
+        if public_key.is_symlink():
+            raise ValueError("Trusted audit public key must not be a symlink")
+
+    return public_key, key_id
 
 
 def _print_counts(counts: dict[str, int]) -> None:
@@ -41,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--database", required=True, type=Path)
     verify.add_argument("--manifest", type=Path, help="also verify a backup checksum manifest")
     verify.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
+    verify.add_argument("--trusted-key-dir", type=Path, help="owner-only directory of trusted <key-id>.pub.pem files")
     verify.add_argument("--key-id", help="expected trusted signing-key identifier")
 
     manifest = commands.add_parser(
@@ -59,6 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("--destination", required=True, type=Path)
     restore.add_argument("--manifest", type=Path, help="verify the snapshot manifest before restoring")
     restore.add_argument("--public-key", type=Path, help="trusted Ed25519 public key for signed manifests")
+    restore.add_argument("--trusted-key-dir", type=Path, help="owner-only directory of trusted <key-id>.pub.pem files")
     restore.add_argument("--key-id", help="expected trusted signing-key identifier")
     restore.add_argument(
         "--replace",
@@ -115,21 +156,26 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify":
-            if args.manifest is None and (args.public_key is not None or args.key_id is not None):
-                raise ValueError("--public-key and --key-id require --manifest")
+            verification_key, expected_key_id = _resolve_verification_key(
+                public_key=args.public_key,
+                trusted_key_dir=args.trusted_key_dir,
+                key_id=args.key_id,
+            )
+            if args.manifest is None and verification_key is not None:
+                raise ValueError("Trusted verification key options require --manifest")
             counts = (
                 verify_audit_backup_manifest(
                     args.database,
                     args.manifest,
-                    verification_key_path=args.public_key,
-                    expected_key_id=args.key_id,
+                    verification_key_path=verification_key,
+                    expected_key_id=expected_key_id,
                 )
                 if args.manifest is not None
                 else verify_audit_database(args.database)
             )
             if args.manifest is not None:
                 print("Audit backup manifest integrity: OK")
-                if args.public_key is not None:
+                if verification_key is not None:
                     print("Audit backup manifest signature: OK")
             _print_counts(counts)
             return 0
@@ -141,15 +187,20 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+            verification_key, expected_key_id = _resolve_verification_key(
+                public_key=args.public_key,
+                trusted_key_dir=args.trusted_key_dir,
+                key_id=args.key_id,
+            )
             if args.manifest is not None:
                 verify_audit_backup_manifest(
                     args.backup,
                     args.manifest,
-                    verification_key_path=args.public_key,
-                    expected_key_id=args.key_id,
+                    verification_key_path=verification_key,
+                    expected_key_id=expected_key_id,
                 )
-            elif args.public_key is not None or args.key_id is not None:
-                raise ValueError("--public-key and --key-id require --manifest")
+            elif verification_key is not None:
+                raise ValueError("Trusted verification key options require --manifest")
             destination = restore_audit_database(
                 args.backup, args.destination, overwrite=args.replace
             )
